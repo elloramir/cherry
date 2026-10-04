@@ -163,6 +163,17 @@ static String parse_dotted_name(Parser *p) {
   return string_from_parts(start, (size_t) (end - start));
 }
 
+static void parse_generic_args(Parser *p, const char **end) {
+  int depth = 0;
+  do {
+    if (check(p, TOK_LT)) { depth++; }
+    else if (check(p, TOK_GT)) { depth--; }
+    else if (check(p, TOK_SHR)) { depth -= 2; }
+    *end = p->cur.start + p->cur.length;
+    parser_next(p);
+  } while (depth > 0 && p->cur.type != TOK_EOF);
+}
+
 static String parse_type_string(Parser *p) {
   const char *start = p->cur.start;
   const char *end = p->cur.start + p->cur.length;
@@ -173,17 +184,14 @@ static String parse_type_string(Parser *p) {
   for (;;) {
     if (check(p, TOK_DOT)) {
       parser_next(p);
+      if (check(p, TOK_LT)) {
+        parse_generic_args(p, &end);
+        break;
+      }
       end = p->cur.start + p->cur.length;
       parser_next(p);
     } else if (check(p, TOK_LT)) {
-      int depth = 0;
-      do {
-        if (check(p, TOK_LT)) { depth++; }
-        else if (check(p, TOK_GT)) { depth--; }
-        else if (check(p, TOK_SHR)) { depth -= 2; }
-        end = p->cur.start + p->cur.length;
-        parser_next(p);
-      } while (depth > 0 && p->cur.type != TOK_EOF);
+      parse_generic_args(p, &end);
       break;
     } else {
       break;
@@ -248,27 +256,9 @@ static Node* parse_object(Parser *p) {
 
 static Node* parse_new(Parser *p) {
   Node *n = node_new(p->arena, NODE_NEW, p->cur.line);
-  Node *callee;
+  Node *callee = node_new(p->arena, NODE_IDENT, p->cur.line);
   parser_next(p);
-  callee = parse_primary(p);
-  for (;;) {
-    if (check(p, TOK_DOT)) {
-      Node *m = node_new(p->arena, NODE_MEMBER, callee->line);
-      parser_next(p);
-      m->as.member.obj = callee;
-      m->as.member.name = expect_ident(p, "member name");
-      callee = m;
-    } else if (check(p, TOK_LBRACKET)) {
-      Node *ix = node_new(p->arena, NODE_INDEX, callee->line);
-      parser_next(p);
-      ix->as.index.obj = callee;
-      ix->as.index.index = parse_expr(p, PREC_COMMA);
-      expect(p, TOK_RBRACKET, "']'");
-      callee = ix;
-    } else {
-      break;
-    }
-  }
+  callee->as.ident.name = parse_type_string(p);
   n->as.new_.callee = callee;
   if (check(p, TOK_LPAREN)) { n->as.new_.args = parse_args(p); }
   return n;
@@ -749,6 +739,14 @@ static Node* parse_class(Parser *p, int flags) {
   n->as.class_.flags = flags;
   parser_next(p);
   n->as.class_.name = expect_ident(p, "class name");
+  if (match(p, TOK_LT)) {
+    do {
+      Node *tp = node_new(p->arena, NODE_IDENT, p->cur.line);
+      tp->as.ident.name = expect_ident(p, "type parameter");
+      nodelist_push(p->arena, &n->as.class_.tparams, tp);
+    } while (match(p, TOK_COMMA));
+    expect(p, TOK_GT, "'>'");
+  }
   if (match(p, TOK_EXTENDS)) { n->as.class_.superclass = parse_type_ref(p); }
   if (match(p, TOK_IMPLEMENTS)) {
     do {

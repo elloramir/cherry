@@ -108,8 +108,15 @@ typedef struct Sema {
   String *slots;
   int nslots;
   int cslots;
+  Node **templates;
+  int ntemplates;
+  int ctem;
+  NodeList *cur_tp;
+  String *cur_ta;
   int errors;
 } Sema;
+
+NodeList sema_inst_list;
 
 static Type t_void    = { TYPE_VOID,     GetStr("void"), NULL };
 static Type t_bool    = { TYPE_BOOL,     GetStr("Boolean"), NULL };
@@ -155,6 +162,206 @@ static Type* builtin_type(String name) {
   return NULL;
 }
 
+static void sema_class(Sema *s, Node *n, int is_interface);
+
+static int subst_ident_char(int c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+         (c >= 'A' && c <= 'Z') || c == '_' || c == '$';
+}
+
+static String subst_type(Sema *s, String t) {
+  char *buf;
+  size_t len = 0, i = 0;
+  int k;
+  if (!s->cur_tp || t.size == 0) { return t; }
+  for (k = 0; k < s->cur_tp->count; k++) {
+    if (string_equal(t, s->cur_tp->items[k]->as.ident.name)) { return s->cur_ta[k]; }
+  }
+  buf = arena_alloc(s->arena, t.size + 1024, 1);
+  while (i < t.size) {
+    int c = (unsigned char) t.c_str[i];
+    if (subst_ident_char(c)) {
+      size_t j = i;
+      String word;
+      int replaced = 0;
+      while (j < t.size && subst_ident_char((unsigned char) t.c_str[j])) { j++; }
+      word = string_from_parts(t.c_str + i, j - i);
+      for (k = 0; k < s->cur_tp->count; k++) {
+        if (string_equal(word, s->cur_tp->items[k]->as.ident.name)) {
+          memcpy(buf + len, s->cur_ta[k].c_str, s->cur_ta[k].size);
+          len += s->cur_ta[k].size;
+          replaced = 1;
+          break;
+        }
+      }
+      if (!replaced) { memcpy(buf + len, t.c_str + i, j - i); len += j - i; }
+      i = j;
+    } else {
+      buf[len++] = t.c_str[i++];
+    }
+  }
+  return string_from_parts(buf, len);
+}
+
+static Node* clone_subst(Sema *s, Node *n);
+
+static NodeList clone_list(Sema *s, NodeList *l) {
+  NodeList r = {0};
+  int i;
+  for (i = 0; i < l->count; i++) { nodelist_push(s->arena, &r, clone_subst(s, l->items[i])); }
+  return r;
+}
+
+static Node* clone_subst(Sema *s, Node *n) {
+  Node *c;
+  int i;
+  if (!n) { return NULL; }
+  c = node_new(s->arena, n->type, n->line);
+  c->is_lib = n->is_lib;
+  switch (n->type) {
+    case NODE_PROGRAM: c->as.program.body = clone_list(s, &n->as.program.body); break;
+    case NODE_PACKAGE:
+      c->as.package.name = n->as.package.name;
+      c->as.package.body = clone_subst(s, n->as.package.body);
+      break;
+    case NODE_IMPORT: c->as.import.name = n->as.import.name; break;
+    case NODE_CLASS:
+      c->as.class_.name = n->as.class_.name;
+      c->as.class_.flags = n->as.class_.flags;
+      c->as.class_.superclass = clone_subst(s, n->as.class_.superclass);
+      c->as.class_.interfaces = clone_list(s, &n->as.class_.interfaces);
+      c->as.class_.body = clone_subst(s, n->as.class_.body);
+      break;
+    case NODE_INTERFACE:
+      c->as.interface_.name = n->as.interface_.name;
+      c->as.interface_.flags = n->as.interface_.flags;
+      c->as.interface_.extends = clone_list(s, &n->as.interface_.extends);
+      c->as.interface_.body = clone_subst(s, n->as.interface_.body);
+      break;
+    case NODE_FUNCTION:
+      c->as.function.name = n->as.function.name;
+      c->as.function.flags = n->as.function.flags;
+      c->as.function.params = clone_list(s, &n->as.function.params);
+      c->as.function.rettype = subst_type(s, n->as.function.rettype);
+      c->as.function.body = clone_subst(s, n->as.function.body);
+      break;
+    case NODE_VAR:
+      c->as.var.flags = n->as.var.flags;
+      c->as.var.decls = clone_list(s, &n->as.var.decls);
+      break;
+    case NODE_VARDECL:
+      c->as.vardecl.name = n->as.vardecl.name;
+      c->as.vardecl.type = subst_type(s, n->as.vardecl.type);
+      c->as.vardecl.init = clone_subst(s, n->as.vardecl.init);
+      break;
+    case NODE_PARAM:
+      c->as.param.name = n->as.param.name;
+      c->as.param.type = subst_type(s, n->as.param.type);
+      c->as.param.rest = n->as.param.rest;
+      c->as.param.value = clone_subst(s, n->as.param.value);
+      break;
+    case NODE_BLOCK: c->as.block.stmts = clone_list(s, &n->as.block.stmts); break;
+    case NODE_EXPRSTMT: c->as.exprstmt.expr = clone_subst(s, n->as.exprstmt.expr); break;
+    case NODE_IF:
+      c->as.if_.cond = clone_subst(s, n->as.if_.cond);
+      c->as.if_.then_ = clone_subst(s, n->as.if_.then_);
+      c->as.if_.else_ = clone_subst(s, n->as.if_.else_);
+      break;
+    case NODE_WHILE:
+      c->as.while_.cond = clone_subst(s, n->as.while_.cond);
+      c->as.while_.body = clone_subst(s, n->as.while_.body);
+      break;
+    case NODE_DO:
+      c->as.do_.body = clone_subst(s, n->as.do_.body);
+      c->as.do_.cond = clone_subst(s, n->as.do_.cond);
+      break;
+    case NODE_FOR:
+      c->as.for_.init = clone_subst(s, n->as.for_.init);
+      c->as.for_.cond = clone_subst(s, n->as.for_.cond);
+      c->as.for_.update = clone_subst(s, n->as.for_.update);
+      c->as.for_.body = clone_subst(s, n->as.for_.body);
+      break;
+    case NODE_FORIN:
+      c->as.forin.decl = clone_subst(s, n->as.forin.decl);
+      c->as.forin.iter = clone_subst(s, n->as.forin.iter);
+      c->as.forin.body = clone_subst(s, n->as.forin.body);
+      c->as.forin.each = n->as.forin.each;
+      break;
+    case NODE_SWITCH:
+      c->as.switch_.disc = clone_subst(s, n->as.switch_.disc);
+      c->as.switch_.cases = clone_list(s, &n->as.switch_.cases);
+      break;
+    case NODE_CASE:
+      c->as.case_.test = clone_subst(s, n->as.case_.test);
+      c->as.case_.body = clone_list(s, &n->as.case_.body);
+      break;
+    case NODE_BREAK: case NODE_CONTINUE: c->as.jump.label = n->as.jump.label; break;
+    case NODE_RETURN: c->as.ret.value = clone_subst(s, n->as.ret.value); break;
+    case NODE_THROW: c->as.throw_.value = clone_subst(s, n->as.throw_.value); break;
+    case NODE_TRY:
+      c->as.try_.body = clone_subst(s, n->as.try_.body);
+      c->as.try_.catches = clone_list(s, &n->as.try_.catches);
+      c->as.try_.finally_ = clone_subst(s, n->as.try_.finally_);
+      break;
+    case NODE_CATCH:
+      c->as.catch_.name = n->as.catch_.name;
+      c->as.catch_.type = subst_type(s, n->as.catch_.type);
+      c->as.catch_.body = clone_subst(s, n->as.catch_.body);
+      break;
+    case NODE_LABEL: c->as.label.target = clone_subst(s, n->as.label.target); break;
+    case NODE_NUMBER: c->as.number.value = n->as.number.value; break;
+    case NODE_STRING: c->as.string.value = n->as.string.value; break;
+    case NODE_BOOL: c->as.bool_.value = n->as.bool_.value; break;
+    case NODE_IDENT: c->as.ident.name = subst_type(s, n->as.ident.name); break;
+    case NODE_UNARY:
+      c->as.unary.op = n->as.unary.op;
+      c->as.unary.prefix = n->as.unary.prefix;
+      c->as.unary.operand = clone_subst(s, n->as.unary.operand);
+      break;
+    case NODE_BINARY:
+      c->as.binary.op = n->as.binary.op;
+      c->as.binary.left = clone_subst(s, n->as.binary.left);
+      c->as.binary.right = clone_subst(s, n->as.binary.right);
+      break;
+    case NODE_ASSIGN:
+      c->as.assign.op = n->as.assign.op;
+      c->as.assign.target = clone_subst(s, n->as.assign.target);
+      c->as.assign.value = clone_subst(s, n->as.assign.value);
+      break;
+    case NODE_COND:
+      c->as.cond.cond = clone_subst(s, n->as.cond.cond);
+      c->as.cond.then_ = clone_subst(s, n->as.cond.then_);
+      c->as.cond.else_ = clone_subst(s, n->as.cond.else_);
+      break;
+    case NODE_SEQ: c->as.seq.items = clone_list(s, &n->as.seq.items); break;
+    case NODE_ARRAY: c->as.array.items = clone_list(s, &n->as.array.items); break;
+    case NODE_OBJECT: c->as.object.props = clone_list(s, &n->as.object.props); break;
+    case NODE_PROPERTY:
+      c->as.property.key = n->as.property.key;
+      c->as.property.value = clone_subst(s, n->as.property.value);
+      break;
+    case NODE_CALL:
+      c->as.call.callee = clone_subst(s, n->as.call.callee);
+      c->as.call.args = clone_list(s, &n->as.call.args);
+      break;
+    case NODE_NEW:
+      c->as.new_.callee = clone_subst(s, n->as.new_.callee);
+      c->as.new_.args = clone_list(s, &n->as.new_.args);
+      break;
+    case NODE_MEMBER:
+      c->as.member.obj = clone_subst(s, n->as.member.obj);
+      c->as.member.name = n->as.member.name;
+      break;
+    case NODE_INDEX:
+      c->as.index.obj = clone_subst(s, n->as.index.obj);
+      c->as.index.index = clone_subst(s, n->as.index.index);
+      break;
+    default: break;
+  }
+  (void) i;
+  return c;
+}
+
 static Type* type_ref(Sema *s, String name) {
   Type *t;
   int i;
@@ -179,6 +386,44 @@ static Type* type_ref(Sema *s, String name) {
     s->type_cap = cap;
   }
   s->types[s->type_count++] = t;
+  {
+    const char *dot = NULL;
+    int k, len = (int) name.size;
+    for (k = 0; k + 1 < len; k++) {
+      if (name.c_str[k] == '.' && name.c_str[k + 1] == '<') { dot = name.c_str + k; break; }
+    }
+    if (dot) {
+      String base = string_from_parts(name.c_str, (size_t) (dot - name.c_str));
+      Node *tmpl = NULL;
+      String argbuf;
+      NodeList *tp;
+      for (k = 0; k < s->ntemplates; k++) {
+        if (string_equal(s->templates[k]->as.class_.name, base)) { tmpl = s->templates[k]; break; }
+      }
+      if (tmpl) {
+        const char *a = dot + 2;
+        const char *ae = name.c_str + name.size;
+        String arg = string_from_parts(a, (size_t) (ae - a - 1));
+        NodeList *saved_tp = s->cur_tp;
+        String *saved_ta = s->cur_ta;
+        String *ta = arena_alloc(s->arena, sizeof(String), ARENA_ALIGN);
+        Node *clone;
+        ta[0] = arg;
+        (void) argbuf;
+        tp = &tmpl->as.class_.tparams;
+        s->cur_tp = tp;
+        s->cur_ta = ta;
+        clone = clone_subst(s, tmpl);
+        clone->as.class_.name = name;
+        clone->as.class_.tparams.count = 0;
+        nodelist_push(s->arena, &sema_inst_list, clone);
+        s->cur_tp = saved_tp;
+        s->cur_ta = saved_ta;
+        sema_class(s, clone, 0);
+        t->info->is_interface = 0;
+      }
+    }
+  }
   return t;
 }
 
@@ -500,7 +745,19 @@ static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, No
 }
 
 static void sema_class(Sema *s, Node *n, int is_interface) {
-  Type *ct = type_ref(s, is_interface ? n->as.interface_.name : n->as.class_.name);
+  Type *ct;
+  if (!is_interface && n->as.class_.tparams.count > 0) {
+    if (s->ntemplates == s->ctem) {
+      int cap = s->ctem ? s->ctem * 2 : 8;
+      Node **items = arena_alloc(s->arena, sizeof(Node*) * (size_t) cap, ARENA_ALIGN);
+      if (s->ntemplates) { memcpy(items, s->templates, sizeof(Node*) * (size_t) s->ntemplates); }
+      s->templates = items;
+      s->ctem = cap;
+    }
+    s->templates[s->ntemplates++] = n;
+    return;
+  }
+  ct = type_ref(s, is_interface ? n->as.interface_.name : n->as.class_.name);
   Type *saved_self = s->self;
   ClassInfo *ci = ct->info;
   NodeList *list = is_interface ? &n->as.interface_.extends : &n->as.class_.interfaces;
@@ -864,6 +1121,9 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
   s.arena = arena;
   s.filename = filename;
   s.types = NULL;
+  sema_inst_list.count = 0;
+  sema_inst_list.cap = 0;
+  sema_inst_list.items = NULL;
   scope_push(&s, 1);
   declare_builtins(&s);
   sema_predeclare(&s, root);

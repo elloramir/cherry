@@ -69,8 +69,8 @@ struct Node {
     struct { NodeList body; } program;
     struct { String name; Node *body; int flags; } package;
     struct { String name; } import;
-    struct { String name; Node *superclass; NodeList interfaces; Node *body; int flags; } class_;
-    struct { String name; NodeList extends; Node *body; int flags; } interface_;
+    struct { String name; NodeList tparams; Node *superclass; NodeList interfaces; Node *body; int flags; } class_;
+    struct { String name; NodeList tparams; NodeList extends; Node *body; int flags; } interface_;
     struct { String name; NodeList params; String rettype; Node *body; int flags; } function;
     struct { NodeList decls; int flags; } var;
     struct { String name; String type; Node *init; } vardecl;

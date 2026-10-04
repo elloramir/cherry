@@ -1083,6 +1083,13 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       cg_store(cg, 0x36, 8, 2);
       fi = cg_func_index(cg, ct, ct->name);
       if (fi < 0) {
+        const char *d = strstr(ct->name.c_str, ".<");
+        if (d) {
+          String base = string_from_parts(ct->name.c_str, (size_t) (d - ct->name.c_str));
+          fi = cg_func_index(cg, ct, base);
+        }
+      }
+      if (fi < 0) {
         cg_error(cg, n, "class has no constructor");
         cg_i32(cg, 0);
         return WASM_I32;
@@ -1519,7 +1526,7 @@ static void cg_release_value(Codegen *cg, Type *t) {
   cg_block_end(cg);
 }
 
-static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_name) {
+static int cg_declare(Codegen *cg, Node *fn, Type *owner, const char *export_name) {
   unsigned char params[16];
   int nparams = 0;
   int has_result = 0;
@@ -1527,7 +1534,6 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   int type_idx;
   int has_this = owner && !(fn->as.function.flags & MOD_STATIC) ? 1 : 0;
   int i;
-
   if (has_this) { params[nparams++] = WASM_I32; }
   for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
     Node *p = fn->as.function.params.items[i];
@@ -1540,7 +1546,27 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   }
   type_idx = cg_sig(cg, params, nparams, has_result, result);
   wasm_add_func(&cg->wasm, type_idx, export_name);
-  cg->cur = &cg->wasm.funcs[cg->wasm.nfuncs - 1];
+  return cg->wasm.nimports + cg->wasm.nfuncs - 1;
+}
+
+static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
+  unsigned char params[16];
+  int nparams = 0;
+  int has_result = 0;
+  unsigned char result = 0;
+  int has_this = owner && !(fn->as.function.flags & MOD_STATIC) ? 1 : 0;
+  int i;
+
+  if (has_this) { params[nparams++] = WASM_I32; }
+  for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
+    params[nparams++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
+  }
+  if (fn->as.function.rettype.size &&
+      !string_equal_cstr(fn->as.function.rettype, "void")) {
+    has_result = 1;
+    result = wasm_type_from_name(fn->as.function.rettype);
+  }
+  cg->cur = &cg->wasm.funcs[wasm_index - cg->wasm.nimports];
   cg->nlocals = 0;
   cg->nparams = nparams;
   cg->nlabels = 0;
@@ -1591,7 +1617,6 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   cg_stmt(cg, fn->as.function.body);
   cg_release_locals(cg, 0);
   if (has_result) { cg_op(cg, 0x0F); }
-  return cg->wasm.nimports + cg->wasm.nfuncs - 1;
 }
 
 /* Emit a release for every ref-typed local with index >= from. */
@@ -1660,7 +1685,9 @@ static void cg_walk(Codegen *cg, Node *n) {
       break;
     case NODE_CLASS: {
       Type *ct = (Type*) n->stype;
-      Node *body = n->as.class_.body;
+      Node *body;
+      if (n->as.class_.tparams.count > 0 || !ct) { break; }
+      body = n->as.class_.body;
       if (ct && ct->info) {
         int k;
         for (k = 0; k < ct->info->field_count; k++) {
@@ -1738,6 +1765,10 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   }
 
   cg_walk(&cg, root);
+  {
+    int k;
+    for (k = 0; k < sema_inst_list.count; k++) { cg_walk(&cg, sema_inst_list.items[k]); }
+  }
 
   cg.main_index = -1;
   {
@@ -1768,8 +1799,13 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       const char *exp = NULL;
       if (f->decl->as.function.flags & MOD_NATIVE) { continue; }
       if (i == prepass_main) { exp = "main"; }
+      f->index = cg_declare(&cg, f->decl, f->owner, exp);
+    }
+    for (i = 0; i < cg.nfuncs; i++) {
+      CGFunc *f = &cg.funcs[i];
+      if (f->decl->as.function.flags & MOD_NATIVE) { continue; }
       cg.self = f->owner;
-      f->index = cg_compile(&cg, f->decl, f->owner, exp);
+      cg_body(&cg, f->decl, f->owner, f->index);
       cg.self = NULL;
       if (f->owner && f->owner->info) {
         int k;
