@@ -46,6 +46,13 @@ typedef struct CGFunc {
   int is_lib;
 } CGFunc;
 
+typedef struct CGGroup {
+  Node **tests;
+  int ntests;
+  NodeList body;
+  int is_default;
+} CGGroup;
+
 typedef struct Codegen {
   Arena *arena;
   const char *filename;
@@ -75,6 +82,12 @@ typedef struct Codegen {
   int scratch_f;
   int vtmp;
   int vtmp2;
+  int labels[256];
+  int nlabels;
+  int brk[64];
+  int nbrk;
+  int cont[64];
+  int ncont;
   int data_next;
   WasmFunc *cur;
   int errors;
@@ -89,6 +102,7 @@ static Node* cg_func_decl(Codegen *cg, int index);
 static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type);
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m);
 static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl);
+static void cg_switch_emit(Codegen *cg, CGGroup *g, int n, int i, int disc, unsigned char wt);
 
 static void cg_error(Codegen *cg, Node *n, const char *msg) {
   fprintf(stderr, "%s:%d: error: %s\n", cg->filename, n ? n->line : 0, msg);
@@ -231,6 +245,35 @@ static void cg_collect(Codegen *cg, Node *n) {
 
 static void cg_op(Codegen *cg, unsigned char op) {
   wasm_buf_u8(&cg->cur->code, op);
+}
+
+static void cg_block_begin(Codegen *cg, int is_loop) {
+  cg->labels[cg->nlabels++] = is_loop ? 1 : 0;
+  cg_op(cg, is_loop ? 0x03 : 0x02);
+  cg_op(cg, 0x40);
+}
+
+static void cg_block_end(Codegen *cg) {
+  cg_op(cg, 0x0B);
+  cg->nlabels--;
+}
+
+static void cg_if_begin(Codegen *cg) {
+  cg->labels[cg->nlabels++] = 0;
+  cg_op(cg, 0x04);
+  cg_op(cg, 0x40);
+}
+
+static void cg_br(Codegen *cg, int target_index) {
+  int depth = (cg->nlabels - 1) - target_index;
+  cg_op(cg, 0x0C);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) depth);
+}
+
+static void cg_br_if(Codegen *cg, int target_index) {
+  int depth = (cg->nlabels - 1) - target_index;
+  cg_op(cg, 0x0D);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) depth);
 }
 
 static void cg_get(Codegen *cg, int index) {
@@ -751,6 +794,33 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
   }
 }
 
+static void cg_switch_emit(Codegen *cg, CGGroup *g, int n, int i, int disc, unsigned char wt) {
+  int t, j;
+  if (i >= n) { return; }
+  if (g[i].is_default) {
+    for (j = 0; j < g[i].body.count; j++) { cg_stmt(cg, g[i].body.items[j]); }
+    return;
+  }
+  if (g[i].ntests == 0) {
+    cg_i32(cg, 1);
+  } else {
+    for (t = 0; t < g[i].ntests; t++) {
+      cg_get(cg, disc);
+      {
+        unsigned char tw = cg_expr(cg, g[i].tests[t]);
+        cg_convert(cg, tw, wt);
+      }
+      if (wt == WASM_F64) { cg_op(cg, 0x61); } else { cg_op(cg, 0x46); }
+      if (t > 0) { cg_op(cg, 0x72); }
+    }
+  }
+  cg_if_begin(cg);
+  for (j = 0; j < g[i].body.count; j++) { cg_stmt(cg, g[i].body.items[j]); }
+  cg_op(cg, 0x05);
+  cg_switch_emit(cg, g, n, i + 1, disc, wt);
+  cg_block_end(cg);
+}
+
 static int cg_stmt(Codegen *cg, Node *n) {
   int i;
   if (!n) { return 0; }
@@ -781,66 +851,80 @@ static int cg_stmt(Codegen *cg, Node *n) {
     case NODE_IF: {
       unsigned char ct = cg_expr(cg, n->as.if_.cond);
       cg_coerce_bool(cg, ct);
-      cg_op(cg, 0x04);
-      cg_op(cg, 0x40);
+      cg_if_begin(cg);
       cg_stmt(cg, n->as.if_.then_);
       if (n->as.if_.else_) {
         cg_op(cg, 0x05);
         cg_stmt(cg, n->as.if_.else_);
       }
-      cg_op(cg, 0x0B);
+      cg_block_end(cg);
       return 0;
     }
     case NODE_WHILE: {
       unsigned char ct;
-      cg_op(cg, 0x02); cg_op(cg, 0x40);
-      cg_op(cg, 0x03); cg_op(cg, 0x40);
+      int bidx, lidx;
+      cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
+      cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
+      cg->brk[cg->nbrk++] = bidx;
+      cg->cont[cg->ncont++] = lidx;
       ct = cg_expr(cg, n->as.while_.cond);
       cg_coerce_bool(cg, ct);
       cg_op(cg, 0x45);
-      cg_op(cg, 0x0D); cg_op(cg, 0x01);
+      cg_br_if(cg, bidx);
       cg_stmt(cg, n->as.while_.body);
-      cg_op(cg, 0x0C); cg_op(cg, 0x00);
-      cg_op(cg, 0x0B);
-      cg_op(cg, 0x0B);
+      cg_br(cg, lidx);
+      cg->nbrk--; cg->ncont--;
+      cg_block_end(cg);
+      cg_block_end(cg);
       return 0;
     }
     case NODE_DO: {
       unsigned char ct;
-      cg_op(cg, 0x02); cg_op(cg, 0x40);
-      cg_op(cg, 0x03); cg_op(cg, 0x40);
+      int bidx, lidx;
+      cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
+      cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
+      cg->brk[cg->nbrk++] = bidx;
+      cg->cont[cg->ncont++] = lidx;
       cg_stmt(cg, n->as.do_.body);
       ct = cg_expr(cg, n->as.do_.cond);
       cg_coerce_bool(cg, ct);
-      cg_op(cg, 0x0D); cg_op(cg, 0x00);
-      cg_op(cg, 0x0B);
-      cg_op(cg, 0x0B);
+      cg_br_if(cg, lidx);
+      cg->nbrk--; cg->ncont--;
+      cg_block_end(cg);
+      cg_block_end(cg);
       return 0;
     }
-    case NODE_FOR:
+    case NODE_FOR: {
+      int bidx, lidx, cidx;
       if (n->as.for_.init && n->as.for_.init->type == NODE_VAR) {
         cg_stmt(cg, n->as.for_.init);
       } else if (n->as.for_.init) {
         cg_expr(cg, n->as.for_.init);
         cg_op(cg, 0x1A);
       }
-      cg_op(cg, 0x02); cg_op(cg, 0x40);
-      cg_op(cg, 0x03); cg_op(cg, 0x40);
+      cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
+      cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
       if (n->as.for_.cond) {
         unsigned char ct = cg_expr(cg, n->as.for_.cond);
         cg_coerce_bool(cg, ct);
         cg_op(cg, 0x45);
-        cg_op(cg, 0x0D); cg_op(cg, 0x01);
+        cg_br_if(cg, bidx);
       }
+      cg_block_begin(cg, 0); cidx = cg->nlabels - 1;
+      cg->brk[cg->nbrk++] = bidx;
+      cg->cont[cg->ncont++] = cidx;
       cg_stmt(cg, n->as.for_.body);
+      cg->nbrk--; cg->ncont--;
+      cg_block_end(cg);
       if (n->as.for_.update) {
         cg_expr(cg, n->as.for_.update);
         cg_op(cg, 0x1A);
       }
-      cg_op(cg, 0x0C); cg_op(cg, 0x00);
-      cg_op(cg, 0x0B);
-      cg_op(cg, 0x0B);
+      cg_br(cg, lidx);
+      cg_block_end(cg);
+      cg_block_end(cg);
       return 0;
+    }
     case NODE_RETURN:
       if (n->as.ret.value) { cg_expr(cg, n->as.ret.value); }
       cg_op(cg, 0x0F);
@@ -849,7 +933,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
       Node *iter = n->as.forin.iter;
       Type *ct = (Type*) iter->stype;
       CGLocal *lv = NULL;
-      int geti;
+      int geti, bidx, lidx, cidx;
       if (n->as.forin.decl->type == NODE_VAR && n->as.forin.decl->as.var.decls.count) {
         lv = cg_local(cg, n->as.forin.decl->as.var.decls.items[0]->as.vardecl.name);
       }
@@ -859,8 +943,8 @@ static int cg_stmt(Codegen *cg, Node *n) {
       cg_f64(cg, 0.0);
       cg_set(cg, cg->scratch_f);
       geti = cg_func_index(cg, ct, GetStr("__get"));
-      cg_op(cg, 0x02); cg_op(cg, 0x40);
-      cg_op(cg, 0x03); cg_op(cg, 0x40);
+      cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
+      cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
       cg_get(cg, cg->scratch_f);
       {
         Field *lf = class_find_field(ct, GetStr("length"));
@@ -868,25 +952,82 @@ static int cg_stmt(Codegen *cg, Node *n) {
         else { cg_i32(cg, 0); cg_op(cg, 0xB7); }
       }
       cg_op(cg, 0x64);
-      cg_op(cg, 0x0D); cg_op(cg, 0x01);
+      cg_br_if(cg, bidx);
+      cg_block_begin(cg, 0); cidx = cg->nlabels - 1;
+      cg->brk[cg->nbrk++] = bidx;
+      cg->cont[cg->ncont++] = cidx;
       cg_get(cg, cg->vtmp);
       cg_get(cg, cg->scratch_f);
       if (geti >= 0) { cg_call(cg, geti); } else { cg_i32(cg, 0); }
       if (lv) { cg_convert(cg, WASM_F64, lv->wtype); cg_set(cg, lv->index); }
       else { cg_op(cg, 0x1A); }
       cg_stmt(cg, n->as.forin.body);
+      cg->nbrk--; cg->ncont--;
+      cg_block_end(cg);
       cg_get(cg, cg->scratch_f);
       cg_f64(cg, 1.0);
       cg_op(cg, 0xA0);
       cg_set(cg, cg->scratch_f);
-      cg_op(cg, 0x0C); cg_op(cg, 0x00);
-      cg_op(cg, 0x0B);
-      cg_op(cg, 0x0B);
+      cg_br(cg, lidx);
+      cg_block_end(cg);
+      cg_block_end(cg);
+      return 0;
+    }
+    case NODE_SWITCH: {
+      NodeList *cases = &n->as.switch_.cases;
+      unsigned char wt = wasm_type_of((Type*) n->as.switch_.disc->stype);
+      int disc_tmp = (wt == WASM_F64) ? cg->scratch_f : cg->scratch2;
+      CGGroup *groups = NULL;
+      int ng = 0, ccap = 0, i;
+      Node *pending[128];
+      int npending = 0;
+      int bidx;
+      cg_expr(cg, n->as.switch_.disc);
+      cg_set(cg, disc_tmp);
+      for (i = 0; i < cases->count; i++) {
+        Node *c = cases->items[i];
+        if (ng == ccap) { ccap = ccap ? ccap * 2 : 8; groups = realloc(groups, sizeof(CGGroup) * (size_t) ccap); }
+        if (!c->as.case_.test) {
+          groups[ng].tests = NULL; groups[ng].ntests = 0;
+          groups[ng].body = c->as.case_.body; groups[ng].is_default = 1; ng++;
+          npending = 0;
+        } else {
+          pending[npending++] = c->as.case_.test;
+          if (c->as.case_.body.count > 0) {
+            Node **ts = malloc(sizeof(Node*) * (size_t) npending);
+            memcpy(ts, pending, sizeof(Node*) * (size_t) npending);
+            groups[ng].tests = ts; groups[ng].ntests = npending;
+            groups[ng].body = c->as.case_.body; groups[ng].is_default = 0; ng++;
+            npending = 0;
+          }
+        }
+      }
+      if (npending > 0) {
+        if (ng == ccap) { ccap = ccap ? ccap * 2 : 8; groups = realloc(groups, sizeof(CGGroup) * (size_t) ccap); }
+        {
+          Node **ts = malloc(sizeof(Node*) * (size_t) npending);
+          memcpy(ts, pending, sizeof(Node*) * (size_t) npending);
+          groups[ng].tests = ts; groups[ng].ntests = npending;
+          groups[ng].body.count = 0; groups[ng].body.items = NULL; groups[ng].body.cap = 0;
+          groups[ng].is_default = 0; ng++;
+        }
+      }
+      cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
+      cg->brk[cg->nbrk++] = bidx;
+      cg_switch_emit(cg, groups, ng, 0, disc_tmp, wt);
+      cg->nbrk--;
+      cg_block_end(cg);
+      for (i = 0; i < ng; i++) { free(groups[i].tests); }
+      free(groups);
       return 0;
     }
     case NODE_BREAK:
+      if (cg->nbrk > 0) { cg_br(cg, cg->brk[cg->nbrk - 1]); }
+      else { cg_error(cg, n, "break outside loop"); }
+      return 0;
     case NODE_CONTINUE:
-      cg_error(cg, n, "break/continue not supported yet");
+      if (cg->ncont > 0) { cg_br(cg, cg->cont[cg->ncont - 1]); }
+      else { cg_error(cg, n, "continue outside loop"); }
       return 0;
     default:
       cg_error(cg, n, "statement not supported yet");
@@ -1016,6 +1157,9 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   cg->cur = &cg->wasm.funcs[cg->wasm.nfuncs - 1];
   cg->nlocals = 0;
   cg->nparams = nparams;
+  cg->nlabels = 0;
+  cg->nbrk = 0;
+  cg->ncont = 0;
   cg->scratch = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->scratch2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->scratch_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
