@@ -1,4 +1,5 @@
 *.o
+/bin/
 /cherry
 /cherry-rt
 *.wasm

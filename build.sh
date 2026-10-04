@@ -2,16 +2,15 @@
 set -e
 
 CC="${CC:-cc}"
-CFLAGS="${CFLAGS:--std=c99 -Wall -Wextra}"
+CFLAGS="${CFLAGS:--std=c99 -w}"
 
-OUT=cherry
-SRC=src/cherry_main.c
+BIN=bin
+OUT=$BIN/cherry
+SRC=src/runtime/desktop/desktop_main.c
 LIB_INC=src/cherry_lib.inc
 
-RT=cherry-rt
-RT_SRC=src/runtime/desktop/desktop_main.c
-RT_CFLAGS="-std=c99 -w -Isrc/runtime/desktop -Isrc/runtime/desktop/sokol"
-RT_LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL"
+INCS="-Isrc/runtime/desktop -Isrc/runtime/desktop/sokol"
+LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL"
 
 gen_lib() {
   tmp=$(mktemp)
@@ -22,17 +21,12 @@ gen_lib() {
 }
 
 build_cherry() {
+  mkdir -p "$BIN"
   gen_lib
-  $CC $CFLAGS -o "$OUT" "$SRC"
+  $CC $CFLAGS $INCS -o "$OUT" "$SRC" $LIBS
 }
 
 case "$1" in
-  clean)
-    rm -f "$OUT" "$RT" "$LIB_INC"
-    ;;
-  rt)
-    $CC $RT_CFLAGS -o "$RT" "$RT_SRC" $RT_LIBS
-    ;;
   run)
     shift
     build_cherry

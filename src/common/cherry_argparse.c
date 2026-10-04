@@ -1,6 +1,6 @@
 /*
 ** Copyright (c) 2026 Elloramir
-** MIT License (see cherry_main.c)
+** MIT License (see cherry_compiler.c)
 */
 
 #include <stdio.h>

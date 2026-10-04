@@ -1,10 +1,10 @@
 #!/bin/sh
-# Compile, validate and run every test. Expects ./cherry and ./cherry-rt built.
+# Compile, validate and run every test. Expects ./cherry built.
 set -e
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
-CHERRY="$ROOT/cherry"
-RT="$ROOT/cherry-rt"
+CHERRY="$ROOT/bin/cherry"
+RT="$ROOT/bin/cherry"
 WAT2WASM=${WAT2WASM:-}
 OUT=$(mktemp -d)
 fail=0
