@@ -144,6 +144,22 @@ static const char* gpu_texcoord2f(IM3Runtime runtime, IM3ImportContext _ctx, uin
 }
 
 
+
+static const char* gpu_frustum(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, l); m3ApiGetArg(double, r); m3ApiGetArg(double, b);
+  m3ApiGetArg(double, t); m3ApiGetArg(double, n); m3ApiGetArg(double, f);
+  (void) runtime; (void) _ctx; (void) _mem;
+  sgl_frustum((float) l, (float) r, (float) b, (float) t, (float) n, (float) f);
+  m3ApiSuccess();
+}
+
+static const char* gpu_scissor(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, w); m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  sgl_scissor_rect((int) x, (int) y, (int) w, (int) h, true);
+  m3ApiSuccess();
+}
+
 static const char* gpu_matrix_mode(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(double, mode);
   (void) runtime; (void) _ctx; (void) _mem;
@@ -336,6 +352,8 @@ static void link(IM3Module mod) {
     { "disableDepthTest", "v()", gpu_enable_depth },
     { "matrixMode", "v(F)", gpu_matrix_mode },
     { "perspective", "v(FFFF)", gpu_perspective },
+    { "frustum", "v(FFFFFF)", gpu_frustum },
+    { "scissor", "v(FFFF)", gpu_scissor },
     { "color3f", "v(FFF)", gpu_color3f },
     { "normal3f", "v(FFF)", gpu_normal3f },
     { "disableTexture", "v()", gpu_disable_texture },
