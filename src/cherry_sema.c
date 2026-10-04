@@ -67,6 +67,9 @@ struct ClassInfo {
   int vtable_base;
   int vtable_size;
   int is_interface;
+  Type **ifaces;
+  int iface_count;
+  int iface_cap;
 };
 
 struct Type {
@@ -402,6 +405,17 @@ static Method* class_find_method(Type *ct, String name) {
   return NULL;
 }
 
+static int class_is_a(Type *sub, Type *target) {
+  int i;
+  if (sub == target) { return 1; }
+  if (!sub || !sub->info) { return 0; }
+  if (sub->info->super && class_is_a(sub->info->super, target)) { return 1; }
+  for (i = 0; i < sub->info->iface_count; i++) {
+    if (class_is_a(sub->info->ifaces[i], target)) { return 1; }
+  }
+  return 0;
+}
+
 static Method* class_find_accessor(Type *ct, String name, int flag) {
   ClassInfo *ci = ct ? ct->info : NULL;
   int i;
@@ -498,7 +512,15 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
     ci->size = ci->super && ci->super->info ? ci->super->info->size : 0;
   }
   for (i = 0; i < list->count; i++) {
-    type_ref(s, list->items[i]->as.ident.name);
+    Type *it = type_ref(s, list->items[i]->as.ident.name);
+    if (ci->iface_count == ci->iface_cap) {
+      int cap = ci->iface_cap ? ci->iface_cap * 2 : 4;
+      Type **items = arena_alloc(s->arena, sizeof(Type*) * (size_t) cap, ARENA_ALIGN);
+      if (ci->iface_count) { memcpy(items, ci->ifaces, sizeof(Type*) * (size_t) ci->iface_count); }
+      ci->ifaces = items;
+      ci->iface_cap = cap;
+    }
+    ci->ifaces[ci->iface_count++] = it;
   }
   if (body && body->type == NODE_BLOCK && !ci->field_count && !ci->method_count) {
     for (i = 0; i < body->as.block.stmts.count; i++) {
@@ -766,6 +788,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_BINARY: {
       Type *l = sema_expr(s, n->as.binary.left);
       Type *r = sema_expr(s, n->as.binary.right);
+      if (n->as.binary.op == TOK_AS) { return r; }
       if (is_compare(n->as.binary.op)) { return &t_bool; }
       if (n->as.binary.op == TOK_ADD && (l == &t_string || r == &t_string)) { return &t_string; }
       return &t_number;

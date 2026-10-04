@@ -432,6 +432,24 @@ static int cg_is_cmp(TokenType op) {
   }
 }
 
+static void cg_is_check(Codegen *cg, Type *ct) {
+  int first = 1;
+  int i, j;
+  for (i = 0; i < cg->nfuncs; i++) {
+    Type *o = cg->funcs[i].owner;
+    if (!o || !class_is_a(o, ct)) { continue; }
+    for (j = 0; j < i; j++) { if (cg->funcs[j].owner == o) { break; } }
+    if (j < i) { continue; }
+    cg_get(cg, cg->vtmp2);
+    cg_load(cg, 0x28, 4, 2);
+    cg_i32(cg, o->info ? o->info->id : 0);
+    cg_op(cg, 0x46);
+    if (!first) { cg_op(cg, 0x72); }
+    first = 0;
+  }
+  if (first) { cg_i32(cg, 0); }
+}
+
 static unsigned char cg_expr(Codegen *cg, Node *n) {
   if (!n) { return WASM_I32; }
   switch (n->type) {
@@ -472,7 +490,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           t = cg_local(cg, GetStr("this"));
           if (t) { cg_get(cg, t->index); }
           else { cg_i32(cg, 0); }
-          cg_field_load(cg, f->type, 8 + f->offset);
+          cg_field_load(cg, f->type, 12 + f->offset);
           return wasm_type_of(f->type);
         }
       }
@@ -540,24 +558,24 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
               cg_expr(cg, n->as.assign.value);
               cg_set(cg, cg->vtmp2);
               cg_get(cg, cg->scratch);
-              cg_field_load(cg, f->type, 8 + f->offset);
+              cg_field_load(cg, f->type, 12 + f->offset);
               cg_call(cg, cg->import_release);
               cg_get(cg, cg->vtmp2);
               cg_call(cg, cg->import_retain);
               cg_op(cg, 0x1A);
               cg_get(cg, cg->scratch);
               cg_get(cg, cg->vtmp2);
-              cg_field_store(cg, f->type, 8 + f->offset);
+              cg_field_store(cg, f->type, 12 + f->offset);
               cg_get(cg, cg->vtmp2);
               return wasm_type_of(f->type);
             }
-            if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 8 + f->offset); }
+            if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 12 + f->offset); }
             wt = cg_expr(cg, n->as.assign.value);
             cg_combine(cg, f->type, bop, wt, compound);
             cg_set(cg, tmp);
             cg_get(cg, cg->scratch);
             cg_get(cg, tmp);
-            cg_field_store(cg, f->type, 8 + f->offset);
+            cg_field_store(cg, f->type, 12 + f->offset);
             cg_get(cg, tmp);
             return wasm_type_of(f->type);
           }
@@ -593,27 +611,27 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           cg_expr(cg, n->as.assign.value);
           cg_set(cg, cg->vtmp2);
           cg_get(cg, cg->vtmp);
-          cg_field_load(cg, f->type, 8 + f->offset);
+          cg_field_load(cg, f->type, 12 + f->offset);
           cg_call(cg, cg->import_release);
           cg_get(cg, cg->vtmp2);
           cg_call(cg, cg->import_retain);
           cg_op(cg, 0x1A);
           cg_get(cg, cg->vtmp);
           cg_get(cg, cg->vtmp2);
-          cg_field_store(cg, f->type, 8 + f->offset);
+          cg_field_store(cg, f->type, 12 + f->offset);
           cg_get(cg, cg->vtmp2);
           return wasm_type_of(f->type);
         }
         tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
         cg_expr(cg, target->as.member.obj);
         cg_set(cg, cg->scratch);
-        if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 8 + f->offset); }
+        if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 12 + f->offset); }
         wt = cg_expr(cg, n->as.assign.value);
         cg_combine(cg, f->type, bop, wt, compound);
         cg_set(cg, tmp);
         cg_get(cg, cg->scratch);
         cg_get(cg, tmp);
-        cg_field_store(cg, f->type, 8 + f->offset);
+        cg_field_store(cg, f->type, 12 + f->offset);
         cg_get(cg, tmp);
         return wasm_type_of(f->type);
       }
@@ -639,6 +657,23 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     case NODE_BINARY: {
       unsigned char lt = wasm_type_of((Type*) n->as.binary.left->stype);
       unsigned char rt = wasm_type_of((Type*) n->as.binary.right->stype);
+      if (n->as.binary.op == TOK_IS || n->as.binary.op == TOK_INSTANCEOF) {
+        Type *ct = (Type*) n->as.binary.right->stype;
+        cg_expr(cg, n->as.binary.left);
+        cg_set(cg, cg->vtmp2);
+        cg_is_check(cg, ct);
+        return WASM_I32;
+      }
+      if (n->as.binary.op == TOK_AS) {
+        Type *ct = (Type*) n->as.binary.right->stype;
+        cg_expr(cg, n->as.binary.left);
+        cg_set(cg, cg->vtmp2);
+        cg_get(cg, cg->vtmp2);
+        cg_i32(cg, 0);
+        cg_is_check(cg, ct);
+        cg_op(cg, 0x1B);
+        return WASM_I32;
+      }
       unsigned char wt = (lt == WASM_F64 || rt == WASM_F64) ? WASM_F64 : WASM_I32;
       if (n->as.binary.op == TOK_ADD &&
           n->as.binary.left->stype && n->as.binary.right->stype &&
@@ -690,8 +725,19 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       if (callee->type == NODE_IDENT &&
           string_equal_cstr(callee->as.ident.name, "trace")) {
         unsigned char wt = WASM_I32;
-        if (n->as.call.args.count) { wt = cg_expr(cg, n->as.call.args.items[0]); }
-        cg_call(cg, wt == WASM_F64 ? cg->import_trace_num : cg->import_trace);
+        int isnum = 0;
+        if (n->as.call.args.count) {
+          Type *at = (Type*) n->as.call.args.items[0]->stype;
+          wt = cg_expr(cg, n->as.call.args.items[0]);
+          if (at && (at->kind == TYPE_INT || at->kind == TYPE_UINT ||
+                     at->kind == TYPE_NUMBER || at->kind == TYPE_BOOL)) { isnum = 1; }
+        }
+        if (isnum) {
+          if (wt == WASM_I32) { cg_op(cg, 0xB7); }
+          cg_call(cg, cg->import_trace_num);
+        } else {
+          cg_call(cg, cg->import_trace);
+        }
         cg_i32(cg, 0);
         return WASM_I32;
       }
@@ -797,7 +843,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         return WASM_F64;
       }
       if (f) {
-        cg_field_load(cg, f->type, 8 + f->offset);
+        cg_field_load(cg, f->type, 12 + f->offset);
         return wasm_type_of(f->type);
       }
       {
@@ -831,14 +877,17 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         cg_i32(cg, 0);
         return WASM_I32;
       }
-      cg_i32(cg, 8 + ci->size);
+      cg_i32(cg, 12 + ci->size);
       cg_call(cg, cg->import_alloc);
       cg_tee(cg, cg->scratch);
       cg_i32(cg, 0);
       cg_store(cg, 0x36, 0, 2);
       cg_get(cg, cg->scratch);
-      cg_i32(cg, ci->vtable_base);
+      cg_i32(cg, ci->id);
       cg_store(cg, 0x36, 4, 2);
+      cg_get(cg, cg->scratch);
+      cg_i32(cg, ci->vtable_base);
+      cg_store(cg, 0x36, 8, 2);
       fi = cg_func_index(cg, ct, ct->name);
       if (fi < 0) {
         cg_error(cg, n, "class has no constructor");
@@ -1169,7 +1218,7 @@ static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method 
     if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
   }
   cg_tee(cg, cg->vtmp);
-  cg_load(cg, 0x28, 4, 2);
+  cg_load(cg, 0x28, 8, 2);
   cg_i32(cg, m->slot);
   cg_op(cg, 0x6A);
   cg_set(cg, cg->vtmp2);
