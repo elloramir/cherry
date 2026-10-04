@@ -65,6 +65,10 @@ typedef struct Codegen {
   int import_release;
   int import_concat;
   int import_numstr;
+  int import_box_f64;
+  int import_box_ref;
+  int import_unbox_f64;
+  int import_unbox_ref;
   CGLocal *locals;
   int nlocals;
   int clocals;
@@ -77,6 +81,7 @@ typedef struct Codegen {
   int cfuncs;
   int main_index;
   Type *self;
+  Type *cur_ret;
   int scratch;
   int scratch2;
   int scratch_f;
@@ -98,6 +103,10 @@ static unsigned char cg_expr(Codegen *cg, Node *n);
 static void cg_release_locals(Codegen *cg, int from);
 static int cg_func_index(Codegen *cg, Type *owner, String name);
 static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int is_lib);
+static void cg_call(Codegen *cg, int func_index);
+static unsigned char cg_coerce_to(Codegen *cg, Type *from, Type *to);
+static unsigned char cg_box(Codegen *cg, Type *from);
+static unsigned char cg_unbox(Codegen *cg, Type *to);
 static Node* cg_func_decl(Codegen *cg, int index);
 static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type);
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m);
@@ -113,7 +122,7 @@ static int is_ref_type(Type *t) {
   if (!t) { return 0; }
   switch (t->kind) {
     case TYPE_STRING: case TYPE_OBJECT: case TYPE_FUNCTION:
-    case TYPE_ARRAY: case TYPE_CLASS:
+    case TYPE_ARRAY: case TYPE_CLASS: case TYPE_ANY:
       return 1;
     default:
       return 0;
@@ -320,6 +329,58 @@ static void cg_convert(Codegen *cg, unsigned char from, unsigned char to) {
   else if (from == WASM_F64 && to == WASM_I32) { cg_op(cg, 0xAA); }
 }
 
+
+static unsigned char cg_box(Codegen *cg, Type *from) {
+  switch (from ? from->kind : TYPE_ANY) {
+    case TYPE_BOOL:
+      cg_convert(cg, WASM_I32, WASM_F64);
+      cg_call(cg, cg->import_box_f64);
+      return WASM_I32;
+    case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER:
+      cg_call(cg, cg->import_box_f64);
+      return WASM_I32;
+    case TYPE_STRING:
+      cg_i32(cg, 2);
+      cg_call(cg, cg->import_box_ref);
+      return WASM_I32;
+    case TYPE_NULL:
+      cg_i32(cg, 4);
+      cg_call(cg, cg->import_box_f64);
+      return WASM_I32;
+    default:
+      cg_i32(cg, 3);
+      cg_call(cg, cg->import_box_ref);
+      return WASM_I32;
+  }
+}
+
+static unsigned char cg_unbox(Codegen *cg, Type *to) {
+  switch (to ? to->kind : TYPE_ANY) {
+    case TYPE_BOOL:
+      cg_call(cg, cg->import_unbox_f64);
+      cg_convert(cg, WASM_F64, WASM_I32);
+      return WASM_I32;
+    case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER:
+      cg_call(cg, cg->import_unbox_f64);
+      return WASM_F64;
+    case TYPE_STRING: case TYPE_CLASS: case TYPE_OBJECT:
+    case TYPE_ARRAY: case TYPE_FUNCTION:
+      cg_call(cg, cg->import_unbox_ref);
+      return WASM_I32;
+    default:
+      return WASM_I32;
+  }
+}
+
+static unsigned char cg_coerce_to(Codegen *cg, Type *from, Type *to) {
+  if (!to) { return wasm_type_of(from); }
+  if (from == to) { return wasm_type_of(to); }
+  if (to->kind == TYPE_ANY) { return cg_box(cg, from); }
+  if (from && from->kind == TYPE_ANY) { return cg_unbox(cg, to); }
+  cg_convert(cg, wasm_type_of(from), wasm_type_of(to));
+  return wasm_type_of(to);
+}
+
 static void cg_call(Codegen *cg, int func_index) {
   wasm_buf_u8(&cg->cur->code, 0x10);
   wasm_buf_leb(&cg->cur->code, (uint32_t) func_index);
@@ -410,15 +471,16 @@ static unsigned char cg_arith_op(TokenType op, unsigned char wt) {
   return 0x76;
 }
 
-static unsigned char cg_combine(Codegen *cg, Type *target, TokenType bop,
+static unsigned char cg_combine(Codegen *cg, Type *target, Type *vtype, TokenType bop,
     unsigned char wt, int compound) {
-  if (compound && target && target->kind == TYPE_STRING && bop == TOK_ADD) {
+  if (!compound) { return cg_coerce_to(cg, vtype, target); }
+  if (target && target->kind == TYPE_STRING && bop == TOK_ADD) {
     if (wt == WASM_F64) { cg_call(cg, cg->import_numstr); }
     cg_call(cg, cg->import_concat);
     return WASM_I32;
   }
   cg_convert(cg, wt, wasm_type_of(target));
-  if (compound) { cg_op(cg, cg_arith_op(bop, wasm_type_of(target))); }
+  cg_op(cg, cg_arith_op(bop, wasm_type_of(target)));
   return wasm_type_of(target);
 }
 
@@ -513,7 +575,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
           }
           wt = cg_expr(cg, n->as.assign.value);
-          cg_combine(cg, sf->type, bop, wt, compound);
+          cg_combine(cg, sf->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
           cg_set(cg, tmp);
           cg_get(cg, tmp);
           cg_op(cg, 0x24);
@@ -528,7 +590,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           Type *lt = (Type*) target->stype;
           if (compound) { cg_get(cg, l->index); }
           wt = cg_expr(cg, n->as.assign.value);
-          cg_combine(cg, lt, bop, wt, compound);
+          cg_combine(cg, lt, (Type*) n->as.assign.value->stype, bop, wt, compound);
           cg_tee(cg, l->index);
           return l->wtype;
         }
@@ -541,7 +603,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
               wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
             }
             wt = cg_expr(cg, n->as.assign.value);
-            cg_combine(cg, f->type, bop, wt, compound);
+            cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
             cg_set(cg, tmp);
             cg_get(cg, tmp);
             cg_op(cg, 0x24);
@@ -571,7 +633,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             }
             if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 12 + f->offset); }
             wt = cg_expr(cg, n->as.assign.value);
-            cg_combine(cg, f->type, bop, wt, compound);
+            cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
             cg_set(cg, tmp);
             cg_get(cg, cg->scratch);
             cg_get(cg, tmp);
@@ -627,7 +689,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         cg_set(cg, cg->scratch);
         if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 12 + f->offset); }
         wt = cg_expr(cg, n->as.assign.value);
-        cg_combine(cg, f->type, bop, wt, compound);
+        cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
         cg_set(cg, tmp);
         cg_get(cg, cg->scratch);
         cg_get(cg, tmp);
@@ -695,8 +757,16 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         return WASM_I32;
       }
       cg_expr(cg, n->as.binary.left);
+      {
+        Type *t = (Type*) n->as.binary.left->stype;
+        if (t && t->kind == TYPE_ANY) { cg_call(cg, cg->import_unbox_f64); lt = WASM_F64; wt = WASM_F64; }
+      }
       cg_convert(cg, lt, wt);
       cg_expr(cg, n->as.binary.right);
+      {
+        Type *t = (Type*) n->as.binary.right->stype;
+        if (t && t->kind == TYPE_ANY) { cg_call(cg, cg->import_unbox_f64); rt = WASM_F64; wt = WASM_F64; }
+      }
       cg_convert(cg, rt, wt);
       if (cg_is_cmp(n->as.binary.op)) {
         cg_op(cg, cg_cmp_op(n->as.binary.op, wt));
@@ -722,25 +792,6 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     }
     case NODE_CALL: {
       Node *callee = n->as.call.callee;
-      if (callee->type == NODE_IDENT &&
-          string_equal_cstr(callee->as.ident.name, "trace")) {
-        unsigned char wt = WASM_I32;
-        int isnum = 0;
-        if (n->as.call.args.count) {
-          Type *at = (Type*) n->as.call.args.items[0]->stype;
-          wt = cg_expr(cg, n->as.call.args.items[0]);
-          if (at && (at->kind == TYPE_INT || at->kind == TYPE_UINT ||
-                     at->kind == TYPE_NUMBER || at->kind == TYPE_BOOL)) { isnum = 1; }
-        }
-        if (isnum) {
-          if (wt == WASM_I32) { cg_op(cg, 0xB7); }
-          cg_call(cg, cg->import_trace_num);
-        } else {
-          cg_call(cg, cg->import_trace);
-        }
-        cg_i32(cg, 0);
-        return WASM_I32;
-      }
       if (callee->type == NODE_SUPER && cg->self && cg->self->info && cg->self->info->super) {
         Type *sup = cg->self->info->super;
         int fi = cg_func_index(cg, sup, sup->name);
@@ -948,9 +999,12 @@ static int cg_stmt(Codegen *cg, Node *n) {
         unsigned char vt;
         if (!d->as.vardecl.init) { continue; }
         vt = cg_expr(cg, d->as.vardecl.init);
+        (void) vt;
         if (l) {
-          cg_convert(cg, vt, l->wtype);
-          if (is_ref_type((Type*) n->as.var.decls.items[i]->stype)) {
+          Type *dt = (Type*) d->stype;
+          Type *it = (Type*) d->as.vardecl.init->stype;
+          cg_coerce_to(cg, it, dt);
+          if (is_ref_type(dt)) {
             cg_retain(cg);
           }
           cg_set(cg, l->index);
@@ -1039,7 +1093,10 @@ static int cg_stmt(Codegen *cg, Node *n) {
       return 0;
     }
     case NODE_RETURN:
-      if (n->as.ret.value) { cg_expr(cg, n->as.ret.value); }
+      if (n->as.ret.value) {
+        cg_expr(cg, n->as.ret.value);
+        if (cg->cur_ret) { cg_coerce_to(cg, (Type*) n->as.ret.value->stype, cg->cur_ret); }
+      }
       cg_op(cg, 0x0F);
       return 0;
     case NODE_FORIN: {
@@ -1187,7 +1244,15 @@ static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type) {
 static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl) {
   int i;
   int nparams = decl ? decl->as.function.params.count : 0;
-  for (i = 0; i < args->count; i++) { cg_expr(cg, args->items[i]); }
+  for (i = 0; i < args->count; i++) {
+    Node *a = args->items[i];
+    cg_expr(cg, a);
+    if (i < nparams) {
+      Type *pt = (Type*) decl->as.function.params.items[i]->stype;
+      Type *at = (Type*) a->stype;
+      if (pt) { cg_coerce_to(cg, at, pt); }
+    }
+  }
   for (i = args->count; i < nparams; i++) {
     Node *p = decl->as.function.params.items[i];
     if (p->as.param.value) { cg_expr(cg, p->as.param.value); }
@@ -1273,6 +1338,7 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   cg->nlabels = 0;
   cg->nbrk = 0;
   cg->ncont = 0;
+  cg->cur_ret = (Type*) fn->stype;
   cg->scratch = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->scratch2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->scratch_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
@@ -1441,6 +1507,16 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   cg.import_release = wasm_add_import(&cg.wasm, "env", "gc_release", t_refs);
   cg.import_concat = wasm_add_import(&cg.wasm, "env", "str_concat", t_concat);
   cg.import_numstr = wasm_add_import(&cg.wasm, "env", "str_of_num", t_numstr);
+  {
+    int t_boxf = cg_sig(&cg, p_f64, 1, 1, WASM_I32);
+    int t_boxr = cg_sig(&cg, p_i32_i32, 2, 1, WASM_I32);
+    int t_unboxf = cg_sig(&cg, p_i32, 1, 1, WASM_F64);
+    int t_unboxr = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
+    cg.import_box_f64 = wasm_add_import(&cg.wasm, "env", "box_f64", t_boxf);
+    cg.import_box_ref = wasm_add_import(&cg.wasm, "env", "box_ref", t_boxr);
+    cg.import_unbox_f64 = wasm_add_import(&cg.wasm, "env", "unbox_f64", t_unboxf);
+    cg.import_unbox_ref = wasm_add_import(&cg.wasm, "env", "unbox_ref", t_unboxr);
+  }
 
   cg_walk(&cg, root);
 

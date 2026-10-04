@@ -260,6 +260,85 @@ static const char* host_mem_store_i32(IM3Runtime runtime, IM3ImportContext _ctx,
   m3ApiSuccess();
 }
 
+static uint32_t box_alloc(uint32_t tag) {
+  uint32_t ptr = (uint32_t) (heap_alloc(16) - rt.mem);
+  handle_push(ptr, 16);
+  *(uint32_t*) (rt.mem + ptr + 4) = tag;
+  return ptr;
+}
+
+static const char* host_box_f64(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, value);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    uint32_t p = box_alloc(0);
+    *(double*) (rt.mem + p + 8) = value;
+    m3ApiReturn(p);
+  }
+}
+
+static const char* host_box_ref(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, ref);
+  m3ApiGetArg(uint32_t, tag);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    uint32_t p = box_alloc(tag);
+    *(double*) (rt.mem + p + 8) = (double) ref;
+    m3ApiReturn(p);
+  }
+}
+
+static const char* host_unbox_f64(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!ptr) { m3ApiReturn(0.0); }
+  {
+    uint32_t tag = *(uint32_t*) (rt.mem + ptr + 4);
+    if (tag == 0 || tag == 1) { m3ApiReturn(*(double*) (rt.mem + ptr + 8)); }
+    m3ApiReturn(0.0);
+  }
+}
+
+static const char* host_unbox_ref(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!ptr) { m3ApiReturn(0); }
+  m3ApiReturn((uint32_t) *(double*) (rt.mem + ptr + 8));
+}
+
+static const char* host_unbox_tag(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!ptr) { m3ApiReturn(4); }
+  m3ApiReturn(*(uint32_t*) (rt.mem + ptr + 4));
+}
+
+static const char* host_print_box(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!ptr) { printf("null\n"); m3ApiSuccess(); }
+  {
+    uint32_t tag = *(uint32_t*) (rt.mem + ptr + 4);
+    double v = *(double*) (rt.mem + ptr + 8);
+    if (tag == 0) {
+      if (v == (double) (long) v) { printf("%ld\n", (long) v); }
+      else { printf("%g\n", v); }
+    } else if (tag == 1) {
+      printf("%s\n", v != 0.0 ? "true" : "false");
+    } else if (tag == 2) {
+      printf("%s\n", (char*) (rt.mem + (uint32_t) v));
+    } else {
+      printf("[object]\n");
+    }
+  }
+  m3ApiSuccess();
+}
+
 static void link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
     { "trace",      "v(i)",   host_trace },
@@ -278,13 +357,18 @@ static void link(IM3Module mod) {
     { "strcmp",     "i(ii)",  host_strcmp },
     { "str_concat", "i(ii)",  host_str_concat },
     { "str_of_num", "i(F)",   host_str_of_num },
-    { "cherry_print", "v(i)", host_trace },
+    { "cherry_print", "v(i)", host_print_box },
     { "cherry_now", "F()",    host_now },
     { "mem_alloc",    "F(F)",   host_mem_alloc },
     { "mem_load_f64", "F(F)",   host_mem_load_f64 },
     { "mem_store_f64","v(FF)",  host_mem_store_f64 },
     { "mem_load_i32", "F(F)",   host_mem_load_i32 },
     { "mem_store_i32","v(FF)",  host_mem_store_i32 },
+    { "box_f64",   "i(F)",  host_box_f64 },
+    { "box_ref",   "i(ii)", host_box_ref },
+    { "unbox_f64", "F(i)",  host_unbox_f64 },
+    { "unbox_ref", "i(i)",  host_unbox_ref },
+    { "unbox_tag", "i(i)",  host_unbox_tag },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {

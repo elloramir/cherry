@@ -27,7 +27,7 @@
 typedef enum {
   TYPE_VOID, TYPE_BOOL, TYPE_INT, TYPE_UINT, TYPE_NUMBER,
   TYPE_STRING, TYPE_OBJECT, TYPE_FUNCTION, TYPE_ARRAY,
-  TYPE_NULL, TYPE_CLASS, TYPE_UNKNOWN
+  TYPE_NULL, TYPE_CLASS, TYPE_UNKNOWN, TYPE_ANY
 } TypeKind;
 
 typedef struct Type Type;
@@ -122,6 +122,7 @@ static Type t_func    = { TYPE_FUNCTION, GetStr("Function"), NULL };
 static Type t_array   = { TYPE_ARRAY,    GetStr("Array"), NULL };
 static Type t_null    = { TYPE_NULL,     GetStr("null"), NULL };
 static Type t_unknown = { TYPE_UNKNOWN,  GetStr("*"), NULL };
+static Type t_any     = { TYPE_ANY,      GetStr("*"), NULL };
 
 static Type* sema_expr(Sema *s, Node *n);
 static Type* sema_expr_impl(Sema *s, Node *n);
@@ -150,7 +151,7 @@ static Type* builtin_type(String name) {
   if (string_equal_cstr(name, "Array"))    return &t_array;
 
   if (string_equal_cstr(name, "Class"))    return &t_object;
-  if (string_equal_cstr(name, "*"))        return &t_unknown;
+  if (string_equal_cstr(name, "*"))        return &t_any;
   return NULL;
 }
 
@@ -290,6 +291,7 @@ static int types_compat(Type *a, Type *b) {
   if (!a || !b) { return 1; }
   if (a == b) { return 1; }
   if (a->kind == TYPE_UNKNOWN || b->kind == TYPE_UNKNOWN) { return 1; }
+  if (a->kind == TYPE_ANY || b->kind == TYPE_ANY) { return 1; }
   if (a->kind == TYPE_NULL || b->kind == TYPE_NULL) { return 1; }
   if (a->kind == TYPE_CLASS || a->kind == TYPE_OBJECT || a->kind == TYPE_FUNCTION) {
     return b->kind == TYPE_CLASS || b->kind == TYPE_OBJECT || b->kind == TYPE_FUNCTION;
@@ -338,6 +340,7 @@ static void sema_function(Sema *s, Node *n) {
   Type *ret = type_ref(s, n->as.function.rettype);
   Type *saved_ret = s->ret;
   int i;
+  n->stype = ret;
   scope_push(s, 1);
   hoist_vars(s, n->as.function.body);
   for (i = 0; i < n->as.function.params.count; i++) {
