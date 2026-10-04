@@ -12,6 +12,15 @@ package cherry {
   native function str_equal(a:String, b:String):Boolean;
   native function box_tag(v:*):Number;
   native function value_equal(a:*, b:*):Boolean;
+
+  native function str_charAt(s:String, i:int):String;
+  native function str_charCodeAt(s:String, i:int):int;
+  native function str_indexOf(s:String, sub:String):int;
+  native function str_substr(s:String, start:int, length:int):String;
+  native function str_substring(s:String, start:int, end:int):String;
+  native function str_toUpperCase(s:String):String;
+  native function str_toLowerCase(s:String):String;
+  native function str_trim(s:String):String;
   native function __release(v:Object):Boolean;
   native function ref_free(v:Object):void;
   native function mem_free(ptr:int):void;

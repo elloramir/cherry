@@ -1,4 +1,4 @@
-package cherry {
+package cherry.collections {
   public class Dictionary {
     private var keys:Array;
     private var values:Array;

@@ -593,6 +593,11 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         Field *f = class_find_field(cg->self, n->as.ident.name);
         if (f) {
           CGLocal *t;
+          if (f->has_const) {
+            if (wasm_type_of(f->type) == WASM_F64) { cg_f64(cg, f->const_value); }
+            else { cg_i32(cg, (int) f->const_value); }
+            return wasm_type_of(f->type);
+          }
           if (f->global_index >= 0) {
             cg_op(cg, 0x23);
             wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
@@ -872,6 +877,46 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     }
     case NODE_CALL: {
       Node *callee = n->as.call.callee;
+      if (callee->type == NODE_IDENT && n->as.call.args.count == 1) {
+        Node *a0 = n->as.call.args.items[0];
+        Type *at = (Type*) a0->stype;
+        if (string_equal_cstr(callee->as.ident.name, "String")) {
+          unsigned char wt = cg_expr(cg, a0);
+          (void) wt;
+          if (!(at && at->kind == TYPE_ANY)) { cg_box(cg, at); }
+          cg_call(cg, cg->import_str_of_box);
+          return WASM_I32;
+        }
+        if (string_equal_cstr(callee->as.ident.name, "Number")) {
+          unsigned char wt = cg_expr(cg, a0);
+          if (at && at->kind == TYPE_STRING) {
+            cg_call(cg, cg_func_index(cg, NULL, GetStr("parseFloat")));
+          } else if (at && at->kind == TYPE_ANY) {
+            cg_call(cg, cg->import_unbox_f64);
+          } else {
+            cg_convert(cg, wt, WASM_F64);
+          }
+          return WASM_F64;
+        }
+        if (string_equal_cstr(callee->as.ident.name, "int") ||
+            string_equal_cstr(callee->as.ident.name, "uint")) {
+          unsigned char wt = cg_expr(cg, a0);
+          if (at && at->kind == TYPE_STRING) {
+            cg_f64(cg, 10);
+            cg_call(cg, cg_func_index(cg, NULL, GetStr("parseInt")));
+          } else if (at && at->kind == TYPE_ANY) {
+            cg_call(cg, cg->import_unbox_f64);
+          } else {
+            cg_convert(cg, wt, WASM_F64);
+          }
+          return WASM_F64;
+        }
+        if (string_equal_cstr(callee->as.ident.name, "Boolean")) {
+          unsigned char wt = cg_expr(cg, a0);
+          cg_coerce_bool(cg, wt);
+          return WASM_I32;
+        }
+      }
       if (callee->type == NODE_IDENT &&
           string_equal_cstr(callee->as.ident.name, "__cell_load")) {
         unsigned char wt = wasm_type_of((Type*) n->stype);
@@ -889,6 +934,33 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         if (vt == WASM_F64) { cg_store(cg, 0x39, 0, 3); } else { cg_store(cg, 0x36, 0, 2); }
         cg_i32(cg, 0);
         return WASM_I32;
+      }
+      if (callee->type == NODE_MEMBER) {
+        Type *ot = (Type*) callee->as.member.obj->stype;
+        if (ot && ot->kind == TYPE_STRING) {
+          char buf[128];
+          int fi;
+          snprintf(buf, sizeof(buf), "str_%.100s", callee->as.member.name.c_str);
+          fi = cg_func_index(cg, NULL, string_from_parts(buf, strlen(buf)));
+          if (fi >= 0) {
+            Node *d = cg_func_decl(cg, fi);
+            int np = d ? d->as.function.params.count : 0;
+            int i;
+            cg_expr(cg, callee->as.member.obj);
+            for (i = 0; i < n->as.call.args.count && i + 1 < np; i++) {
+              Node *a = n->as.call.args.items[i];
+              cg_expr(cg, a);
+              if (d) { cg_coerce_to(cg, (Type*) a->stype, (Type*) d->as.function.params.items[i + 1]->stype); }
+            }
+            for (i = n->as.call.args.count + 1; i < np; i++) {
+              Node *pp = d->as.function.params.items[i];
+              if (pp->as.param.value) { cg_expr(cg, pp->as.param.value); }
+              else if (wasm_type_from_name(pp->as.param.type) == WASM_F64) { cg_f64(cg, 0); }
+              else { cg_i32(cg, 0); }
+            }
+            return cg_call_typed(cg, fi, d ? (Type*) d->stype : NULL);
+          }
+        }
       }
       if (callee->type == NODE_SUPER && cg->self && cg->self->info && cg->self->info->super) {
         Type *sup = cg->self->info->super;
@@ -978,6 +1050,11 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       Field *f;
       if (cg_is_class_ref(cg, n->as.member.obj)) {
         Field *sf = class_find_field(ot, n->as.member.name);
+        if (sf && sf->has_const) {
+          if (wasm_type_of(sf->type) == WASM_F64) { cg_f64(cg, sf->const_value); }
+          else { cg_i32(cg, (int) sf->const_value); }
+          return wasm_type_of(sf->type);
+        }
         if (sf && sf->global_index >= 0) {
           cg_op(cg, 0x23);
           wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
@@ -1718,7 +1795,7 @@ static void cg_walk(Codegen *cg, Node *n) {
         int k;
         for (k = 0; k < ct->info->field_count; k++) {
           Field *fd = &ct->info->fields[k];
-          if ((fd->flags & MOD_STATIC) && fd->global_index < 0) {
+          if ((fd->flags & MOD_STATIC) && !fd->has_const && fd->global_index < 0) {
             fd->global_index = wasm_add_global(&cg->wasm, wasm_type_of(fd->type));
           }
         }

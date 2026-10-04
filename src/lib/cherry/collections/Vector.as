@@ -1,4 +1,4 @@
-package cherry {
+package cherry.collections {
   public class Vector<T> {
     public var length:int;
     private var data:int;

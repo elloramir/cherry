@@ -1,4 +1,4 @@
-package cherry {
+package cherry.collections {
   public class Array {
     public var length:int;
     private var data:int;

@@ -41,6 +41,8 @@ struct Field {
   int offset;
   int flags;
   int global_index;
+  int has_const;
+  double const_value;
 };
 
 struct Method {
@@ -708,6 +710,8 @@ static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int 
   f->type = t;
   f->flags = flags;
   f->global_index = -1;
+  f->has_const = 0;
+  f->const_value = 0;
   if (flags & MOD_STATIC) { f->offset = -1; return f; }
   f->offset = ci->size;
   ci->size += type_size(t) > 4 ? 8 : 4;
@@ -796,8 +800,14 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
         for (j = 0; j < m->as.var.decls.count; j++) {
           Node *d = m->as.var.decls.items[j];
           Type *ft = type_ref(s, d->as.vardecl.type);
+          Field *fld;
           d->stype = ft;
-          class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
+          fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
+          if (d->as.vardecl.init) {
+            Node *iv = d->as.vardecl.init;
+            if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
+            else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
+          }
         }
       } else if (m->type == NODE_FUNCTION && m->as.function.name.size) {
         class_add_method(s, ci, m->as.function.name,
@@ -1005,7 +1015,14 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_MEMBER: {
       Type *o = sema_expr(s, n->as.member.obj);
       Field *f;
-      if (o == &t_string && string_equal_cstr(n->as.member.name, "length")) { return &t_int; }
+      if (o == &t_string) {
+        char buf[128];
+        Symbol *sym;
+        if (string_equal_cstr(n->as.member.name, "length")) { return &t_int; }
+        snprintf(buf, sizeof(buf), "str_%.100s", n->as.member.name.c_str);
+        sym = lookup(s, string_from_parts(buf, strlen(buf)));
+        if (sym) { return sym->type; }
+      }
       f = class_find_field(o, n->as.member.name);
       if (f) { return f->type; }
       {
@@ -1036,6 +1053,19 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     }
     case NODE_CALL: {
       Type *t;
+      if (n->as.call.callee->type == NODE_IDENT) {
+        String cn = n->as.call.callee->as.ident.name;
+        Type *ct = NULL;
+        if (string_equal_cstr(cn, "String")) { ct = &t_string; }
+        else if (string_equal_cstr(cn, "Number")) { ct = &t_number; }
+        else if (string_equal_cstr(cn, "int")) { ct = &t_int; }
+        else if (string_equal_cstr(cn, "uint")) { ct = &t_uint; }
+        else if (string_equal_cstr(cn, "Boolean")) { ct = &t_bool; }
+        if (ct) {
+          for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
+          return ct;
+        }
+      }
       if (n->as.call.callee->type == NODE_IDENT &&
           string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_load")) {
         if (n->as.call.args.count) { sema_expr(s, n->as.call.args.items[0]); }

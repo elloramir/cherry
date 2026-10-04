@@ -20,6 +20,8 @@
 ** IN THE SOFTWARE.
 */
 
+#include <ctype.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -392,6 +394,186 @@ static const char* host_box_tag(IM3Runtime runtime, IM3ImportContext _ctx, uint6
   m3ApiReturn((double) *(uint32_t*) (rt.mem + ptr + 4));
 }
 
+#define MATH1(NAME, EXPR) \
+  static const char* host_math_##NAME(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) { \
+    m3ApiReturnType(double); \
+    m3ApiGetArg(double, x); \
+    (void) runtime; (void) _ctx; (void) _mem; \
+    m3ApiReturn(EXPR); \
+  }
+#define MATH2(NAME, EXPR) \
+  static const char* host_math_##NAME(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) { \
+    m3ApiReturnType(double); \
+    m3ApiGetArg(double, a); \
+    m3ApiGetArg(double, b); \
+    (void) runtime; (void) _ctx; (void) _mem; \
+    m3ApiReturn(EXPR); \
+  }
+
+MATH1(abs, fabs(x))
+MATH1(sqrt, sqrt(x))
+MATH1(floor, floor(x))
+MATH1(ceil, ceil(x))
+MATH1(round, floor(x + 0.5))
+MATH1(sin, sin(x))
+MATH1(cos, cos(x))
+MATH1(tan, tan(x))
+MATH1(asin, asin(x))
+MATH1(acos, acos(x))
+MATH1(atan, atan(x))
+MATH1(exp, exp(x))
+MATH1(log, log(x))
+MATH2(pow, pow(a, b))
+MATH2(atan2, atan2(a, b))
+MATH2(min, a < b ? a : b)
+MATH2(max, a > b ? a : b)
+
+static const char* host_math_random(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) rand() / ((double) RAND_MAX + 1.0));
+}
+
+static uint32_t new_string(const char *s, size_t n) {
+  uint8_t *p = heap_alloc((uint32_t) n + 1);
+  memcpy(p, s, n);
+  p[n] = 0;
+  return (uint32_t) (p - rt.mem);
+}
+
+static const char* host_str_charAt(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, s);
+  m3ApiGetArg(double, idx);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *cs = (char*) (rt.mem + s);
+    size_t len = strlen(cs);
+    if (idx < 0 || (size_t) idx >= len) { m3ApiReturn(new_string("", 0)); }
+    m3ApiReturn(new_string(cs + (int) idx, 1));
+  }
+}
+
+static const char* host_str_charCodeAt(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, s);
+  m3ApiGetArg(double, idx);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *cs = (char*) (rt.mem + s);
+    size_t len = strlen(cs);
+    if (idx < 0 || (size_t) idx >= len) { m3ApiReturn(-1.0); }
+    m3ApiReturn((double) (unsigned char) cs[(int) idx]);
+  }
+}
+
+static const char* host_str_indexOf(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, s);
+  m3ApiGetArg(uint32_t, sub);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *p = strstr((char*) (rt.mem + s), (char*) (rt.mem + sub));
+    m3ApiReturn(p ? (double) (p - (char*) (rt.mem + s)) : -1.0);
+  }
+}
+
+static const char* host_str_substr(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, s);
+  m3ApiGetArg(double, start);
+  m3ApiGetArg(double, length);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *cs = (char*) (rt.mem + s);
+    size_t len = strlen(cs);
+    int st = (int) start;
+    int ln = (int) length;
+    if (st < 0) { m3ApiReturn(new_string("", 0)); }
+    if (ln < 0 || (size_t) (st + ln) > len) { ln = (int) len - st; }
+    if (ln < 0) { ln = 0; }
+    m3ApiReturn(new_string(cs + st, (size_t) ln));
+  }
+}
+
+static const char* host_str_substring(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, s);
+  m3ApiGetArg(double, start);
+  m3ApiGetArg(double, end);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *cs = (char*) (rt.mem + s);
+    size_t len = strlen(cs);
+    int a = (int) start;
+    int b = (int) end;
+    if (b < 0) { b = (int) len; }
+    if (a < 0) { a = 0; }
+    if (b > (int) len) { b = (int) len; }
+    if (b < a) { int t = a; a = b; b = t; }
+    m3ApiReturn(new_string(cs + a, (size_t) (b - a)));
+  }
+}
+
+static const char* host_str_toUpperCase(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, s);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *cs = (char*) (rt.mem + s);
+    size_t len = strlen(cs);
+    uint8_t *p = heap_alloc((uint32_t) len + 1);
+    size_t i;
+    for (i = 0; i < len; i++) { p[i] = (uint8_t) toupper((unsigned char) cs[i]); }
+    p[len] = 0;
+    m3ApiReturn((uint32_t) (p - rt.mem));
+  }
+}
+
+static const char* host_str_toLowerCase(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, s);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *cs = (char*) (rt.mem + s);
+    size_t len = strlen(cs);
+    uint8_t *p = heap_alloc((uint32_t) len + 1);
+    size_t i;
+    for (i = 0; i < len; i++) { p[i] = (uint8_t) tolower((unsigned char) cs[i]); }
+    p[len] = 0;
+    m3ApiReturn((uint32_t) (p - rt.mem));
+  }
+}
+
+static const char* host_str_trim(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, s);
+  (void) runtime; (void) _ctx; (void) _mem;
+  {
+    const char *cs = (char*) (rt.mem + s);
+    size_t len = strlen(cs);
+    size_t a = 0, b = len;
+    while (a < b && isspace((unsigned char) cs[a])) { a++; }
+    while (b > a && isspace((unsigned char) cs[b - 1])) { b--; }
+    m3ApiReturn(new_string(cs + a, b - a));
+  }
+}
+
+static const char* host_parse_float(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, s);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(strtod((char*) (rt.mem + s), NULL));
+}
+
+static const char* host_parse_int(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, s);
+  m3ApiGetArg(double, radix);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) strtol((char*) (rt.mem + s), NULL, (int) radix));
+}
+
 static const char* host_value_equal(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
   m3ApiGetArg(uint32_t, a);
@@ -491,6 +673,25 @@ static void link(IM3Module mod) {
     { "str_of_num", "i(F)",   host_str_of_num },
     { "str_of_box", "i(i)",   host_str_of_box },
     { "value_equal", "i(ii)", host_value_equal },
+    { "parseFloat", "F(i)", host_parse_float },
+    { "parseInt", "F(iF)", host_parse_int },
+    { "str_charAt", "i(iF)", host_str_charAt },
+    { "str_charCodeAt", "F(iF)", host_str_charCodeAt },
+    { "str_indexOf", "F(ii)", host_str_indexOf },
+    { "str_substr", "i(iFF)", host_str_substr },
+    { "str_substring", "i(iFF)", host_str_substring },
+    { "str_toUpperCase", "i(i)", host_str_toUpperCase },
+    { "str_toLowerCase", "i(i)", host_str_toLowerCase },
+    { "str_trim", "i(i)", host_str_trim },
+    { "abs", "F(F)", host_math_abs },   { "sqrt", "F(F)", host_math_sqrt },
+    { "floor", "F(F)", host_math_floor }, { "ceil", "F(F)", host_math_ceil },
+    { "round", "F(F)", host_math_round }, { "sin", "F(F)", host_math_sin },
+    { "cos", "F(F)", host_math_cos },   { "tan", "F(F)", host_math_tan },
+    { "asin", "F(F)", host_math_asin }, { "acos", "F(F)", host_math_acos },
+    { "atan", "F(F)", host_math_atan }, { "exp", "F(F)", host_math_exp },
+    { "log", "F(F)", host_math_log },   { "pow", "F(FF)", host_math_pow },
+    { "atan2", "F(FF)", host_math_atan2 }, { "min", "F(FF)", host_math_min },
+    { "max", "F(FF)", host_math_max },  { "random", "F()", host_math_random },
     { "cherry_print", "v(i)", host_print_box },
     { "cherry_now", "F()",    host_now },
     { "mem_alloc",    "F(F)",   host_mem_alloc },
