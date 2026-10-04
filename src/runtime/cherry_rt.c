@@ -138,9 +138,9 @@ static const char* host_malloc(IM3Runtime runtime, IM3ImportContext _ctx, uint64
 }
 
 static const char* host_free(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiGetArg(uint32_t, ptr);
+  m3ApiGetArg(double, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
-  if (ptr) { heap_free(rt.mem + ptr); }
+  if (ptr != 0.0) { heap_free(rt.mem + (uint32_t) ptr); }
   m3ApiSuccess();
 }
 
@@ -166,6 +166,7 @@ static const char* host_gc_retain(IM3Runtime runtime, IM3ImportContext _ctx, uin
 }
 
 static const char* host_gc_release(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
   Handle *h;
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
@@ -175,8 +176,15 @@ static const char* host_gc_release(IM3Runtime runtime, IM3ImportContext _ctx, ui
     for (i = 0; i < rt.handle_count; i++) { if (&rt.handles[i] == h) { break; } }
     rt.handles[i] = rt.handles[rt.handle_count - 1];
     rt.handle_count--;
-    heap_free(rt.mem + ptr);
+    m3ApiReturn(1u);
   }
+  m3ApiReturn(0u);
+}
+
+static const char* host_gc_free(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (ptr) { heap_free(rt.mem + ptr); }
   m3ApiSuccess();
 }
 
@@ -414,7 +422,8 @@ static void link(IM3Module mod) {
     { "free",       "v(i)",   host_free },
     { "gc_alloc",   "i(i)",   host_gc_alloc },
     { "gc_retain",  "i(i)",   host_gc_retain },
-    { "gc_release", "v(i)",   host_gc_release },
+    { "gc_release", "i(i)",   host_gc_release },
+    { "gc_free",    "v(i)",   host_gc_free },
     { "gc_refs",    "i(i)",   host_gc_refs },
     { "now",        "F()",    host_now },
     { "abort",      "v(iiii)", host_abort },
@@ -439,6 +448,9 @@ static void link(IM3Module mod) {
     { "unbox_ref", "i(i)",  host_unbox_ref },
     { "unbox_tag", "i(i)",  host_unbox_tag },
     { "box_tag",   "F(i)",  host_box_tag },
+    { "__release", "i(i)",  host_gc_release },
+    { "mem_free",  "v(F)",  host_free },
+    { "ref_free",  "v(i)",  host_gc_free },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {
@@ -494,6 +506,7 @@ int main(int argc, char **argv) {
 
   result = m3_FindFunction(&main_fn, rt.runtime, "main");
   if (result) { fprintf(stderr, "main: %s\n", result); return EXIT_FAILURE; }
+
 
   result = m3_CallV(main_fn);
   if (result) {

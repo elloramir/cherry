@@ -35,5 +35,10 @@ package cherry {
       }
       return false;
     }
+
+    public function dispose():void {
+      if (__release(keys)) { keys.dispose(); ref_free(keys); }
+      if (__release(values)) { values.dispose(); ref_free(values); }
+    }
   }
 }

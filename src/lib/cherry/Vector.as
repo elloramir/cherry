@@ -41,5 +41,12 @@ package cherry {
       length -= 1;
       return mem_load_f64(data + length * 8);
     }
+
+    public function dispose():void {
+      mem_free(data);
+      length = 0;
+      data = 0;
+      cap = 0;
+    }
   }
 }

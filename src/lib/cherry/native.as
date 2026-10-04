@@ -11,4 +11,7 @@ package cherry {
   native function mem_store_ptr(ptr:int, value:*):void;
   native function str_equal(a:String, b:String):Boolean;
   native function box_tag(v:*):Number;
+  native function __release(v:Object):Boolean;
+  native function ref_free(v:Object):void;
+  native function mem_free(ptr:int):void;
 }

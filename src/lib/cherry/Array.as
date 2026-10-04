@@ -41,5 +41,18 @@ package cherry {
       length -= 1;
       return mem_load_ptr(data + length * 8);
     }
+
+    public function dispose():void {
+      var i:int = 0;
+      while (i < length) {
+        var b:* = mem_load_ptr(data + i * 8);
+        if (__release(b)) { ref_free(b); }
+        i += 1;
+      }
+      mem_free(data);
+      length = 0;
+      data = 0;
+      cap = 0;
+    }
   }
 }
