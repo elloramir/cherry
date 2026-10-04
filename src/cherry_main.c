@@ -20,7 +20,6 @@
 ** IN THE SOFTWARE.
 */
 
-/* Unity build: the whole compiler is one translation unit. */
 #include "common/cherry_array.c"
 #include "common/cherry_arena.c"
 #include "common/cherry_string.c"
@@ -28,6 +27,8 @@
 #include "cherry_ast.c"
 #include "cherry_parser.c"
 #include "cherry_sema.c"
+#include "cherry_wasm.c"
+#include "cherry_codegen.c"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,21 +53,40 @@ static char* readfile(const char *path) {
   return buf;
 }
 
+static int writefile(const char *path, const unsigned char *data, size_t size) {
+  FILE *fp = fopen(path, "wb");
+  if (!fp) { return 0; }
+  fwrite(data, 1, size, fp);
+  fclose(fp);
+  return 1;
+}
+
 int main(int argc, char **argv) {
   Arena arena;
   Parser parser;
   Node *root;
+  const char *input = NULL;
+  const char *output = NULL;
   int errors;
+  int i;
   char *src;
 
-  if (argc < 2) {
-    fprintf(stderr, "usage: %s <file.as>\n", argv[0]);
+  for (i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
+      output = argv[++i];
+    } else {
+      input = argv[i];
+    }
+  }
+
+  if (!input) {
+    fprintf(stderr, "usage: %s <file.as> [-o out.wasm]\n", argv[0]);
     return EXIT_FAILURE;
   }
 
-  src = readfile(argv[1]);
+  src = readfile(input);
   if (!src) {
-    fprintf(stderr, "could not open '%s'\n", argv[1]);
+    fprintf(stderr, "could not open '%s'\n", input);
     return EXIT_FAILURE;
   }
 
@@ -74,19 +94,36 @@ int main(int argc, char **argv) {
   parser_init(&parser, &arena, src);
   root = parser_parse(&parser);
   if (!root) {
-    fprintf(stderr, "%s:%d: %s\n", argv[1], parser.line, parser.error);
+    fprintf(stderr, "%s:%d: %s\n", input, parser.line, parser.error);
     free(src);
     return EXIT_FAILURE;
   }
 
-  errors = sema_run(&arena, root, argv[1]);
+  errors = sema_run(&arena, root, input);
   if (errors) {
     fprintf(stderr, "%d error(s)\n", errors);
     free(src);
     return EXIT_FAILURE;
   }
 
-  node_dump(root);
+  if (output) {
+    size_t wasm_size;
+    unsigned char *wasm = codegen_build(&arena, root, input, &wasm_size, &errors);
+    if (errors) {
+      fprintf(stderr, "%d error(s)\n", errors);
+      free(src);
+      return EXIT_FAILURE;
+    }
+    if (!writefile(output, wasm, wasm_size)) {
+      fprintf(stderr, "could not write '%s'\n", output);
+      free(wasm);
+      free(src);
+      return EXIT_FAILURE;
+    }
+    free(wasm);
+  } else {
+    node_dump(root);
+  }
 
   free(src);
   return EXIT_SUCCESS;

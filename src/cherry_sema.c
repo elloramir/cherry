@@ -79,6 +79,7 @@ static Type t_null    = { TYPE_NULL,     GetStr("null") };
 static Type t_unknown = { TYPE_UNKNOWN,  GetStr("*") };
 
 static Type* sema_expr(Sema *s, Node *n);
+static Type* sema_expr_impl(Sema *s, Node *n);
 static void sema_stmt(Sema *s, Node *n);
 static void sema_decl(Sema *s, Node *n);
 
@@ -486,8 +487,15 @@ static void sema_stmt(Sema *s, Node *n) {
 }
 
 static Type* sema_expr(Sema *s, Node *n) {
-  int i;
+  Type *t;
   if (!n) { return &t_unknown; }
+  t = sema_expr_impl(s, n);
+  n->stype = t;
+  return t;
+}
+
+static Type* sema_expr_impl(Sema *s, Node *n) {
+  int i;
   switch (n->type) {
     case NODE_NUMBER: return &t_number;
     case NODE_STRING: return &t_string;

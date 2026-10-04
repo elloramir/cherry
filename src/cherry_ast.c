@@ -63,6 +63,7 @@ typedef struct NodeList {
 struct Node {
   NodeType type;
   int line;
+  void *stype;
   union {
     struct { NodeList body; } program;
     struct { String name; Node *body; int flags; } package;
