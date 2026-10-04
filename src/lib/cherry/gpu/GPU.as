@@ -34,6 +34,9 @@ package cherry.gpu {
 
     public static native function setTexture(id:int):void;
     public static native function disableTexture():void;
+    public static native function loadTexture(ptr:int, width:int, height:int):int;
+    public static native function updateTexture(id:int, ptr:int, width:int, height:int):void;
+    public static native function unloadTexture(id:int):void;
     public static native function enableDepthTest():void;
     public static native function disableDepthTest():void;
     public static native function setBlendMode(mode:int):void;

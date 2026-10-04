@@ -267,11 +267,67 @@ static const char* gpu_viewport(IM3Runtime runtime, IM3ImportContext _ctx, uint6
   m3ApiSuccess();
 }
 
+
+typedef struct { sg_image img; sg_view view; sg_sampler smp; } Tex;
+static Tex g_tex[64];
+static int g_ntex;
+
+static uint8_t* MEM(void) { uint32_t sz = 0; return m3_GetMemory(H.runtime, &sz, 0); }
+
+static const char* gpu_load_texture(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(double, off); m3ApiGetArg(double, w); m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (g_ntex >= 64) { m3ApiReturn(0.0); }
+  {
+    sg_image_desc idesc; sg_view_desc vdesc; sg_sampler_desc sdesc;
+    int i = g_ntex;
+    memset(&idesc, 0, sizeof(idesc));
+    memset(&vdesc, 0, sizeof(vdesc));
+    memset(&sdesc, 0, sizeof(sdesc));
+    idesc.width = (int) w;
+    idesc.height = (int) h;
+    idesc.pixel_format = SG_PIXELFORMAT_RGBA8;
+    idesc.data.mip_levels[0].ptr = MEM() + (uint32_t) off;
+    idesc.data.mip_levels[0].size = (size_t) ((int) w * (int) h * 4);
+    g_tex[i].img = sg_make_image(&idesc);
+    vdesc.texture.image = g_tex[i].img;
+    g_tex[i].view = sg_make_view(&vdesc);
+    g_tex[i].smp = sg_make_sampler(&sdesc);
+    g_ntex++;
+    m3ApiReturn((double) (i + 1));
+  }
+}
+
+static const char* gpu_update_texture(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, id); m3ApiGetArg(double, off); m3ApiGetArg(double, w); m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if ((int) id >= 1 && (int) id <= g_ntex) {
+    sg_image_data data;
+    memset(&data, 0, sizeof(data));
+    data.mip_levels[0].ptr = MEM() + (uint32_t) off;
+    data.mip_levels[0].size = (size_t) ((int) w * (int) h * 4);
+    (void) data;
+  }
+  m3ApiSuccess();
+}
+
+static const char* gpu_unload_texture(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, id);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if ((int) id >= 1 && (int) id <= g_ntex) {
+    sg_destroy_sampler(g_tex[(int) id - 1].smp);
+    sg_destroy_view(g_tex[(int) id - 1].view);
+    sg_destroy_image(g_tex[(int) id - 1].img);
+  }
+  m3ApiSuccess();
+}
+
 static const char* gpu_set_texture(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(double, id);
   (void) runtime; (void) _ctx; (void) _mem;
-  (void) id;
-  sgl_disable_texture();
+  if ((int) id <= 0) { sgl_disable_texture(); }
+  else { sgl_texture(g_tex[(int) id - 1].view, g_tex[(int) id - 1].smp); sgl_enable_texture(); }
   m3ApiSuccess();
 }
 
@@ -348,6 +404,9 @@ static void link(IM3Module mod) {
     { "scalef", "v(FFF)", gpu_scalef }, { "ortho", "v(FFFFFF)", gpu_ortho },
     { "viewport", "v(FFFF)", gpu_viewport },
     { "setTexture", "v(F)", gpu_set_texture },
+    { "loadTexture", "F(FFF)", gpu_load_texture },
+    { "updateTexture", "v(FFFF)", gpu_update_texture },
+    { "unloadTexture", "v(F)", gpu_unload_texture },
     { "enableDepthTest", "v()", gpu_enable_depth },
     { "disableDepthTest", "v()", gpu_enable_depth },
     { "matrixMode", "v(F)", gpu_matrix_mode },
