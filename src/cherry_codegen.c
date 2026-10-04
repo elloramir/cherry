@@ -88,6 +88,7 @@ static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int i
 static Node* cg_func_decl(Codegen *cg, int index);
 static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type);
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m);
+static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl);
 
 static void cg_error(Codegen *cg, Node *n, const char *msg) {
   fprintf(stderr, "%s:%d: error: %s\n", cg->filename, n ? n->line : 0, msg);
@@ -480,7 +481,23 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         Type *ot = (Type*) target->as.member.obj->stype;
         Field *f = class_find_field(ot, target->as.member.name);
         int tmp;
-        if (!f) { cg_error(cg, n, "assignment to unknown field"); cg_i32(cg, 0); return WASM_I32; }
+        if (!f) {
+          Method *s = class_find_accessor(ot, target->as.member.name, MOD_SET);
+          if (s && s->func_index >= 0) {
+            tmp = wasm_type_of(s->decl->as.function.params.items[0]->stype) == WASM_F64
+              ? cg->scratch_f : cg->scratch2;
+            wt = cg_expr(cg, n->as.assign.value);
+            cg_set(cg, tmp);
+            cg_expr(cg, target->as.member.obj);
+            cg_get(cg, tmp);
+            cg_call(cg, s->func_index);
+            cg_get(cg, tmp);
+            return wt;
+          }
+          cg_error(cg, n, "assignment to unknown field");
+          cg_i32(cg, 0);
+          return WASM_I32;
+        }
         if (!compound && is_ref_type(f->type)) {
           cg_expr(cg, target->as.member.obj);
           cg_set(cg, cg->vtmp);
@@ -592,13 +609,12 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       if (callee->type == NODE_SUPER && cg->self && cg->self->info && cg->self->info->super) {
         Type *sup = cg->self->info->super;
         int fi = cg_func_index(cg, sup, sup->name);
-        int i;
         if (fi < 0) { cg_error(cg, n, "superclass has no constructor"); cg_i32(cg, 0); return WASM_I32; }
         {
           CGLocal *t = cg_local(cg, GetStr("this"));
           if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
         }
-        for (i = 0; i < n->as.call.args.count; i++) { cg_expr(cg, n->as.call.args.items[i]); }
+        cg_emit_args(cg, &n->as.call.args, cg_func_decl(cg, fi));
         cg_call(cg, fi);
         cg_i32(cg, 0);
         return WASM_I32;
@@ -611,13 +627,12 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           Type *sup = cg->self->info->super;
           Method *sm = class_find_method(sup, callee->as.member.name);
           int fi = cg_func_index(cg, sup, callee->as.member.name);
-          int i;
           if (!sm || fi < 0) { cg_error(cg, n, "super method not found"); cg_i32(cg, 0); return WASM_I32; }
           {
             CGLocal *t = cg_local(cg, GetStr("this"));
             if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
           }
-          for (i = 0; i < n->as.call.args.count; i++) { cg_expr(cg, n->as.call.args.items[i]); }
+          cg_emit_args(cg, &n->as.call.args, sm->decl);
           return cg_call_typed(cg, fi, sm->type);
         }
         if (m && ot && ot->info && ot->info->vtable_size > 0) {
@@ -627,9 +642,8 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           int fi = cg_func_index(cg, ot, callee->as.member.name);
           if (fi < 0) { fi = cg_func_index(cg, NULL, callee->as.member.name); }
           if (fi >= 0) {
-            int i;
             cg_expr(cg, obj);
-            for (i = 0; i < n->as.call.args.count; i++) { cg_expr(cg, n->as.call.args.items[i]); }
+            cg_emit_args(cg, &n->as.call.args, cg_func_decl(cg, fi));
             return cg_call_typed(cg, fi, m ? m->type : NULL);
           }
         }
@@ -648,7 +662,6 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         fi = cg_func_index(cg, NULL, callee->as.ident.name);
         if (fi < 0 && cg->self) { fi = cg_func_index(cg, cg->self, callee->as.ident.name); }
         if (fi >= 0) {
-          int i;
           int needs_this = 0;
           if (cg->self) {
             Method *m = class_find_method(cg->self, callee->as.ident.name);
@@ -658,7 +671,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             CGLocal *t = cg_local(cg, GetStr("this"));
             if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
           }
-          for (i = 0; i < n->as.call.args.count; i++) { cg_expr(cg, n->as.call.args.items[i]); }
+          cg_emit_args(cg, &n->as.call.args, cg_func_decl(cg, fi));
           return cg_call_typed(cg, fi, (Type*) n->stype);
         }
       }
@@ -680,6 +693,12 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         cg_field_load(cg, f->type, 8 + f->offset);
         return wasm_type_of(f->type);
       }
+      {
+        Method *g = class_find_accessor(ot, n->as.member.name, MOD_GET);
+        if (g && g->func_index >= 0) {
+          return cg_call_typed(cg, g->func_index, g->type);
+        }
+      }
       cg_error(cg, n, "unknown member");
       cg_i32(cg, 0);
       return WASM_I32;
@@ -700,7 +719,6 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       Type *ct = (Type*) callee->stype;
       ClassInfo *ci = ct ? ct->info : NULL;
       int fi;
-      int i;
       if (!ci) {
         cg_error(cg, n, "new on non-class type");
         cg_i32(cg, 0);
@@ -721,7 +739,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         return WASM_I32;
       }
       cg_get(cg, cg->scratch);
-      for (i = 0; i < n->as.new_.args.count; i++) { cg_expr(cg, n->as.new_.args.items[i]); }
+      cg_emit_args(cg, &n->as.new_.args, cg_func_decl(cg, fi));
       cg_call(cg, fi);
       cg_get(cg, cg->scratch);
       return WASM_I32;
@@ -827,6 +845,45 @@ static int cg_stmt(Codegen *cg, Node *n) {
       if (n->as.ret.value) { cg_expr(cg, n->as.ret.value); }
       cg_op(cg, 0x0F);
       return 0;
+    case NODE_FORIN: {
+      Node *iter = n->as.forin.iter;
+      Type *ct = (Type*) iter->stype;
+      CGLocal *lv = NULL;
+      int geti;
+      if (n->as.forin.decl->type == NODE_VAR && n->as.forin.decl->as.var.decls.count) {
+        lv = cg_local(cg, n->as.forin.decl->as.var.decls.items[0]->as.vardecl.name);
+      }
+      if (!n->as.forin.each) { cg_error(cg, n, "for-in not supported yet"); return 0; }
+      cg_expr(cg, iter);
+      cg_set(cg, cg->vtmp);
+      cg_f64(cg, 0.0);
+      cg_set(cg, cg->scratch_f);
+      geti = cg_func_index(cg, ct, GetStr("__get"));
+      cg_op(cg, 0x02); cg_op(cg, 0x40);
+      cg_op(cg, 0x03); cg_op(cg, 0x40);
+      cg_get(cg, cg->scratch_f);
+      {
+        Field *lf = class_find_field(ct, GetStr("length"));
+        if (lf) { cg_get(cg, cg->vtmp); cg_field_load(cg, lf->type, 8 + lf->offset); }
+        else { cg_i32(cg, 0); cg_op(cg, 0xB7); }
+      }
+      cg_op(cg, 0x64);
+      cg_op(cg, 0x0D); cg_op(cg, 0x01);
+      cg_get(cg, cg->vtmp);
+      cg_get(cg, cg->scratch_f);
+      if (geti >= 0) { cg_call(cg, geti); } else { cg_i32(cg, 0); }
+      if (lv) { cg_convert(cg, WASM_F64, lv->wtype); cg_set(cg, lv->index); }
+      else { cg_op(cg, 0x1A); }
+      cg_stmt(cg, n->as.forin.body);
+      cg_get(cg, cg->scratch_f);
+      cg_f64(cg, 1.0);
+      cg_op(cg, 0xA0);
+      cg_set(cg, cg->scratch_f);
+      cg_op(cg, 0x0C); cg_op(cg, 0x00);
+      cg_op(cg, 0x0B);
+      cg_op(cg, 0x0B);
+      return 0;
+    }
     case NODE_BREAK:
     case NODE_CONTINUE:
       cg_error(cg, n, "break/continue not supported yet");
@@ -873,6 +930,18 @@ static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type) {
   return ret_type ? wasm_type_of(ret_type) : WASM_I32;
 }
 
+static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl) {
+  int i;
+  int nparams = decl ? decl->as.function.params.count : 0;
+  for (i = 0; i < args->count; i++) { cg_expr(cg, args->items[i]); }
+  for (i = args->count; i < nparams; i++) {
+    Node *p = decl->as.function.params.items[i];
+    if (p->as.param.value) { cg_expr(cg, p->as.param.value); }
+    else if (wasm_type_from_name(p->as.param.type) == WASM_F64) { cg_f64(cg, 0); }
+    else { cg_i32(cg, 0); }
+  }
+}
+
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m) {
   unsigned char params[16];
   int np = 1;
@@ -900,7 +969,7 @@ static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method 
   cg_op(cg, 0x6A);
   cg_set(cg, cg->vtmp2);
   cg_get(cg, cg->vtmp);
-  for (i = 0; i < args->count; i++) { cg_expr(cg, args->items[i]); }
+  cg_emit_args(cg, args, m->decl);
   cg_get(cg, cg->vtmp2);
   cg_op(cg, 0x11);
   wasm_buf_leb(&cg->cur->code, (uint32_t) ti);
@@ -1141,6 +1210,13 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       cg.self = f->owner;
       f->index = cg_compile(&cg, f->decl, f->owner, exp);
       cg.self = NULL;
+      if (f->owner && f->owner->info) {
+        int k;
+        for (k = 0; k < f->owner->info->method_count; k++) {
+          Method *me = &f->owner->info->methods[k];
+          if (me->decl == f->decl) { me->func_index = f->index; }
+        }
+      }
     }
     cg.main_index = prepass_main >= 0 ? cg.funcs[prepass_main].index : -1;
   }

@@ -48,6 +48,7 @@ struct Method {
   Node *decl;
   int flags;
   int slot;
+  int func_index;
   Type *owner;
 };
 
@@ -337,6 +338,7 @@ static void sema_function(Sema *s, Node *n) {
   for (i = 0; i < n->as.function.params.count; i++) {
     Node *p = n->as.function.params.items[i];
     Type *pt = type_ref(s, p->as.param.type);
+    p->stype = pt;
     if (p->as.param.value) { sema_expr(s, p->as.param.value); }
     declare(s, p->as.param.name, SYM_PARAM, pt, p, 0);
   }
@@ -395,6 +397,19 @@ static Method* class_find_method(Type *ct, String name) {
     if (string_equal(ci->methods[i].name, name)) { return &ci->methods[i]; }
   }
   if (ci->super) { return class_find_method(ci->super, name); }
+  return NULL;
+}
+
+static Method* class_find_accessor(Type *ct, String name, int flag) {
+  ClassInfo *ci = ct ? ct->info : NULL;
+  int i;
+  if (!ci) { return NULL; }
+  for (i = 0; i < ci->method_count; i++) {
+    if ((ci->methods[i].flags & flag) && string_equal(ci->methods[i].name, name)) {
+      return &ci->methods[i];
+    }
+  }
+  if (ci->super) { return class_find_accessor(ci->super, name, flag); }
   return NULL;
 }
 
@@ -458,6 +473,7 @@ static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, No
   m->decl = decl;
   m->flags = flags;
   m->slot = slot_of(s, name);
+  m->func_index = -1;
   m->owner = ci->type;
   return m;
 }
@@ -693,6 +709,10 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (o == &t_string && string_equal_cstr(n->as.member.name, "length")) { return &t_int; }
       f = class_find_field(o, n->as.member.name);
       if (f) { return f->type; }
+      {
+        Method *g = class_find_accessor(o, n->as.member.name, MOD_GET);
+        if (g) { return g->type; }
+      }
       {
         Method *m = class_find_method(o, n->as.member.name);
         if (m) { return m->type; }
