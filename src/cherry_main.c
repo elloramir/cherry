@@ -27,6 +27,7 @@
 #include "cherry_lexer.c"
 #include "cherry_ast.c"
 #include "cherry_parser.c"
+#include "cherry_sema.c"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,6 +56,7 @@ int main(int argc, char **argv) {
   Arena arena;
   Parser parser;
   Node *root;
+  int errors;
   char *src;
 
   if (argc < 2) {
@@ -73,6 +75,13 @@ int main(int argc, char **argv) {
   root = parser_parse(&parser);
   if (!root) {
     fprintf(stderr, "%s:%d: %s\n", argv[1], parser.line, parser.error);
+    free(src);
+    return EXIT_FAILURE;
+  }
+
+  errors = sema_run(&arena, root, argv[1]);
+  if (errors) {
+    fprintf(stderr, "%d error(s)\n", errors);
     free(src);
     return EXIT_FAILURE;
   }
