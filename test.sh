@@ -2,7 +2,7 @@
 # Compile, validate and run every test. Expects ./cherry and ./cherry-rt built.
 set -e
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")" && pwd)
 CHERRY="$ROOT/cherry"
 RT="$ROOT/cherry-rt"
 WAT2WASM=${WAT2WASM:-}
