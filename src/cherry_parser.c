@@ -102,7 +102,9 @@ static String token_string(Token *t) {
 
 static String expect_ident(Parser *p, const char *what) {
   String s;
-  if (p->cur.type != TOK_IDENT) { error(p, "expected %s", what); }
+  if (p->cur.type != TOK_IDENT && p->cur.type != TOK_GET && p->cur.type != TOK_SET) {
+    error(p, "expected %s", what);
+  }
   s = token_string(&p->cur);
   parser_next(p);
   return s;
@@ -288,6 +290,8 @@ static Node* parse_primary(Parser *p) {
       parser_next(p);
       return n;
     case TOK_IDENT:
+    case TOK_GET:
+    case TOK_SET:
       n = node_new(p->arena, NODE_IDENT, tok.line);
       n->as.ident.name = token_string(&tok);
       parser_next(p);
@@ -679,13 +683,23 @@ static Node* parse_function(Parser *p, int flags, int is_decl) {
   Node *n = node_new(p->arena, NODE_FUNCTION, p->cur.line);
   n->as.function.flags = flags;
   parser_next(p);
-  if (check(p, TOK_GET)) { n->as.function.flags |= MOD_GET; parser_next(p); }
-  else if (check(p, TOK_SET)) { n->as.function.flags |= MOD_SET; parser_next(p); }
-  if (check(p, TOK_IDENT)) {
-    n->as.function.name = token_string(&p->cur);
+  if (check(p, TOK_GET) || check(p, TOK_SET)) {
+    Token kw = p->cur;
     parser_next(p);
-  } else if (is_decl) {
-    error(p, "expected function name");
+    if (check(p, TOK_LPAREN)) {
+      n->as.function.name = token_string(&kw);
+    } else {
+      if (kw.type == TOK_GET) { n->as.function.flags |= MOD_GET; }
+      else { n->as.function.flags |= MOD_SET; }
+    }
+  }
+  if (n->as.function.name.size == 0) {
+    if (check(p, TOK_IDENT)) {
+      n->as.function.name = token_string(&p->cur);
+      parser_next(p);
+    } else if (is_decl) {
+      error(p, "expected function name");
+    }
   }
   n->as.function.params = parse_params(p);
   n->as.function.rettype = parse_opt_type(p);

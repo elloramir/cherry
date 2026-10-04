@@ -778,6 +778,10 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         if (fi < 0) { cg_error(cg, n, "index assignment requires a set method"); cg_i32(cg, 0); return WASM_I32; }
         cg_expr(cg, target->as.index.obj);
         cg_expr(cg, target->as.index.index);
+        if (sm && sm->decl->as.function.params.count > 0) {
+          cg_coerce_to(cg, (Type*) target->as.index.index->stype,
+            (Type*) sm->decl->as.function.params.items[0]->stype);
+        }
         wt = cg_expr(cg, n->as.assign.value);
         if (sm && sm->decl->as.function.params.count > 1) {
           wt = cg_coerce_to(cg, (Type*) n->as.assign.value->stype,
@@ -1017,6 +1021,10 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       cg_expr(cg, n->as.index.index);
       {
         Method *m = class_find_method(ot, GetStr("__get"));
+        if (m && m->decl->as.function.params.count > 0) {
+          cg_coerce_to(cg, (Type*) n->as.index.index->stype,
+            (Type*) m->decl->as.function.params.items[0]->stype);
+        }
         return cg_call_typed(cg, fi, m ? m->type : NULL);
       }
     }
@@ -1633,7 +1641,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
 
   cg_collect(cg, fn->as.function.body);
   cg_stmt(cg, fn->as.function.body);
-  cg_release_locals(cg, 0);
+  cg_release_locals(cg, cg->nparams);
   if (has_result) { cg_op(cg, 0x0F); }
 }
 

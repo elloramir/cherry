@@ -392,6 +392,28 @@ static const char* host_box_tag(IM3Runtime runtime, IM3ImportContext _ctx, uint6
   m3ApiReturn((double) *(uint32_t*) (rt.mem + ptr + 4));
 }
 
+static const char* host_value_equal(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, a);
+  m3ApiGetArg(uint32_t, b);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (a == b) { m3ApiReturn(1u); }
+  if (!a || !b) { m3ApiReturn(0u); }
+  {
+    uint32_t ta = *(uint32_t*) (rt.mem + a + 4);
+    uint32_t tb = *(uint32_t*) (rt.mem + b + 4);
+    ta &= 0xFF; tb &= 0xFF;
+    if (ta != tb) { m3ApiReturn(0u); }
+    {
+      double va = *(double*) (rt.mem + a + 8);
+      double vb = *(double*) (rt.mem + b + 8);
+      if (ta == 2) { m3ApiReturn(strcmp((char*) (rt.mem + (uint32_t) va), (char*) (rt.mem + (uint32_t) vb)) == 0 ? 1u : 0u); }
+      if (ta == 3) { m3ApiReturn((uint32_t) va == (uint32_t) vb ? 1u : 0u); }
+      m3ApiReturn(va == vb ? 1u : 0u);
+    }
+  }
+}
+
 static const char* host_str_of_box(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
   m3ApiGetArg(uint32_t, ptr);
@@ -438,6 +460,8 @@ static const char* host_print_box(IM3Runtime runtime, IM3ImportContext _ctx, uin
       printf("%s\n", v != 0.0 ? "true" : "false");
     } else if (tag == 2) {
       printf("%s\n", (char*) (rt.mem + (uint32_t) v));
+    } else if (tag == 4) {
+      printf("null\n");
     } else {
       printf("[object]\n");
     }
@@ -466,6 +490,7 @@ static void link(IM3Module mod) {
     { "str_concat", "i(ii)",  host_str_concat },
     { "str_of_num", "i(F)",   host_str_of_num },
     { "str_of_box", "i(i)",   host_str_of_box },
+    { "value_equal", "i(ii)", host_value_equal },
     { "cherry_print", "v(i)", host_print_box },
     { "cherry_now", "F()",    host_now },
     { "mem_alloc",    "F(F)",   host_mem_alloc },
