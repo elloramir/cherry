@@ -189,6 +189,14 @@ static const char* host_strcmp(IM3Runtime runtime, IM3ImportContext _ctx, uint64
   m3ApiReturn((int32_t) strcmp((char*) (rt.mem + a), (char*) (rt.mem + b)));
 }
 
+static const char* host_str_equal(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, a);
+  m3ApiGetArg(uint32_t, b);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(strcmp((char*) (rt.mem + a), (char*) (rt.mem + b)) == 0 ? 1u : 0u);
+}
+
 static const char* host_str_concat(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   uint8_t *p;
   uint32_t la;
@@ -333,6 +341,14 @@ static const char* host_unbox_tag(IM3Runtime runtime, IM3ImportContext _ctx, uin
   m3ApiReturn(*(uint32_t*) (rt.mem + ptr + 4));
 }
 
+static const char* host_box_tag(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!ptr) { m3ApiReturn(4.0); }
+  m3ApiReturn((double) *(uint32_t*) (rt.mem + ptr + 4));
+}
+
 static const char* host_print_box(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
@@ -370,6 +386,7 @@ static void link(IM3Module mod) {
     { "memcpy",     "i(iii)", host_memcpy },
     { "memset",     "i(iii)", host_memset },
     { "strcmp",     "i(ii)",  host_strcmp },
+    { "str_equal",  "i(ii)",  host_str_equal },
     { "str_concat", "i(ii)",  host_str_concat },
     { "str_of_num", "i(F)",   host_str_of_num },
     { "cherry_print", "v(i)", host_print_box },
@@ -386,6 +403,7 @@ static void link(IM3Module mod) {
     { "unbox_f64", "F(i)",  host_unbox_f64 },
     { "unbox_ref", "i(i)",  host_unbox_ref },
     { "unbox_tag", "i(i)",  host_unbox_tag },
+    { "box_tag",   "F(i)",  host_box_tag },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {

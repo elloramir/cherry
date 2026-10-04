@@ -146,7 +146,7 @@ static Type* builtin_type(String name) {
   if (string_equal_cstr(name, "Number"))   return &t_number;
   if (string_equal_cstr(name, "String"))   return &t_string;
   if (string_equal_cstr(name, "Boolean"))  return &t_bool;
-  if (string_equal_cstr(name, "Object"))   return &t_object;
+
   if (string_equal_cstr(name, "Function")) return &t_func;
 
 
@@ -711,10 +711,11 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return at;
     }
     case NODE_OBJECT: {
+      Type *ot = type_ref(s, GetStr("Object"));
       for (i = 0; i < n->as.object.props.count; i++) {
         sema_expr(s, n->as.object.props.items[i]->as.property.value);
       }
-      return &t_object;
+      return ot;
     }
     case NODE_THIS:  return s->self ? s->self : &t_object;
     case NODE_SUPER: return s->self ? s->self : &t_object;
@@ -748,6 +749,10 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         Method *m = class_find_method(o, n->as.member.name);
         if (m) { return m->type; }
       }
+      {
+        Method *gk = class_find_method(o, GetStr("__getKey"));
+        if (gk) { return gk->type; }
+      }
       if (n->as.member.obj->type == NODE_THIS || n->as.member.obj->type == NODE_SUPER) {
         Field *self = s->self ? class_find_field(s->self, n->as.member.name) : NULL;
         if (self) { return self->type; }
@@ -769,7 +774,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         Symbol *sym = lookup(s, n->as.call.callee->as.ident.name);
         if (sym && sym->kind == SYM_FUNC && sym->type != &t_unknown) { return sym->type; }
       }
-      return t == &t_func ? &t_unknown : &t_unknown;
+      return t;
     }
     case NODE_NEW: {
       Type *t;

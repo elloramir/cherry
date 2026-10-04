@@ -9,4 +9,6 @@ package cherry {
   native function mem_store_i32(ptr:int, value:int):void;
   native function mem_load_ptr(ptr:int):*;
   native function mem_store_ptr(ptr:int, value:*):void;
+  native function str_equal(a:String, b:String):Boolean;
+  native function box_tag(v:*):Number;
 }

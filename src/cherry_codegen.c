@@ -87,6 +87,7 @@ typedef struct Codegen {
   int scratch_f;
   int vtmp;
   int vtmp2;
+  int obj_tmp;
   int labels[256];
   int nlabels;
   int brk[64];
@@ -345,7 +346,7 @@ static unsigned char cg_box(Codegen *cg, Type *from) {
       return WASM_I32;
     case TYPE_NULL:
       cg_i32(cg, 4);
-      cg_call(cg, cg->import_box_f64);
+      cg_call(cg, cg->import_box_ref);
       return WASM_I32;
     default:
       cg_i32(cg, 3);
@@ -615,27 +616,27 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             CGLocal *t = cg_local(cg, GetStr("this"));
             int tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
             if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
-            cg_set(cg, cg->scratch);
+            cg_set(cg, cg->obj_tmp);
             if (!compound && is_ref_type(f->type)) {
               cg_expr(cg, n->as.assign.value);
               cg_set(cg, cg->vtmp2);
-              cg_get(cg, cg->scratch);
+              cg_get(cg, cg->obj_tmp);
               cg_field_load(cg, f->type, 12 + f->offset);
               cg_call(cg, cg->import_release);
               cg_get(cg, cg->vtmp2);
               cg_call(cg, cg->import_retain);
               cg_op(cg, 0x1A);
-              cg_get(cg, cg->scratch);
+              cg_get(cg, cg->obj_tmp);
               cg_get(cg, cg->vtmp2);
               cg_field_store(cg, f->type, 12 + f->offset);
               cg_get(cg, cg->vtmp2);
               return wasm_type_of(f->type);
             }
-            if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 12 + f->offset); }
+            if (compound) { cg_get(cg, cg->obj_tmp); cg_field_load(cg, f->type, 12 + f->offset); }
             wt = cg_expr(cg, n->as.assign.value);
             cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
             cg_set(cg, tmp);
-            cg_get(cg, cg->scratch);
+            cg_get(cg, cg->obj_tmp);
             cg_get(cg, tmp);
             cg_field_store(cg, f->type, 12 + f->offset);
             cg_get(cg, tmp);
@@ -663,35 +664,54 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             cg_get(cg, tmp);
             return wt;
           }
+          {
+            Method *sk = class_find_method(ot, GetStr("__setKey"));
+            if (sk) {
+              int fi = cg_func_index(cg, ot, GetStr("__setKey"));
+              tmp = cg->scratch2;
+              wt = cg_expr(cg, n->as.assign.value);
+              if (sk->decl->as.function.params.count > 1) {
+                wt = cg_coerce_to(cg, (Type*) n->as.assign.value->stype,
+                  (Type*) sk->decl->as.function.params.items[1]->stype);
+              }
+              cg_set(cg, tmp);
+              cg_expr(cg, target->as.member.obj);
+              cg_i32(cg, cg_string(cg, target->as.member.name));
+              cg_get(cg, tmp);
+              cg_call(cg, fi);
+              cg_get(cg, tmp);
+              return WASM_I32;
+            }
+          }
           cg_error(cg, n, "assignment to unknown field");
           cg_i32(cg, 0);
           return WASM_I32;
         }
         if (!compound && is_ref_type(f->type)) {
           cg_expr(cg, target->as.member.obj);
-          cg_set(cg, cg->vtmp);
+          cg_set(cg, cg->obj_tmp);
           cg_expr(cg, n->as.assign.value);
-          cg_set(cg, cg->vtmp2);
-          cg_get(cg, cg->vtmp);
+          cg_set(cg, cg->scratch2);
+          cg_get(cg, cg->obj_tmp);
           cg_field_load(cg, f->type, 12 + f->offset);
           cg_call(cg, cg->import_release);
-          cg_get(cg, cg->vtmp2);
+          cg_get(cg, cg->scratch2);
           cg_call(cg, cg->import_retain);
           cg_op(cg, 0x1A);
-          cg_get(cg, cg->vtmp);
-          cg_get(cg, cg->vtmp2);
+          cg_get(cg, cg->obj_tmp);
+          cg_get(cg, cg->scratch2);
           cg_field_store(cg, f->type, 12 + f->offset);
-          cg_get(cg, cg->vtmp2);
+          cg_get(cg, cg->scratch2);
           return wasm_type_of(f->type);
         }
         tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
         cg_expr(cg, target->as.member.obj);
-        cg_set(cg, cg->scratch);
-        if (compound) { cg_get(cg, cg->scratch); cg_field_load(cg, f->type, 12 + f->offset); }
+        cg_set(cg, cg->obj_tmp);
+        if (compound) { cg_get(cg, cg->obj_tmp); cg_field_load(cg, f->type, 12 + f->offset); }
         wt = cg_expr(cg, n->as.assign.value);
         cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
         cg_set(cg, tmp);
-        cg_get(cg, cg->scratch);
+        cg_get(cg, cg->obj_tmp);
         cg_get(cg, tmp);
         cg_field_store(cg, f->type, 12 + f->offset);
         cg_get(cg, tmp);
@@ -908,6 +928,14 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return cg_call_typed(cg, g->func_index, g->type);
         }
       }
+      {
+        Method *gk = class_find_method(ot, GetStr("__getKey"));
+        if (gk) {
+          int fi = cg_func_index(cg, ot, GetStr("__getKey"));
+          cg_i32(cg, cg_string(cg, n->as.member.name));
+          return cg_call_typed(cg, fi, gk->type);
+        }
+      }
       cg_error(cg, n, "unknown member");
       cg_i32(cg, 0);
       return WASM_I32;
@@ -922,6 +950,36 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         Method *m = class_find_method(ot, GetStr("__get"));
         return cg_call_typed(cg, fi, m ? m->type : NULL);
       }
+    }
+    case NODE_OBJECT: {
+      Type *ct = (Type*) n->stype;
+      ClassInfo *ci = ct ? ct->info : NULL;
+      Method *sm;
+      int ctor, setk, i;
+      if (!ci) { cg_error(cg, n, "object type"); cg_i32(cg, 0); return WASM_I32; }
+      ctor = cg_func_index(cg, ct, ct->name);
+      sm = class_find_method(ct, GetStr("__setKey"));
+      setk = cg_func_index(cg, ct, GetStr("__setKey"));
+      cg_i32(cg, 12 + ci->size);
+      cg_call(cg, cg->import_alloc);
+      cg_tee(cg, cg->scratch);
+      cg_i32(cg, 0); cg_store(cg, 0x36, 0, 2);
+      cg_get(cg, cg->scratch); cg_i32(cg, ci->id); cg_store(cg, 0x36, 4, 2);
+      cg_get(cg, cg->scratch); cg_i32(cg, ci->vtable_base); cg_store(cg, 0x36, 8, 2);
+      if (ctor >= 0) { cg_get(cg, cg->scratch); cg_call(cg, ctor); }
+      for (i = 0; i < n->as.object.props.count; i++) {
+        Node *pr = n->as.object.props.items[i];
+        Node *val = pr->as.property.value;
+        cg_get(cg, cg->scratch);
+        cg_i32(cg, cg_string(cg, pr->as.property.key));
+        cg_expr(cg, val);
+        if (sm && sm->decl->as.function.params.count > 1) {
+          cg_coerce_to(cg, (Type*) val->stype, (Type*) sm->decl->as.function.params.items[1]->stype);
+        }
+        if (setk >= 0) { cg_call(cg, setk); }
+      }
+      cg_get(cg, cg->scratch);
+      return WASM_I32;
     }
     case NODE_ARRAY: {
       Type *ct = (Type*) n->stype;
@@ -1384,6 +1442,7 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   cg->scratch_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
   cg->vtmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->vtmp2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->obj_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
 
   if (has_this) {
     if (cg->nlocals == cg->clocals) {
