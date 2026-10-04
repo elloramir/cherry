@@ -3,6 +3,5 @@
 /cherry-rt
 *.wasm
 docs
-examples
 src/cherry_lib.inc
 cherry-desktop

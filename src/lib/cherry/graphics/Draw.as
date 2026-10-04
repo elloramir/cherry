@@ -2,6 +2,32 @@ package cherry.graphics {
   import cherry.gpu.GPU;
 
   public class Draw {
+    public static function texture(tex:Texture, x:Number, y:Number, scale:Number = 1):void {
+      GPU.setTexture(tex.id);
+      GPU.begin(GPU.QUADS);
+      GPU.texCoord2f(0, 0); GPU.vertex2f(x, y);
+      GPU.texCoord2f(1, 0); GPU.vertex2f(x + tex.width * scale, y);
+      GPU.texCoord2f(1, 1); GPU.vertex2f(x + tex.width * scale, y + tex.height * scale);
+      GPU.texCoord2f(0, 1); GPU.vertex2f(x, y + tex.height * scale);
+      GPU.end();
+      GPU.setTexture(0);
+    }
+
+    public static function textureRegion(tex:Texture, sx:Number, sy:Number, sw:Number, sh:Number, x:Number, y:Number, scale:Number = 1):void {
+      var u0:Number = sx / tex.width;
+      var v0:Number = sy / tex.height;
+      var u1:Number = (sx + sw) / tex.width;
+      var v1:Number = (sy + sh) / tex.height;
+      GPU.setTexture(tex.id);
+      GPU.begin(GPU.QUADS);
+      GPU.texCoord2f(u0, v0); GPU.vertex2f(x, y);
+      GPU.texCoord2f(u1, v0); GPU.vertex2f(x + sw * scale, y);
+      GPU.texCoord2f(u1, v1); GPU.vertex2f(x + sw * scale, y + sh * scale);
+      GPU.texCoord2f(u0, v1); GPU.vertex2f(x, y + sh * scale);
+      GPU.end();
+      GPU.setTexture(0);
+    }
+
     public static function rect(x:Number, y:Number, w:Number, h:Number):void {
       GPU.begin(GPU.QUADS);
       GPU.vertex2f(x, y);

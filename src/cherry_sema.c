@@ -821,11 +821,17 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
     declare(s, ci->fields[i].name, SYM_VAR, ci->fields[i].type,
       n->as.class_.body, ci->fields[i].flags);
   }
-  {
-    if (body && body->type == NODE_BLOCK) {
-      for (i = 0; i < body->as.block.stmts.count; i++) {
-        sema_decl(s, body->as.block.stmts.items[i]);
+  if (body && body->type == NODE_BLOCK) {
+    int k;
+    for (k = 0; k < body->as.block.stmts.count; k++) {
+      Node *m = body->as.block.stmts.items[k];
+      if (m->type == NODE_FUNCTION && m->as.function.name.size) {
+        declare(s, m->as.function.name, SYM_FUNC,
+          type_ref(s, m->as.function.rettype), m, m->as.function.flags);
       }
+    }
+    for (i = 0; i < body->as.block.stmts.count; i++) {
+      sema_decl(s, body->as.block.stmts.items[i]);
     }
   }
   s->self = saved_self;
@@ -1137,6 +1143,79 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
   }
 }
 
+static void sema_structure(Sema *s, Node *n) {
+  int i;
+  if (!n) { return; }
+  switch (n->type) {
+    case NODE_PROGRAM:
+      for (i = 0; i < n->as.program.body.count; i++) { sema_structure(s, n->as.program.body.items[i]); }
+      break;
+    case NODE_PACKAGE:
+      sema_structure(s, n->as.package.body);
+      break;
+    case NODE_BLOCK:
+      for (i = 0; i < n->as.block.stmts.count; i++) { sema_structure(s, n->as.block.stmts.items[i]); }
+      break;
+    case NODE_CLASS:
+    case NODE_INTERFACE: {
+      int is_iface = n->type == NODE_INTERFACE;
+      Type *ct;
+      ClassInfo *ci;
+      Node *body;
+      NodeList *list;
+      if (!is_iface && n->as.class_.tparams.count > 0) { break; }
+      ct = type_ref(s, is_iface ? n->as.interface_.name : n->as.class_.name);
+      n->stype = ct;
+      ci = ct->info;
+      ci->is_interface = is_iface;
+      declare(s, is_iface ? n->as.interface_.name : n->as.class_.name, SYM_CLASS, ct, n, 0);
+      if (!is_iface && n->as.class_.superclass) {
+        ci->super = type_ref(s, n->as.class_.superclass->as.ident.name);
+        ci->size = ci->super && ci->super->info ? ci->super->info->size : 0;
+      }
+      list = is_iface ? &n->as.interface_.extends : &n->as.class_.interfaces;
+      for (i = 0; i < list->count; i++) {
+        Type *it = type_ref(s, list->items[i]->as.ident.name);
+        if (ci->iface_count == ci->iface_cap) {
+          int cap = ci->iface_cap ? ci->iface_cap * 2 : 4;
+          Type **items = arena_alloc(s->arena, sizeof(Type*) * (size_t) cap, ARENA_ALIGN);
+          if (ci->iface_count) { memcpy(items, ci->ifaces, sizeof(Type*) * (size_t) ci->iface_count); }
+          ci->ifaces = items;
+          ci->iface_cap = cap;
+        }
+        ci->ifaces[ci->iface_count++] = it;
+      }
+      body = is_iface ? n->as.interface_.body : n->as.class_.body;
+      if (body && body->type == NODE_BLOCK && !ci->field_count && !ci->method_count) {
+        for (i = 0; i < body->as.block.stmts.count; i++) {
+          Node *m = body->as.block.stmts.items[i];
+          if (m->type == NODE_VAR) {
+            int j;
+            for (j = 0; j < m->as.var.decls.count; j++) {
+              Node *d = m->as.var.decls.items[j];
+              Type *ft = type_ref(s, d->as.vardecl.type);
+              Field *fld;
+              d->stype = ft;
+              fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
+              if (d->as.vardecl.init) {
+                Node *iv = d->as.vardecl.init;
+                if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
+                else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
+              }
+            }
+          } else if (m->type == NODE_FUNCTION && m->as.function.name.size) {
+            class_add_method(s, ci, m->as.function.name,
+              type_ref(s, m->as.function.rettype), m, m->as.function.flags);
+          }
+        }
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
 static void sema_predeclare(Sema *s, Node *n) {
   int i;
   if (!n) { return; }
@@ -1174,6 +1253,7 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
   scope_push(&s, 1);
   declare_builtins(&s);
   sema_predeclare(&s, root);
+  sema_structure(&s, root);
   if (root->type == NODE_PROGRAM) {
     for (i = 0; i < root->as.program.body.count; i++) {
       sema_decl(&s, root->as.program.body.items[i]);
