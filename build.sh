@@ -27,10 +27,15 @@ build_cherry() {
 
 case "$1" in
   clean)
-    rm -f "$OUT" "$RT" "$LIB_INC"
+    rm -f "$OUT" "$RT" "$LIB_INC" cherry-desktop
     ;;
   rt)
     $CC $RT_CFLAGS -o "$RT" "$RT_SRC" -lm
+    ;;
+  desktop)
+    $CC -O2 -w -Isrc/runtime -Isrc/runtime/sokol \
+      -o cherry-desktop src/runtime/cherry_desktop.c \
+      -lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL
     ;;
   run)
     shift

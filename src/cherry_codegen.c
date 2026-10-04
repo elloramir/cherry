@@ -1920,9 +1920,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     }
     cg.main_index = prepass_main >= 0 ? cg.funcs[prepass_main].index : -1;
   }
-  if (cg.main_index < 0) {
-    cg_error(&cg, root, "no entry point (constructor or top-level main)");
-  }
+
 
   {
     Type **classes = NULL;
