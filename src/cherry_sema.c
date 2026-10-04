@@ -148,7 +148,7 @@ static Type* builtin_type(String name) {
   if (string_equal_cstr(name, "Boolean"))  return &t_bool;
   if (string_equal_cstr(name, "Object"))   return &t_object;
   if (string_equal_cstr(name, "Function")) return &t_func;
-  if (string_equal_cstr(name, "Array"))    return &t_array;
+
 
   if (string_equal_cstr(name, "Class"))    return &t_object;
   if (string_equal_cstr(name, "*"))        return &t_any;
@@ -706,8 +706,9 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_BOOL:   return &t_bool;
     case NODE_NULL:   return &t_null;
     case NODE_ARRAY: {
+      Type *at = type_ref(s, GetStr("Array"));
       for (i = 0; i < n->as.array.items.count; i++) { sema_expr(s, n->as.array.items.items[i]); }
-      return &t_array;
+      return at;
     }
     case NODE_OBJECT: {
       for (i = 0; i < n->as.object.props.count; i++) {

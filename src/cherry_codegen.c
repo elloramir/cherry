@@ -333,8 +333,8 @@ static void cg_convert(Codegen *cg, unsigned char from, unsigned char to) {
 static unsigned char cg_box(Codegen *cg, Type *from) {
   switch (from ? from->kind : TYPE_ANY) {
     case TYPE_BOOL:
-      cg_convert(cg, WASM_I32, WASM_F64);
-      cg_call(cg, cg->import_box_f64);
+      cg_i32(cg, 1);
+      cg_call(cg, cg->import_box_ref);
       return WASM_I32;
     case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER:
       cg_call(cg, cg->import_box_f64);
@@ -699,12 +699,17 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       }
       if (target->type == NODE_INDEX) {
         Type *ot = (Type*) target->as.index.obj->stype;
+        Method *sm = class_find_method(ot, GetStr("__set"));
         int fi = cg_func_index(cg, ot, GetStr("__set"));
         int tmp;
         if (fi < 0) { cg_error(cg, n, "index assignment requires a set method"); cg_i32(cg, 0); return WASM_I32; }
         cg_expr(cg, target->as.index.obj);
         cg_expr(cg, target->as.index.index);
         wt = cg_expr(cg, n->as.assign.value);
+        if (sm && sm->decl->as.function.params.count > 1) {
+          wt = cg_coerce_to(cg, (Type*) n->as.assign.value->stype,
+            (Type*) sm->decl->as.function.params.items[1]->stype);
+        }
         tmp = (wt == WASM_F64) ? cg->scratch_f : cg->scratch2;
         cg_set(cg, tmp);
         cg_get(cg, tmp);
@@ -918,6 +923,34 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         return cg_call_typed(cg, fi, m ? m->type : NULL);
       }
     }
+    case NODE_ARRAY: {
+      Type *ct = (Type*) n->stype;
+      ClassInfo *ci = ct ? ct->info : NULL;
+      Method *pm;
+      int ctor, pushm, i;
+      if (!ci) { cg_error(cg, n, "array type"); cg_i32(cg, 0); return WASM_I32; }
+      ctor = cg_func_index(cg, ct, ct->name);
+      pm = class_find_method(ct, GetStr("push"));
+      pushm = cg_func_index(cg, ct, GetStr("push"));
+      cg_i32(cg, 12 + ci->size);
+      cg_call(cg, cg->import_alloc);
+      cg_tee(cg, cg->scratch);
+      cg_i32(cg, 0); cg_store(cg, 0x36, 0, 2);
+      cg_get(cg, cg->scratch); cg_i32(cg, ci->id); cg_store(cg, 0x36, 4, 2);
+      cg_get(cg, cg->scratch); cg_i32(cg, ci->vtable_base); cg_store(cg, 0x36, 8, 2);
+      if (ctor >= 0) { cg_get(cg, cg->scratch); cg_call(cg, ctor); }
+      for (i = 0; i < n->as.array.items.count; i++) {
+        Node *it = n->as.array.items.items[i];
+        cg_get(cg, cg->scratch);
+        cg_expr(cg, it);
+        if (pm && pm->decl->as.function.params.count) {
+          cg_coerce_to(cg, (Type*) it->stype, (Type*) pm->decl->as.function.params.items[0]->stype);
+        }
+        if (pushm >= 0) { cg_call(cg, pushm); }
+      }
+      cg_get(cg, cg->scratch);
+      return WASM_I32;
+    }
     case NODE_NEW: {
       Node *callee = n->as.new_.callee;
       Type *ct = (Type*) callee->stype;
@@ -1118,19 +1151,26 @@ static int cg_stmt(Codegen *cg, Node *n) {
       cg_get(cg, cg->scratch_f);
       {
         Field *lf = class_find_field(ct, GetStr("length"));
-        if (lf) { cg_get(cg, cg->vtmp); cg_field_load(cg, lf->type, 8 + lf->offset); }
+        if (lf) { cg_get(cg, cg->vtmp); cg_field_load(cg, lf->type, 12 + lf->offset); }
         else { cg_i32(cg, 0); cg_op(cg, 0xB7); }
       }
-      cg_op(cg, 0x64);
+      cg_op(cg, 0x66);
       cg_br_if(cg, bidx);
       cg_block_begin(cg, 0); cidx = cg->nlabels - 1;
       cg->brk[cg->nbrk++] = bidx;
       cg->cont[cg->ncont++] = cidx;
       cg_get(cg, cg->vtmp);
       cg_get(cg, cg->scratch_f);
-      if (geti >= 0) { cg_call(cg, geti); } else { cg_i32(cg, 0); }
-      if (lv) { cg_convert(cg, WASM_F64, lv->wtype); cg_set(cg, lv->index); }
-      else { cg_op(cg, 0x1A); }
+      {
+        Method *gm = class_find_method(ct, GetStr("__get"));
+        if (geti >= 0) { cg_call_typed(cg, geti, gm ? gm->type : NULL); }
+        else { cg_i32(cg, 0); }
+        if (lv) {
+          Type *vt = (Type*) n->as.forin.decl->as.var.decls.items[0]->stype;
+          cg_coerce_to(cg, gm ? gm->type : NULL, vt);
+          cg_set(cg, lv->index);
+        } else { cg_op(cg, 0x1A); }
+      }
       cg_stmt(cg, n->as.forin.body);
       cg->nbrk--; cg->ncont--;
       cg_block_end(cg);

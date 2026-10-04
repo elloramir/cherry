@@ -7,4 +7,6 @@ package cherry {
   native function mem_store_f64(ptr:int, value:Number):void;
   native function mem_load_i32(ptr:int):int;
   native function mem_store_i32(ptr:int, value:int):void;
+  native function mem_load_ptr(ptr:int):*;
+  native function mem_store_ptr(ptr:int, value:*):void;
 }

@@ -260,6 +260,21 @@ static const char* host_mem_store_i32(IM3Runtime runtime, IM3ImportContext _ctx,
   m3ApiSuccess();
 }
 
+static const char* host_mem_load_ptr(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(*(uint32_t*) (rt.mem + (uint32_t) ptr));
+}
+
+static const char* host_mem_store_ptr(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, ptr);
+  m3ApiGetArg(uint32_t, value);
+  (void) runtime; (void) _ctx; (void) _mem;
+  *(uint32_t*) (rt.mem + (uint32_t) ptr) = value;
+  m3ApiSuccess();
+}
+
 static uint32_t box_alloc(uint32_t tag) {
   uint32_t ptr = (uint32_t) (heap_alloc(16) - rt.mem);
   handle_push(ptr, 16);
@@ -364,6 +379,8 @@ static void link(IM3Module mod) {
     { "mem_store_f64","v(FF)",  host_mem_store_f64 },
     { "mem_load_i32", "F(F)",   host_mem_load_i32 },
     { "mem_store_i32","v(FF)",  host_mem_store_i32 },
+    { "mem_load_ptr", "i(F)",   host_mem_load_ptr },
+    { "mem_store_ptr","v(Fi)",  host_mem_store_ptr },
     { "box_f64",   "i(F)",  host_box_f64 },
     { "box_ref",   "i(ii)", host_box_ref },
     { "unbox_f64", "F(i)",  host_unbox_f64 },
