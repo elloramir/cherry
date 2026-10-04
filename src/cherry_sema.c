@@ -317,6 +317,7 @@ static void sema_var(Sema *s, Node *n) {
       }
     }
     if (!d->as.vardecl.type.size) { t = init ? init : &t_unknown; }
+    d->stype = t;
     if (!(n->as.var.flags & MOD_CONST)) {
       Symbol *sym = local_var(s, d->as.vardecl.name);
       if (sym && sym->kind == SYM_VAR) { sym->type = t; sym->decl = d; continue; }

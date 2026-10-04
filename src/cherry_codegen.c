@@ -30,6 +30,7 @@ typedef struct CGLocal {
   String name;
   int index;
   unsigned char wtype;
+  int is_ref;
 } CGLocal;
 
 typedef struct CGString {
@@ -44,6 +45,9 @@ typedef struct Codegen {
   int import_trace;
   int import_trace_num;
   int import_strlen;
+  int import_alloc;
+  int import_retain;
+  int import_release;
   CGLocal *locals;
   int nlocals;
   int clocals;
@@ -58,10 +62,22 @@ typedef struct Codegen {
 
 static int cg_stmt(Codegen *cg, Node *n);
 static unsigned char cg_expr(Codegen *cg, Node *n);
+static void cg_release_locals(Codegen *cg, int from);
 
 static void cg_error(Codegen *cg, Node *n, const char *msg) {
   fprintf(stderr, "%s:%d: error: %s\n", cg->filename, n ? n->line : 0, msg);
   cg->errors++;
+}
+
+static int is_ref_type(Type *t) {
+  if (!t) { return 0; }
+  switch (t->kind) {
+    case TYPE_STRING: case TYPE_OBJECT: case TYPE_FUNCTION:
+    case TYPE_ARRAY: case TYPE_CLASS:
+      return 1;
+    default:
+      return 0;
+  }
 }
 
 static unsigned char wasm_type_of(Type *t) {
@@ -126,7 +142,7 @@ static CGLocal* cg_local(Codegen *cg, String name) {
   return NULL;
 }
 
-static int cg_add_local(Codegen *cg, String name, unsigned char wtype) {
+static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_ref) {
   int index;
   if (cg->nlocals == cg->clocals) {
     cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
@@ -137,6 +153,7 @@ static int cg_add_local(Codegen *cg, String name, unsigned char wtype) {
   cg->locals[cg->nlocals].name = name;
   cg->locals[cg->nlocals].index = index;
   cg->locals[cg->nlocals].wtype = wtype;
+  cg->locals[cg->nlocals].is_ref = is_ref;
   cg->nlocals++;
   return index;
 }
@@ -156,7 +173,8 @@ static void cg_collect(Codegen *cg, Node *n) {
     case NODE_VAR:
       for (i = 0; i < n->as.var.decls.count; i++) {
         Node *d = n->as.var.decls.items[i];
-        cg_add_local(cg, d->as.vardecl.name, cg_var_wtype(d));
+        cg_add_local(cg, d->as.vardecl.name, cg_var_wtype(d),
+          is_ref_type((Type*) d->stype));
       }
       break;
     case NODE_BLOCK:
@@ -230,6 +248,14 @@ static void cg_convert(Codegen *cg, unsigned char from, unsigned char to) {
 static void cg_call(Codegen *cg, int func_index) {
   wasm_buf_u8(&cg->cur->code, 0x10);
   wasm_buf_leb(&cg->cur->code, (uint32_t) func_index);
+}
+
+static void cg_retain(Codegen *cg) {
+  cg_call(cg, cg->import_retain);
+}
+
+static void cg_release(Codegen *cg) {
+  cg_call(cg, cg->import_release);
 }
 
 static unsigned char cg_cmp_op(TokenType op, unsigned char wt) {
@@ -404,12 +430,17 @@ static int cg_stmt(Codegen *cg, Node *n) {
     case NODE_VAR:
       for (i = 0; i < n->as.var.decls.count; i++) {
         Node *d = n->as.var.decls.items[i];
-        CGLocal *l;
+        CGLocal *l = cg_local(cg, d->as.vardecl.name);
         unsigned char vt;
         if (!d->as.vardecl.init) { continue; }
         vt = cg_expr(cg, d->as.vardecl.init);
-        l = cg_local(cg, d->as.vardecl.name);
-        if (l) { cg_convert(cg, vt, l->wtype); cg_set(cg, l->index); }
+        if (l) {
+          cg_convert(cg, vt, l->wtype);
+          if (is_ref_type((Type*) n->as.var.decls.items[i]->stype)) {
+            cg_retain(cg);
+          }
+          cg_set(cg, l->index);
+        }
       }
       return 0;
     case NODE_EXPRSTMT:
@@ -517,6 +548,7 @@ static void cg_compile(Codegen *cg, Node *fn, const char *export_name) {
   cg->nparams = nparams;
 
   for (i = 0; i < nparams; i++) {
+    Type *pt = (Type*) fn->as.function.params.items[i]->stype;
     if (cg->nlocals == cg->clocals) {
       cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
       cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
@@ -524,12 +556,24 @@ static void cg_compile(Codegen *cg, Node *fn, const char *export_name) {
     cg->locals[cg->nlocals].name = fn->as.function.params.items[i]->as.param.name;
     cg->locals[cg->nlocals].index = i;
     cg->locals[cg->nlocals].wtype = params[i];
+    cg->locals[cg->nlocals].is_ref = is_ref_type(pt);
     cg->nlocals++;
   }
 
   cg_collect(cg, fn->as.function.body);
   cg_stmt(cg, fn->as.function.body);
+  cg_release_locals(cg, 0);
   if (has_result) { cg_op(cg, 0x0F); }
+}
+
+/* Emit a release for every ref-typed local with index >= from. */
+static void cg_release_locals(Codegen *cg, int from) {
+  int i;
+  for (i = cg->nlocals - 1; i >= 0; i--) {
+    if (!cg->locals[i].is_ref || cg->locals[i].index < from) { continue; }
+    cg_get(cg, cg->locals[i].index);
+    cg_release(cg);
+  }
 }
 
 static const char* cg_export_name(Codegen *cg, String name) {
@@ -585,6 +629,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   unsigned char p_i32[1] = { WASM_I32 };
   unsigned char p_f64[1] = { WASM_F64 };
   int t_trace, t_trace_num, t_strlen;
+  int t_alloc, t_ref, t_refs;
   unsigned char *buf;
 
   memset(&cg, 0, sizeof(cg));
@@ -597,9 +642,15 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   t_trace = cg_sig(&cg, p_i32, 1, 0, 0);
   t_trace_num = cg_sig(&cg, p_f64, 1, 0, 0);
   t_strlen = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
+  t_alloc = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
+  t_ref = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
+  t_refs = cg_sig(&cg, p_i32, 1, 0, 0);
   cg.import_trace = wasm_add_import(&cg.wasm, "env", "trace", t_trace);
   cg.import_trace_num = wasm_add_import(&cg.wasm, "env", "trace_num", t_trace_num);
   cg.import_strlen = wasm_add_import(&cg.wasm, "env", "strlen", t_strlen);
+  cg.import_alloc = wasm_add_import(&cg.wasm, "env", "gc_alloc", t_alloc);
+  cg.import_retain = wasm_add_import(&cg.wasm, "env", "gc_retain", t_ref);
+  cg.import_release = wasm_add_import(&cg.wasm, "env", "gc_release", t_refs);
 
   cg_walk(&cg, root);
   if (cg.errors) {
