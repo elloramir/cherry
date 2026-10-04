@@ -182,6 +182,12 @@ static CGLocal* cg_local(Codegen *cg, String name) {
   return NULL;
 }
 
+static int cg_is_class_ref(Codegen *cg, Node *obj) {
+  if (obj->type != NODE_IDENT) { return 0; }
+  if (cg_local(cg, obj->as.ident.name)) { return 0; }
+  return obj->stype && ((Type*) obj->stype)->kind == TYPE_CLASS;
+}
+
 static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_ref) {
   int index;
   if (cg->nlocals == cg->clocals) {
@@ -457,7 +463,13 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       if (cg->self) {
         Field *f = class_find_field(cg->self, n->as.ident.name);
         if (f) {
-          CGLocal *t = cg_local(cg, GetStr("this"));
+          CGLocal *t;
+          if (f->global_index >= 0) {
+            cg_op(cg, 0x23);
+            wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
+            return wasm_type_of(f->type);
+          }
+          t = cg_local(cg, GetStr("this"));
           if (t) { cg_get(cg, t->index); }
           else { cg_i32(cg, 0); }
           cg_field_load(cg, f->type, 8 + f->offset);
@@ -473,6 +485,25 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       int compound = n->as.assign.op != TOK_ASSIGN;
       TokenType bop = cg_compound_op(n->as.assign.op);
       unsigned char wt;
+      if (target->type == NODE_MEMBER && cg_is_class_ref(cg, target->as.member.obj)) {
+        Type *ot = (Type*) target->as.member.obj->stype;
+        Field *sf = class_find_field(ot, target->as.member.name);
+        if (sf && sf->global_index >= 0) {
+          int tmp = wasm_type_of(sf->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+          if (compound) {
+            cg_op(cg, 0x23);
+            wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
+          }
+          wt = cg_expr(cg, n->as.assign.value);
+          cg_combine(cg, sf->type, bop, wt, compound);
+          cg_set(cg, tmp);
+          cg_get(cg, tmp);
+          cg_op(cg, 0x24);
+          wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
+          cg_get(cg, tmp);
+          return wasm_type_of(sf->type);
+        }
+      }
       if (target->type == NODE_IDENT) {
         CGLocal *l = cg_local(cg, target->as.ident.name);
         if (l) {
@@ -485,6 +516,21 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         }
         if (cg->self) {
           Field *f = class_find_field(cg->self, target->as.ident.name);
+          if (f && f->global_index >= 0) {
+            int tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+            if (compound) {
+              cg_op(cg, 0x23);
+              wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
+            }
+            wt = cg_expr(cg, n->as.assign.value);
+            cg_combine(cg, f->type, bop, wt, compound);
+            cg_set(cg, tmp);
+            cg_get(cg, tmp);
+            cg_op(cg, 0x24);
+            wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
+            cg_get(cg, tmp);
+            return wasm_type_of(f->type);
+          }
           if (f) {
             CGLocal *t = cg_local(cg, GetStr("this"));
             int tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
@@ -666,6 +712,11 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         Node *obj = callee->as.member.obj;
         Type *ot = (Type*) obj->stype;
         Method *m = class_find_method(ot, callee->as.member.name);
+        if (m && (m->flags & MOD_STATIC) && cg_is_class_ref(cg, obj)) {
+          int fi = cg_func_index(cg, ot, callee->as.member.name);
+          cg_emit_args(cg, &n->as.call.args, m->decl);
+          return cg_call_typed(cg, fi, m->type);
+        }
         if (obj->type == NODE_SUPER && cg->self && cg->self->info && cg->self->info->super) {
           Type *sup = cg->self->info->super;
           Method *sm = class_find_method(sup, callee->as.member.name);
@@ -678,7 +729,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           cg_emit_args(cg, &n->as.call.args, sm->decl);
           return cg_call_typed(cg, fi, sm->type);
         }
-        if (m && ot && ot->info && ot->info->vtable_size > 0) {
+        if (m && ot && ot->info && !(m->flags & MOD_STATIC)) {
           return cg_dyn_call(cg, obj, &n->as.call.args, m);
         }
         {
@@ -698,6 +749,11 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         int fi;
         if (cg->self) {
           Method *m = class_find_method(cg->self, callee->as.ident.name);
+          if (m && (m->flags & MOD_STATIC)) {
+            int sfi = cg_func_index(cg, cg->self, callee->as.ident.name);
+            cg_emit_args(cg, &n->as.call.args, m->decl);
+            return cg_call_typed(cg, sfi, m->type);
+          }
           if (m && cg->self->info && cg->self->info->vtable_size > 0) {
             return cg_dyn_call(cg, NULL, &n->as.call.args, m);
           }
@@ -725,6 +781,14 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     case NODE_MEMBER: {
       Type *ot = (Type*) n->as.member.obj->stype;
       Field *f;
+      if (cg_is_class_ref(cg, n->as.member.obj)) {
+        Field *sf = class_find_field(ot, n->as.member.name);
+        if (sf && sf->global_index >= 0) {
+          cg_op(cg, 0x23);
+          wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
+          return wasm_type_of(sf->type);
+        }
+      }
       cg_expr(cg, n->as.member.obj);
       f = class_find_field(ot, n->as.member.name);
       if (ot && ot->kind == TYPE_STRING && string_equal_cstr(n->as.member.name, "length")) {
@@ -1139,10 +1203,10 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   int has_result = 0;
   unsigned char result = 0;
   int type_idx;
-  int this_slot = owner ? 1 : 0;
+  int has_this = owner && !(fn->as.function.flags & MOD_STATIC) ? 1 : 0;
   int i;
 
-  if (owner) { params[nparams++] = WASM_I32; }
+  if (has_this) { params[nparams++] = WASM_I32; }
   for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
     Node *p = fn->as.function.params.items[i];
     params[nparams++] = wasm_type_from_name(p->as.param.type);
@@ -1166,7 +1230,7 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   cg->vtmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->vtmp2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
 
-  if (owner) {
+  if (has_this) {
     if (cg->nlocals == cg->clocals) {
       cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
       cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
@@ -1177,7 +1241,6 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
     cg->locals[cg->nlocals].is_ref = 0;
     cg->nlocals++;
   }
-  (void) this_slot;
 
   for (i = 0; i < fn->as.function.params.count; i++) {
     Node *p = fn->as.function.params.items[i];
@@ -1187,8 +1250,8 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
       cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
     }
     cg->locals[cg->nlocals].name = p->as.param.name;
-    cg->locals[cg->nlocals].index = i + (owner ? 1 : 0);
-    cg->locals[cg->nlocals].wtype = params[i + (owner ? 1 : 0)];
+    cg->locals[cg->nlocals].index = i + (has_this ? 1 : 0);
+    cg->locals[cg->nlocals].wtype = params[i + (has_this ? 1 : 0)];
     cg->locals[cg->nlocals].is_ref = is_ref_type(pt);
     cg->nlocals++;
   }
@@ -1254,6 +1317,7 @@ static void cg_walk(Codegen *cg, Node *n) {
       }
       break;
     case NODE_IMPORT:
+    case NODE_INTERFACE:
       break;
     case NODE_FUNCTION:
       if (n->as.function.name.size) {
@@ -1266,6 +1330,15 @@ static void cg_walk(Codegen *cg, Node *n) {
     case NODE_CLASS: {
       Type *ct = (Type*) n->stype;
       Node *body = n->as.class_.body;
+      if (ct && ct->info) {
+        int k;
+        for (k = 0; k < ct->info->field_count; k++) {
+          Field *fd = &ct->info->fields[k];
+          if ((fd->flags & MOD_STATIC) && fd->global_index < 0) {
+            fd->global_index = wasm_add_global(&cg->wasm, wasm_type_of(fd->type));
+          }
+        }
+      }
       if (body && body->type == NODE_BLOCK) {
         for (i = 0; i < body->as.block.stmts.count; i++) {
           Node *m = body->as.block.stmts.items[i];

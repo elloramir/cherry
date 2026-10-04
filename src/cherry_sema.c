@@ -40,6 +40,7 @@ struct Field {
   Type *type;
   int offset;
   int flags;
+  int global_index;
 };
 
 struct Method {
@@ -65,6 +66,7 @@ struct ClassInfo {
   int id;
   int vtable_base;
   int vtable_size;
+  int is_interface;
 };
 
 struct Type {
@@ -437,6 +439,8 @@ static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int 
   f->name = name;
   f->type = t;
   f->flags = flags;
+  f->global_index = -1;
+  if (flags & MOD_STATIC) { f->offset = -1; return f; }
   f->offset = ci->size;
   ci->size += type_size(t) > 4 ? 8 : 4;
   return f;
@@ -472,7 +476,7 @@ static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, No
   m->type = t;
   m->decl = decl;
   m->flags = flags;
-  m->slot = slot_of(s, name);
+  m->slot = (flags & MOD_STATIC) ? -1 : slot_of(s, name);
   m->func_index = -1;
   m->owner = ci->type;
   return m;
@@ -481,11 +485,12 @@ static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, No
 static void sema_class(Sema *s, Node *n, int is_interface) {
   Type *ct = type_ref(s, is_interface ? n->as.interface_.name : n->as.class_.name);
   Type *saved_self = s->self;
-  n->stype = ct;
-  NodeList *list = is_interface ? &n->as.interface_.extends : &n->as.class_.interfaces;
   ClassInfo *ci = ct->info;
+  NodeList *list = is_interface ? &n->as.interface_.extends : &n->as.class_.interfaces;
   Node *body = is_interface ? n->as.interface_.body : n->as.class_.body;
   int i;
+  n->stype = ct;
+  ci->is_interface = is_interface;
   declare(s, is_interface ? n->as.interface_.name : n->as.class_.name, SYM_CLASS, ct, n,
     is_interface ? n->as.interface_.flags : n->as.class_.flags);
   if (!is_interface && n->as.class_.superclass) {
@@ -495,7 +500,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
   for (i = 0; i < list->count; i++) {
     type_ref(s, list->items[i]->as.ident.name);
   }
-  if (!is_interface && body && body->type == NODE_BLOCK && !ci->field_count) {
+  if (body && body->type == NODE_BLOCK && !ci->field_count && !ci->method_count) {
     for (i = 0; i < body->as.block.stmts.count; i++) {
       Node *m = body->as.block.stmts.items[i];
       if (m->type == NODE_VAR) {
@@ -835,7 +840,7 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
     int base = 0;
     for (i = 0; i < s.type_count; i++) {
       Type *t = s.types[i];
-      if (t->info && t->info->method_count > 0) {
+      if (t->info && !t->info->is_interface && t->info->method_count > 0) {
         t->info->vtable_size = s.nslots;
         t->info->vtable_base = base;
         base += s.nslots;

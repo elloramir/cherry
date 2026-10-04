@@ -141,6 +141,9 @@ typedef struct Wasm {
   int *elems;
   int nelems;
   int celems;
+  unsigned char *globals;
+  int nglobals;
+  int cglobals;
 } Wasm;
 
 static void wasm_init(Wasm *w) {
@@ -193,6 +196,15 @@ static int wasm_add_func(Wasm *w, int type_idx, const char *export_name) {
 static int wasm_add_local(WasmFunc *f, unsigned char type) {
   f->locals[f->nlocals++] = type;
   return f->nlocals - 1;
+}
+
+static int wasm_add_global(Wasm *w, unsigned char valtype) {
+  if (w->nglobals == w->cglobals) {
+    w->cglobals = w->cglobals ? w->cglobals * 2 : 8;
+    w->globals = realloc(w->globals, (size_t) w->cglobals);
+  }
+  w->globals[w->nglobals] = valtype;
+  return w->nglobals++;
 }
 
 static int wasm_add_elem(Wasm *w, int func_index) {
@@ -311,6 +323,28 @@ static void wasm_emit_memory(Wasm *w, WasmBuf *out) {
   wasm_buf_free(&s);
 }
 
+static void wasm_emit_globals(Wasm *w, WasmBuf *out) {
+  WasmBuf s;
+  int i;
+  if (w->nglobals == 0) { return; }
+  memset(&s, 0, sizeof(s));
+  wasm_buf_leb(&s, (uint32_t) w->nglobals);
+  for (i = 0; i < w->nglobals; i++) {
+    wasm_buf_u8(&s, w->globals[i]);
+    wasm_buf_u8(&s, 0x01);
+    if (w->globals[i] == WASM_F64) {
+      wasm_buf_u8(&s, 0x44);
+      wasm_buf_f64(&s, 0.0);
+    } else {
+      wasm_buf_u8(&s, 0x41);
+      wasm_buf_sleb(&s, 0);
+    }
+    wasm_buf_u8(&s, 0x0B);
+  }
+  wasm_section(out, 6, &s);
+  wasm_buf_free(&s);
+}
+
 static void wasm_emit_exports(Wasm *w, WasmBuf *out) {
   WasmBuf s;
   int i;
@@ -390,6 +424,7 @@ static unsigned char* wasm_finish(Wasm *w, size_t *out_size) {
   wasm_emit_functions(w, &out);
   wasm_emit_table(w, &out);
   wasm_emit_memory(w, &out);
+  wasm_emit_globals(w, &out);
   wasm_emit_exports(w, &out);
   wasm_emit_elems(w, &out);
   wasm_emit_code(w, &out);
@@ -401,6 +436,7 @@ static unsigned char* wasm_finish(Wasm *w, size_t *out_size) {
   free(w->funcs);
   free(w->datas);
   free(w->elems);
+  free(w->globals);
   *out_size = out.len;
   return out.p;
 }
