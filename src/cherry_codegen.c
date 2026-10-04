@@ -592,6 +592,11 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           if (compound) { cg_get(cg, l->index); }
           wt = cg_expr(cg, n->as.assign.value);
           cg_combine(cg, lt, (Type*) n->as.assign.value->stype, bop, wt, compound);
+          if (is_ref_type(lt)) {
+            cg_get(cg, l->index);
+            cg_release(cg);
+            cg_retain(cg);
+          }
           cg_tee(cg, l->index);
           return l->wtype;
         }
@@ -1096,6 +1101,8 @@ static int cg_stmt(Codegen *cg, Node *n) {
           Type *it = (Type*) d->as.vardecl.init->stype;
           cg_coerce_to(cg, it, dt);
           if (is_ref_type(dt)) {
+            cg_get(cg, l->index);
+            cg_release(cg);
             cg_retain(cg);
           }
           cg_set(cg, l->index);

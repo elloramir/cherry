@@ -40,16 +40,44 @@ static struct {
   uint8_t *mem;
   uint32_t mem_size;
   uint32_t heap;
+  uint32_t free_head;
   Handle *handles;
   uint32_t handle_count;
   uint32_t handle_cap;
 } rt;
 
+/* Block layout: [size:u32][next:u32] then payload. Payload is 8-aligned. */
 static uint8_t* heap_alloc(uint32_t size) {
-  uint32_t ptr = (rt.heap + 7) & ~7u;
-  if (ptr + size >= rt.mem_size) { return NULL; }
-  rt.heap = ptr + size;
-  return rt.mem + ptr;
+  uint32_t need = ((size + 8) + 7) & ~7u;
+  uint32_t prev = 0;
+  uint32_t cur = rt.free_head;
+  while (cur) {
+    uint32_t bsize = *(uint32_t*) (rt.mem + cur);
+    uint32_t next = *(uint32_t*) (rt.mem + cur + 4);
+    if (bsize >= need) {
+      if (prev) { *(uint32_t*) (rt.mem + prev + 4) = next; }
+      else { rt.free_head = next; }
+      return rt.mem + cur + 8;
+    }
+    prev = cur;
+    cur = next;
+  }
+  {
+    uint32_t ptr = (rt.heap + 7) & ~7u;
+    if (ptr + need >= rt.mem_size) { return NULL; }
+    *(uint32_t*) (rt.mem + ptr) = need;
+    *(uint32_t*) (rt.mem + ptr + 4) = 0;
+    rt.heap = ptr + need;
+    return rt.mem + ptr + 8;
+  }
+}
+
+static void heap_free(uint8_t *payload) {
+  uint32_t ptr;
+  if (!payload || payload <= rt.mem) { return; }
+  ptr = (uint32_t) (payload - rt.mem) - 8;
+  *(uint32_t*) (rt.mem + ptr + 4) = rt.free_head;
+  rt.free_head = ptr;
 }
 
 static Handle* handle_find(uint32_t ptr) {
@@ -111,7 +139,8 @@ static const char* host_malloc(IM3Runtime runtime, IM3ImportContext _ctx, uint64
 
 static const char* host_free(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(uint32_t, ptr);
-  (void) runtime; (void) _ctx; (void) _mem; (void) ptr;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (ptr) { heap_free(rt.mem + ptr); }
   m3ApiSuccess();
 }
 
@@ -141,7 +170,13 @@ static const char* host_gc_release(IM3Runtime runtime, IM3ImportContext _ctx, ui
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   h = handle_find(ptr);
-  if (h && --h->refs <= 0) { h->ptr = 0; h->size = 0; }
+  if (h && --h->refs <= 0) {
+    uint32_t i;
+    for (i = 0; i < rt.handle_count; i++) { if (&rt.handles[i] == h) { break; } }
+    rt.handles[i] = rt.handles[rt.handle_count - 1];
+    rt.handle_count--;
+    heap_free(rt.mem + ptr);
+  }
   m3ApiSuccess();
 }
 
@@ -455,6 +490,7 @@ int main(int argc, char **argv) {
 
   rt.mem = m3_GetMemory(rt.runtime, &rt.mem_size, 0);
   rt.heap = 0x10000;
+  rt.free_head = 0;
 
   result = m3_FindFunction(&main_fn, rt.runtime, "main");
   if (result) { fprintf(stderr, "main: %s\n", result); return EXIT_FAILURE; }
