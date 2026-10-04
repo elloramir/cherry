@@ -294,8 +294,25 @@ static const char* gpu_set_texture(IM3Runtime runtime, IM3ImportContext _ctx, ui
   m3ApiSuccess();
 }
 
+static sgl_pipeline g_depth_pip;
+static int g_depth_ready;
+
 static const char* gpu_enable_depth(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   (void) runtime; (void) _ctx; (void) _sp; (void) _mem;
+  if (!g_depth_ready) {
+    sg_pipeline_desc desc = {0};
+    desc.depth.write_enabled = true;
+    desc.depth.compare = SG_COMPAREFUNC_LESS_EQUAL;
+    g_depth_pip = sgl_make_pipeline(&desc);
+    g_depth_ready = 1;
+  }
+  sgl_load_pipeline(g_depth_pip);
+  m3ApiSuccess();
+}
+
+static const char* gpu_disable_depth(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  (void) runtime; (void) _ctx; (void) _sp; (void) _mem;
+  sgl_load_default_pipeline();
   m3ApiSuccess();
 }
 
@@ -315,7 +332,7 @@ static void desktop_gpu_link(IM3Module mod) {
     { "updateTexture", "v(FFFF)", gpu_update_texture },
     { "unloadTexture", "v(F)", gpu_unload_texture },
     { "enableDepthTest", "v()", gpu_enable_depth },
-    { "disableDepthTest", "v()", gpu_enable_depth },
+    { "disableDepthTest", "v()", gpu_disable_depth },
     { "matrixMode", "v(F)", gpu_matrix_mode },
     { "perspective", "v(FFFF)", gpu_perspective },
     { "frustum", "v(FFFFFF)", gpu_frustum },

@@ -9,10 +9,32 @@ static void window_call(IM3Function fn) {
   if (fn && H.object) { m3_CallV(fn, H.object); }
 }
 
+/* sokol key codes (GLFW layout) -> AS3 Keyboard codes. */
+static int window_key(int k) {
+  if (k >= 32 && k <= 96) { return k; }
+  if (k >= 290 && k <= 301) { return 112 + (k - 290); }
+  if (k >= 320 && k <= 329) { return 96 + (k - 320); }
+  switch (k) {
+    case 256: return 27;  case 257: return 13;  case 258: return 9;
+    case 259: return 8;   case 260: return 45;  case 261: return 46;
+    case 262: return 39;  case 263: return 37;  case 264: return 40;
+    case 265: return 38;  case 266: return 33;  case 267: return 34;
+    case 268: return 36;  case 269: return 35;  case 280: return 20;
+    case 281: return 145; case 282: return 144; case 284: return 19;
+    case 330: return 110; case 331: return 111; case 332: return 106;
+    case 333: return 109; case 334: return 107; case 335: return 13;
+    case 340: case 344: return 16;
+    case 341: case 345: return 17;
+    case 342: case 346: return 18;
+    case 343: return 91;  case 347: return 92;
+    default: return 0;
+  }
+}
+
 static void window_event(const sapp_event *e) {
   switch (e->type) {
-    case SAPP_EVENTTYPE_KEY_DOWN: H.keys[e->key_code & 511] = 1; break;
-    case SAPP_EVENTTYPE_KEY_UP: H.keys[e->key_code & 511] = 0; break;
+    case SAPP_EVENTTYPE_KEY_DOWN: H.keys[window_key(e->key_code) & 511] = 1; break;
+    case SAPP_EVENTTYPE_KEY_UP: H.keys[window_key(e->key_code) & 511] = 0; break;
     case SAPP_EVENTTYPE_MOUSE_DOWN: H.mouse[e->mouse_button & 7] = 1; break;
     case SAPP_EVENTTYPE_MOUSE_UP: H.mouse[e->mouse_button & 7] = 0; break;
     case SAPP_EVENTTYPE_MOUSE_MOVE: H.mx = e->mouse_x; H.my = e->mouse_y; break;
@@ -24,12 +46,10 @@ static void window_event(const sapp_event *e) {
 static void window_frame(void) {
   sg_pass pass = { .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR } },
                    .swapchain = sglue_swapchain() };
-  if (H.do_clear) {
-    pass.action.colors[0].clear_value.r = (float) H.clear[0];
-    pass.action.colors[0].clear_value.g = (float) H.clear[1];
-    pass.action.colors[0].clear_value.b = (float) H.clear[2];
-    pass.action.colors[0].clear_value.a = (float) H.clear[3];
-  }
+  pass.action.colors[0].clear_value.r = (float) H.clear[0];
+  pass.action.colors[0].clear_value.g = (float) H.clear[1];
+  pass.action.colors[0].clear_value.b = (float) H.clear[2];
+  pass.action.colors[0].clear_value.a = (float) H.clear[3];
   sg_begin_pass(&pass);
   sgl_defaults();
   sgl_matrix_mode_projection(); sgl_load_identity();
@@ -39,7 +59,6 @@ static void window_frame(void) {
   sgl_draw();
   sg_end_pass();
   sg_commit();
-  H.do_clear = 0;
 }
 
 static void window_init(void) {
