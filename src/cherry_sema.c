@@ -47,6 +47,8 @@ struct Method {
   Type *type;
   Node *decl;
   int flags;
+  int slot;
+  Type *owner;
 };
 
 struct ClassInfo {
@@ -60,6 +62,8 @@ struct ClassInfo {
   int method_cap;
   int size;
   int id;
+  int vtable_base;
+  int vtable_size;
 };
 
 struct Type {
@@ -95,6 +99,9 @@ typedef struct Sema {
   int type_cap;
   Type *ret;
   Type *self;
+  String *slots;
+  int nslots;
+  int cslots;
   int errors;
 } Sema;
 
@@ -391,6 +398,17 @@ static Method* class_find_method(Type *ct, String name) {
   return NULL;
 }
 
+static Method* class_find_method_slot(Type *ct, int slot) {
+  ClassInfo *ci = ct ? ct->info : NULL;
+  int i;
+  if (!ci) { return NULL; }
+  for (i = 0; i < ci->method_count; i++) {
+    if (ci->methods[i].slot == slot) { return &ci->methods[i]; }
+  }
+  if (ci->super) { return class_find_method_slot(ci->super, slot); }
+  return NULL;
+}
+
 static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int flags) {
   Field *f;
   if (ci->field_count == ci->field_cap) {
@@ -409,6 +427,22 @@ static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int 
   return f;
 }
 
+static int slot_of(Sema *s, String name) {
+  int i;
+  for (i = 0; i < s->nslots; i++) {
+    if (string_equal(s->slots[i], name)) { return i; }
+  }
+  if (s->nslots == s->cslots) {
+    int cap = s->cslots ? s->cslots * 2 : 8;
+    String *items = arena_alloc(s->arena, sizeof(String) * (size_t) cap, ARENA_ALIGN);
+    if (s->nslots) { memcpy(items, s->slots, sizeof(String) * (size_t) s->nslots); }
+    s->slots = items;
+    s->cslots = cap;
+  }
+  s->slots[s->nslots] = name;
+  return s->nslots++;
+}
+
 static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, Node *decl, int flags) {
   Method *m;
   if (ci->method_count == ci->method_cap) {
@@ -423,6 +457,8 @@ static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, No
   m->type = t;
   m->decl = decl;
   m->flags = flags;
+  m->slot = slot_of(s, name);
+  m->owner = ci->type;
   return m;
 }
 
@@ -773,6 +809,17 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
   if (root->type == NODE_PROGRAM) {
     for (i = 0; i < root->as.program.body.count; i++) {
       sema_decl(&s, root->as.program.body.items[i]);
+    }
+  }
+  {
+    int base = 0;
+    for (i = 0; i < s.type_count; i++) {
+      Type *t = s.types[i];
+      if (t->info && t->info->method_count > 0) {
+        t->info->vtable_size = s.nslots;
+        t->info->vtable_base = base;
+        base += s.nslots;
+      }
     }
   }
   return s.errors;

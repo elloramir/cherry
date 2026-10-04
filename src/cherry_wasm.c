@@ -137,6 +137,10 @@ typedef struct Wasm {
   int ndatas;
   int cdatas;
   int memory_min;
+  int table_min;
+  int *elems;
+  int nelems;
+  int celems;
 } Wasm;
 
 static void wasm_init(Wasm *w) {
@@ -189,6 +193,15 @@ static int wasm_add_func(Wasm *w, int type_idx, const char *export_name) {
 static int wasm_add_local(WasmFunc *f, unsigned char type) {
   f->locals[f->nlocals++] = type;
   return f->nlocals - 1;
+}
+
+static int wasm_add_elem(Wasm *w, int func_index) {
+  if (w->nelems == w->celems) {
+    w->celems = w->celems ? w->celems * 2 : 16;
+    w->elems = realloc(w->elems, sizeof(int) * (size_t) w->celems);
+  }
+  w->elems[w->nelems] = func_index;
+  return w->nelems++;
 }
 
 static int wasm_add_data(Wasm *w, int offset, const char *bytes, size_t len) {
@@ -254,6 +267,36 @@ static void wasm_emit_functions(Wasm *w, WasmBuf *out) {
     wasm_buf_leb(&s, (uint32_t) w->funcs[i].type_idx);
   }
   wasm_section(out, 3, &s);
+  wasm_buf_free(&s);
+}
+
+static void wasm_emit_table(Wasm *w, WasmBuf *out) {
+  WasmBuf s;
+  if (w->nelems == 0) { return; }
+  memset(&s, 0, sizeof(s));
+  wasm_buf_leb(&s, 1);
+  wasm_buf_u8(&s, 0x70);
+  wasm_buf_u8(&s, 0x00);
+  wasm_buf_leb(&s, (uint32_t) w->nelems);
+  wasm_section(out, 4, &s);
+  wasm_buf_free(&s);
+}
+
+static void wasm_emit_elems(Wasm *w, WasmBuf *out) {
+  WasmBuf s;
+  int i;
+  if (w->nelems == 0) { return; }
+  memset(&s, 0, sizeof(s));
+  wasm_buf_leb(&s, 1);
+  wasm_buf_leb(&s, 0);
+  wasm_buf_u8(&s, 0x41);
+  wasm_buf_sleb(&s, 0);
+  wasm_buf_u8(&s, 0x0B);
+  wasm_buf_leb(&s, (uint32_t) w->nelems);
+  for (i = 0; i < w->nelems; i++) {
+    wasm_buf_leb(&s, (uint32_t) w->elems[i]);
+  }
+  wasm_section(out, 9, &s);
   wasm_buf_free(&s);
 }
 
@@ -345,8 +388,10 @@ static unsigned char* wasm_finish(Wasm *w, size_t *out_size) {
   wasm_emit_types(w, &out);
   wasm_emit_imports(w, &out);
   wasm_emit_functions(w, &out);
+  wasm_emit_table(w, &out);
   wasm_emit_memory(w, &out);
   wasm_emit_exports(w, &out);
+  wasm_emit_elems(w, &out);
   wasm_emit_code(w, &out);
   wasm_emit_datas(w, &out);
 
@@ -355,6 +400,7 @@ static unsigned char* wasm_finish(Wasm *w, size_t *out_size) {
   free(w->imports);
   free(w->funcs);
   free(w->datas);
+  free(w->elems);
   *out_size = out.len;
   return out.p;
 }
