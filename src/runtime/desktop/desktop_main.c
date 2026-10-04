@@ -1,3 +1,25 @@
+/*
+** Copyright (c) 2026 Elloramir
+**
+** Permission is hereby granted, free of charge, to any person obtaining a copy
+** of this software and associated documentation files (the "Software"), to
+** deal in the Software without restriction, including without limitation the
+** rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+** sell copies of the Software, and to permit persons to whom the Software is
+** furnished to do so, subject to the following conditions:
+**
+** The above copyright notice and this permission notice shall be included in
+** all copies or substantial portions of the Software.
+**
+** THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+** IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+** FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+** AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+** LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+** FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+** IN THE SOFTWARE.
+*/
+
 /* Single entry point: compiles .as, runs .wasm and builds standalone
 ** executables. Standalone builds carry the module glued to this binary. */
 
@@ -9,20 +31,9 @@
 
 #include "../../common/cherry_argparse.c"
 
-#include <unistd.h>
-#include <sys/stat.h>
+#include "desktop_embed.c"
 
-/* Standalone executables produced by `cherry build` carry the module in a
-** footer: [wasm bytes][size:u32][magic:4]. */
-#define EMBED_MAGIC "CHRY"
 #define CHERRY_PATHMAX 4096
-
-static int self_path(char *buf, size_t n) {
-  ssize_t k = readlink("/proc/self/exe", buf, n - 1);
-  if (k <= 0) { return 0; }
-  buf[k] = '\0';
-  return 1;
-}
 
 static uint8_t* readfile(const char *path, uint32_t *out_size) {
   FILE *fp = fopen(path, "rb");
@@ -50,47 +61,9 @@ static int writefile(const char *path, const unsigned char *data, size_t size) {
   return 1;
 }
 
-static uint8_t* read_embedded(uint32_t *out_size) {
-  char path[CHERRY_PATHMAX];
-  FILE *fp;
-  long size;
-  uint32_t len;
-  uint8_t magic[4];
-  uint8_t *buf;
-
-  if (!self_path(path, sizeof path)) { return NULL; }
-  fp = fopen(path, "rb");
-  if (!fp) { return NULL; }
-  fseek(fp, 0, SEEK_END);
-  size = ftell(fp);
-  if (size < 8) { fclose(fp); return NULL; }
-
-  fseek(fp, size - 8, SEEK_SET);
-  if (fread(&len, sizeof len, 1, fp) != 1) { fclose(fp); return NULL; }
-  if (fread(magic, sizeof magic, 1, fp) != 1) { fclose(fp); return NULL; }
-  if (memcmp(magic, EMBED_MAGIC, 4) != 0 || len == 0 || (long) len > size - 8) {
-    fclose(fp);
-    return NULL;
-  }
-
-  buf = malloc(len);
-  if (!buf) { fclose(fp); return NULL; }
-  fseek(fp, size - 8 - (long) len, SEEK_SET);
-  if (fread(buf, 1, len, fp) != len) { free(buf); fclose(fp); return NULL; }
-  fclose(fp);
-  *out_size = len;
-  return buf;
-}
-
-/* Glue the compiled wasm onto a copy of this binary, then tag the tail with
-** [size:u32]["CHRY"] so the runtime loads the embedded module. */
 static int cmd_build(const char *input, const unsigned char *wasm, size_t size, const char *output) {
-  char out[CHERRY_PATHMAX], self[CHERRY_PATHMAX];
+  char out[CHERRY_PATHMAX];
   const char *base, *dot;
-  FILE *fp, *runner;
-  unsigned char buf[65536];
-  size_t n;
-  uint32_t len = (uint32_t) size;
 
   if (output) {
     snprintf(out, sizeof out, "%s", output);
@@ -102,33 +75,9 @@ static int cmd_build(const char *input, const unsigned char *wasm, size_t size, 
     if (dot && strcmp(dot, ".as") == 0) { ((char*) dot)[0] = '\0'; }
   }
 
-  if (!self_path(self, sizeof self)) {
-    fprintf(stderr, "could not locate the running binary\n");
+  if (!embed_write(out, wasm, size)) {
     return EXIT_FAILURE;
   }
-  runner = fopen(self, "rb");
-  if (!runner) {
-    fprintf(stderr, "could not open runtime '%s'\n", self);
-    return EXIT_FAILURE;
-  }
-  fp = fopen(out, "wb");
-  if (!fp) {
-    fprintf(stderr, "could not write '%s'\n", out);
-    fclose(runner);
-    return EXIT_FAILURE;
-  }
-
-  while ((n = fread(buf, 1, sizeof buf, runner)) > 0) {
-    if (fwrite(buf, 1, n, fp) != n) { fclose(runner); fclose(fp); return EXIT_FAILURE; }
-  }
-  fclose(runner);
-
-  fwrite(wasm, 1, size, fp);
-  fwrite(&len, sizeof len, 1, fp);
-  fwrite(EMBED_MAGIC, 1, 4, fp);
-  fclose(fp);
-
-  chmod(out, 0755);
   printf("built %s\n", out);
   return EXIT_SUCCESS;
 }
@@ -160,7 +109,7 @@ int main(int argc, char **argv) {
   int errors = 0;
 
   /* A standalone executable runs the module glued to itself. */
-  wasm = read_embedded(&size);
+  wasm = embed_read_self(&size);
   if (wasm) {
     int rc = desktop_start(wasm, size);
     free(wasm);
