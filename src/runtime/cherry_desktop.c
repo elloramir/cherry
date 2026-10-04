@@ -47,17 +47,26 @@ static void event_cb(const sapp_event *e) {
 }
 
 static void load_module(void) {
-  FILE *f = fopen(H.path, "rb");
   M3Result r;
   IM3Module mod;
-  if (!f) { fprintf(stderr, "could not open '%s'\n", H.path); exit(1); }
-  fseek(f, 0, SEEK_END);
-  H.wasm_size = (uint32_t) ftell(f);
-  fseek(f, 0, SEEK_SET);
-  H.wasm = malloc(H.wasm_size);
-  if (fread(H.wasm, 1, H.wasm_size, f) != H.wasm_size) { fprintf(stderr, "read error\n"); exit(1); }
-  fclose(f);
-
+#ifdef CHERRY_EMBED
+  {
+#include "cherry_embed.h"
+    H.wasm = (uint8_t*) cherry_wasm;
+    H.wasm_size = (uint32_t) cherry_wasm_size;
+  }
+#else
+  {
+    FILE *f = fopen(H.path, "rb");
+    if (!f) { fprintf(stderr, "could not open '%s'\n", H.path); exit(1); }
+    fseek(f, 0, SEEK_END);
+    H.wasm_size = (uint32_t) ftell(f);
+    fseek(f, 0, SEEK_SET);
+    H.wasm = malloc(H.wasm_size);
+    if (fread(H.wasm, 1, H.wasm_size, f) != H.wasm_size) { fprintf(stderr, "read error\n"); exit(1); }
+    fclose(f);
+  }
+#endif
   H.env = m3_NewEnvironment();
   H.runtime = m3_NewRuntime(H.env, 256 * 1024, NULL);
   r = m3_ParseModule(H.env, &mod, H.wasm, H.wasm_size);
