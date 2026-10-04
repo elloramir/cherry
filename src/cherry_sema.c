@@ -135,7 +135,7 @@ static Type* builtin_type(String name) {
   if (string_equal_cstr(name, "Object"))   return &t_object;
   if (string_equal_cstr(name, "Function")) return &t_func;
   if (string_equal_cstr(name, "Array"))    return &t_array;
-  if (string_equal_cstr(name, "Vector"))   return &t_array;
+
   if (string_equal_cstr(name, "Class"))    return &t_object;
   if (string_equal_cstr(name, "*"))        return &t_unknown;
   return NULL;
@@ -481,13 +481,11 @@ static void sema_decl(Sema *s, Node *n) {
   int i;
   switch (n->type) {
     case NODE_PACKAGE:
-      scope_push(s, 0);
       if (n->as.package.body && n->as.package.body->type == NODE_BLOCK) {
         for (i = 0; i < n->as.package.body->as.block.stmts.count; i++) {
           sema_decl(s, n->as.package.body->as.block.stmts.items[i]);
         }
       }
-      scope_pop(s);
       break;
     case NODE_IMPORT:
       break;
@@ -669,10 +667,14 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       }
       return &t_unknown;
     }
-    case NODE_INDEX:
-      sema_expr(s, n->as.index.obj);
+    case NODE_INDEX: {
+      Type *o = sema_expr(s, n->as.index.obj);
+      Method *m;
       sema_expr(s, n->as.index.index);
+      m = class_find_method(o, GetStr("__get"));
+      if (m) { return m->type; }
       return &t_unknown;
+    }
     case NODE_CALL: {
       Type *t = sema_expr(s, n->as.call.callee);
       for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
@@ -734,6 +736,30 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
   }
 }
 
+static void sema_predeclare(Sema *s, Node *n) {
+  int i;
+  if (!n) { return; }
+  switch (n->type) {
+    case NODE_PROGRAM:
+      for (i = 0; i < n->as.program.body.count; i++) { sema_predeclare(s, n->as.program.body.items[i]); }
+      break;
+    case NODE_PACKAGE:
+      sema_predeclare(s, n->as.package.body);
+      break;
+    case NODE_BLOCK:
+      for (i = 0; i < n->as.block.stmts.count; i++) { sema_predeclare(s, n->as.block.stmts.items[i]); }
+      break;
+    case NODE_FUNCTION:
+      if (n->as.function.name.size) {
+        declare(s, n->as.function.name, SYM_FUNC,
+          type_ref(s, n->as.function.rettype), n, n->as.function.flags);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
 int sema_run(Arena *arena, Node *root, const char *filename) {
   Sema s;
   int i;
@@ -743,6 +769,7 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
   s.types = NULL;
   scope_push(&s, 1);
   declare_builtins(&s);
+  sema_predeclare(&s, root);
   if (root->type == NODE_PROGRAM) {
     for (i = 0; i < root->as.program.body.count; i++) {
       sema_decl(&s, root->as.program.body.items[i]);

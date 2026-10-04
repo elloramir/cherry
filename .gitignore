@@ -4,3 +4,4 @@
 *.wasm
 docs
 examples
+src/cherry_lib.inc

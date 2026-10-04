@@ -32,6 +32,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#include "cherry_lib.inc"
 
 #define AS3C_ARENA_SIZE (4 * 1024 * 1024)
 static unsigned char as3c_mem[AS3C_ARENA_SIZE];
@@ -61,15 +64,43 @@ static int writefile(const char *path, const unsigned char *data, size_t size) {
   return 1;
 }
 
+static Node* program_new(Arena *a) {
+  return node_new(a, NODE_PROGRAM, 1);
+}
+
+static int parse_source(Arena *a, Node *master, const char *src, const char *name, int is_lib) {
+  Parser p;
+  Node *prog;
+  int i;
+  parser_init(&p, a, src);
+  prog = parser_parse(&p);
+  if (!prog) {
+    fprintf(stderr, "%s:%d: %s\n", name, p.line, p.error);
+    return 0;
+  }
+  for (i = 0; i < prog->as.program.body.count; i++) {
+    prog->as.program.body.items[i]->is_lib = is_lib;
+    nodelist_push(a, &master->as.program.body, prog->as.program.body.items[i]);
+  }
+  return 1;
+}
+
+static int parse_file(Arena *a, Node *master, const char *path) {
+  char *src = readfile(path);
+  int ok;
+  if (!src) { fprintf(stderr, "could not open '%s'\n", path); return 0; }
+  ok = parse_source(a, master, src, path, 0);
+  free(src);
+  return ok;
+}
+
 int main(int argc, char **argv) {
   Arena arena;
-  Parser parser;
   Node *root;
   const char *input = NULL;
   const char *output = NULL;
   int errors;
   int i;
-  char *src;
 
   for (i = 1; i < argc; i++) {
     if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) {
@@ -84,25 +115,18 @@ int main(int argc, char **argv) {
     return EXIT_FAILURE;
   }
 
-  src = readfile(input);
-  if (!src) {
-    fprintf(stderr, "could not open '%s'\n", input);
+  arena_init(&arena, as3c_mem, sizeof(as3c_mem));
+  root = program_new(&arena);
+  if (!parse_source(&arena, root, (const char*) cherry_lib_src, "<cherry>", 1)) {
     return EXIT_FAILURE;
   }
-
-  arena_init(&arena, as3c_mem, sizeof(as3c_mem));
-  parser_init(&parser, &arena, src);
-  root = parser_parse(&parser);
-  if (!root) {
-    fprintf(stderr, "%s:%d: %s\n", input, parser.line, parser.error);
-    free(src);
+  if (!parse_file(&arena, root, input)) {
     return EXIT_FAILURE;
   }
 
   errors = sema_run(&arena, root, input);
   if (errors) {
     fprintf(stderr, "%d error(s)\n", errors);
-    free(src);
     return EXIT_FAILURE;
   }
 
@@ -111,13 +135,11 @@ int main(int argc, char **argv) {
     unsigned char *wasm = codegen_build(&arena, root, input, &wasm_size, &errors);
     if (errors) {
       fprintf(stderr, "%d error(s)\n", errors);
-      free(src);
       return EXIT_FAILURE;
     }
     if (!writefile(output, wasm, wasm_size)) {
       fprintf(stderr, "could not write '%s'\n", output);
       free(wasm);
-      free(src);
       return EXIT_FAILURE;
     }
     free(wasm);
@@ -125,6 +147,5 @@ int main(int argc, char **argv) {
     node_dump(root);
   }
 
-  free(src);
   return EXIT_SUCCESS;
 }

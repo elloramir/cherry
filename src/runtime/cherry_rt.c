@@ -221,6 +221,45 @@ static const char* host_str_of_num(IM3Runtime runtime, IM3ImportContext _ctx, ui
   m3ApiReturn((uint32_t) (p - rt.mem));
 }
 
+static const char* host_mem_alloc(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  uint8_t *p;
+  m3ApiReturnType(double);
+  m3ApiGetArg(double, size);
+  (void) runtime; (void) _ctx; (void) _mem;
+  p = heap_alloc((uint32_t) size);
+  m3ApiReturn(p ? (double) (uint32_t) (p - rt.mem) : 0.0);
+}
+
+static const char* host_mem_load_f64(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(double, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(*(double*) (rt.mem + (uint32_t) ptr));
+}
+
+static const char* host_mem_store_f64(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, ptr);
+  m3ApiGetArg(double, value);
+  (void) runtime; (void) _ctx; (void) _mem;
+  *(double*) (rt.mem + (uint32_t) ptr) = value;
+  m3ApiSuccess();
+}
+
+static const char* host_mem_load_i32(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(double, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) *(uint32_t*) (rt.mem + (uint32_t) ptr));
+}
+
+static const char* host_mem_store_i32(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, ptr);
+  m3ApiGetArg(double, value);
+  (void) runtime; (void) _ctx; (void) _mem;
+  *(uint32_t*) (rt.mem + (uint32_t) ptr) = (uint32_t) value;
+  m3ApiSuccess();
+}
+
 static void link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
     { "trace",      "v(i)",   host_trace },
@@ -239,6 +278,13 @@ static void link(IM3Module mod) {
     { "strcmp",     "i(ii)",  host_strcmp },
     { "str_concat", "i(ii)",  host_str_concat },
     { "str_of_num", "i(F)",   host_str_of_num },
+    { "cherry_print", "v(i)", host_trace },
+    { "cherry_now", "F()",    host_now },
+    { "mem_alloc",    "F(F)",   host_mem_alloc },
+    { "mem_load_f64", "F(F)",   host_mem_load_f64 },
+    { "mem_store_f64","v(FF)",  host_mem_store_f64 },
+    { "mem_load_i32", "F(F)",   host_mem_load_i32 },
+    { "mem_store_i32","v(FF)",  host_mem_store_i32 },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {

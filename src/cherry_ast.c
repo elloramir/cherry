@@ -63,6 +63,7 @@ typedef struct NodeList {
 struct Node {
   NodeType type;
   int line;
+  int is_lib;
   void *stype;
   union {
     struct { NodeList body; } program;
