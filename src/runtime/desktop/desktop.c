@@ -30,7 +30,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "wasm3.c"
+#include "wasm3/wasm3.c"
 
 typedef struct desktop_Handle {
   uint32_t ptr;
@@ -730,24 +730,6 @@ static void desktop_core_link(IM3Module mod) {
 #include "desktop_gpu.c"
 #include "desktop_window.c"
 
-static uint8_t* readfile(const char *path, uint32_t *out_size) {
-  FILE *fp = fopen(path, "rb");
-  uint8_t *buf;
-  long size;
-  if (!fp) { return NULL; }
-  fseek(fp, 0, SEEK_END);
-  size = ftell(fp);
-  fseek(fp, 0, SEEK_SET);
-  buf = malloc((size_t) size);
-  if (buf && fread(buf, 1, (size_t) size, fp) != (size_t) size) {
-    free(buf);
-    buf = NULL;
-  }
-  fclose(fp);
-  *out_size = (uint32_t) size;
-  return buf;
-}
-
 static int fail(const char *where, M3Result result) {
   M3ErrorInfo info;
   m3_GetErrorInfo(desktop_runtime.runtime, &info);
@@ -757,29 +739,9 @@ static int fail(const char *where, M3Result result) {
   return EXIT_FAILURE;
 }
 
-int main(int argc, char **argv) {
+static int desktop_start(uint8_t *wasm, uint32_t size) {
   IM3Function fn;
-  uint8_t *wasm;
-  uint32_t size;
   M3Result result;
-
-#ifdef CHERRY_EMBED
-#include "cherry_embed.h"
-  (void) argc;
-  (void) argv;
-  wasm = (uint8_t*) cherry_wasm;
-  size = (uint32_t) cherry_wasm_size;
-#else
-  if (argc < 2) {
-    fprintf(stderr, "usage: %s <file.wasm>\n", argv[0]);
-    return EXIT_FAILURE;
-  }
-  wasm = readfile(argv[1], &size);
-  if (!wasm) {
-    fprintf(stderr, "could not open '%s'\n", argv[1]);
-    return EXIT_FAILURE;
-  }
-#endif
 
   desktop_runtime.env = m3_NewEnvironment();
   desktop_runtime.runtime = m3_NewRuntime(desktop_runtime.env, 256 * 1024, NULL);
@@ -802,9 +764,6 @@ int main(int argc, char **argv) {
 
   m3_FreeRuntime(desktop_runtime.runtime);
   m3_FreeEnvironment(desktop_runtime.env);
-#ifndef CHERRY_EMBED
-  free(wasm);
-#endif
   free(desktop_runtime.handles);
   return EXIT_SUCCESS;
 }

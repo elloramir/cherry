@@ -199,7 +199,7 @@ static int cmd_build(unsigned char *wasm, size_t size, const char *input, const 
   cc = getenv("CC");
   if (!cc) { cc = "cc"; }
   snprintf(command, sizeof command,
-    "%s -O2 -w -I%s -I%s/sokol -I%s -DCHERRY_EMBED -o \"%s\" %s/desktop.c "
+    "%s -O2 -w -I%s -I%s/sokol -I%s -o \"%s\" %s/desktop_embed.c "
     "-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL",
     cc, rt, rt, hdir, out, rt);
 

@@ -9,7 +9,7 @@ SRC=src/cherry_main.c
 LIB_INC=src/cherry_lib.inc
 
 RT=cherry-rt
-RT_SRC=src/runtime/desktop/desktop.c
+RT_SRC=src/runtime/desktop/desktop_main.c
 RT_CFLAGS="-std=c99 -w -Isrc/runtime/desktop -Isrc/runtime/desktop/sokol"
 RT_LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL"
 
