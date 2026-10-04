@@ -31,9 +31,41 @@ typedef enum {
 } TypeKind;
 
 typedef struct Type Type;
+typedef struct ClassInfo ClassInfo;
+typedef struct Field Field;
+typedef struct Method Method;
+
+struct Field {
+  String name;
+  Type *type;
+  int offset;
+  int flags;
+};
+
+struct Method {
+  String name;
+  Type *type;
+  Node *decl;
+  int flags;
+};
+
+struct ClassInfo {
+  Type *type;
+  Type *super;
+  Field *fields;
+  int field_count;
+  int field_cap;
+  Method *methods;
+  int method_count;
+  int method_cap;
+  int size;
+  int id;
+};
+
 struct Type {
   TypeKind kind;
   String name;
+  ClassInfo *info;
 };
 
 typedef enum { SYM_VAR, SYM_CONST, SYM_PARAM, SYM_FUNC, SYM_CLASS } SymKind;
@@ -66,17 +98,17 @@ typedef struct Sema {
   int errors;
 } Sema;
 
-static Type t_void    = { TYPE_VOID,     GetStr("void") };
-static Type t_bool    = { TYPE_BOOL,     GetStr("Boolean") };
-static Type t_int     = { TYPE_INT,      GetStr("int") };
-static Type t_uint    = { TYPE_UINT,     GetStr("uint") };
-static Type t_number  = { TYPE_NUMBER,   GetStr("Number") };
-static Type t_string  = { TYPE_STRING,   GetStr("String") };
-static Type t_object  = { TYPE_OBJECT,   GetStr("Object") };
-static Type t_func    = { TYPE_FUNCTION, GetStr("Function") };
-static Type t_array   = { TYPE_ARRAY,    GetStr("Array") };
-static Type t_null    = { TYPE_NULL,     GetStr("null") };
-static Type t_unknown = { TYPE_UNKNOWN,  GetStr("*") };
+static Type t_void    = { TYPE_VOID,     GetStr("void"), NULL };
+static Type t_bool    = { TYPE_BOOL,     GetStr("Boolean"), NULL };
+static Type t_int     = { TYPE_INT,      GetStr("int"), NULL };
+static Type t_uint    = { TYPE_UINT,     GetStr("uint"), NULL };
+static Type t_number  = { TYPE_NUMBER,   GetStr("Number"), NULL };
+static Type t_string  = { TYPE_STRING,   GetStr("String"), NULL };
+static Type t_object  = { TYPE_OBJECT,   GetStr("Object"), NULL };
+static Type t_func    = { TYPE_FUNCTION, GetStr("Function"), NULL };
+static Type t_array   = { TYPE_ARRAY,    GetStr("Array"), NULL };
+static Type t_null    = { TYPE_NULL,     GetStr("null"), NULL };
+static Type t_unknown = { TYPE_UNKNOWN,  GetStr("*"), NULL };
 
 static Type* sema_expr(Sema *s, Node *n);
 static Type* sema_expr_impl(Sema *s, Node *n);
@@ -121,6 +153,10 @@ static Type* type_ref(Sema *s, String name) {
   t = arena_alloc_t(s->arena, Type);
   t->kind = TYPE_CLASS;
   t->name = name;
+  t->info = arena_alloc_t(s->arena, ClassInfo);
+  memset(t->info, 0, sizeof(ClassInfo));
+  t->info->type = t;
+  t->info->id = s->type_count;
   if (s->type_count == s->type_cap) {
     int cap = s->type_cap ? s->type_cap * 2 : 8;
     Type **items = arena_alloc(s->arena, sizeof(Type*) * (size_t) cap, ARENA_ALIGN);
@@ -327,23 +363,110 @@ static void sema_var(Sema *s, Node *n) {
   }
 }
 
+static int type_size(Type *t) {
+  if (!t) { return 4; }
+  if (t->kind == TYPE_NUMBER || t->kind == TYPE_INT || t->kind == TYPE_UINT) { return 8; }
+  return 4;
+}
+
+static Field* class_find_field(Type *ct, String name) {
+  ClassInfo *ci = ct ? ct->info : NULL;
+  int i;
+  if (!ci) { return NULL; }
+  for (i = 0; i < ci->field_count; i++) {
+    if (string_equal(ci->fields[i].name, name)) { return &ci->fields[i]; }
+  }
+  if (ci->super) { return class_find_field(ci->super, name); }
+  return NULL;
+}
+
+static Method* class_find_method(Type *ct, String name) {
+  ClassInfo *ci = ct ? ct->info : NULL;
+  int i;
+  if (!ci) { return NULL; }
+  for (i = 0; i < ci->method_count; i++) {
+    if (string_equal(ci->methods[i].name, name)) { return &ci->methods[i]; }
+  }
+  if (ci->super) { return class_find_method(ci->super, name); }
+  return NULL;
+}
+
+static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int flags) {
+  Field *f;
+  if (ci->field_count == ci->field_cap) {
+    int cap = ci->field_cap ? ci->field_cap * 2 : 4;
+    Field *items = arena_alloc(s->arena, sizeof(Field) * (size_t) cap, ARENA_ALIGN);
+    if (ci->field_count) { memcpy(items, ci->fields, sizeof(Field) * (size_t) ci->field_count); }
+    ci->fields = items;
+    ci->field_cap = cap;
+  }
+  f = &ci->fields[ci->field_count++];
+  f->name = name;
+  f->type = t;
+  f->flags = flags;
+  f->offset = ci->size;
+  ci->size += type_size(t) > 4 ? 8 : 4;
+  return f;
+}
+
+static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, Node *decl, int flags) {
+  Method *m;
+  if (ci->method_count == ci->method_cap) {
+    int cap = ci->method_cap ? ci->method_cap * 2 : 4;
+    Method *items = arena_alloc(s->arena, sizeof(Method) * (size_t) cap, ARENA_ALIGN);
+    if (ci->method_count) { memcpy(items, ci->methods, sizeof(Method) * (size_t) ci->method_count); }
+    ci->methods = items;
+    ci->method_cap = cap;
+  }
+  m = &ci->methods[ci->method_count++];
+  m->name = name;
+  m->type = t;
+  m->decl = decl;
+  m->flags = flags;
+  return m;
+}
+
 static void sema_class(Sema *s, Node *n, int is_interface) {
   Type *ct = type_ref(s, is_interface ? n->as.interface_.name : n->as.class_.name);
   Type *saved_self = s->self;
+  n->stype = ct;
   NodeList *list = is_interface ? &n->as.interface_.extends : &n->as.class_.interfaces;
+  ClassInfo *ci = ct->info;
+  Node *body = is_interface ? n->as.interface_.body : n->as.class_.body;
   int i;
   declare(s, is_interface ? n->as.interface_.name : n->as.class_.name, SYM_CLASS, ct, n,
     is_interface ? n->as.interface_.flags : n->as.class_.flags);
   if (!is_interface && n->as.class_.superclass) {
-    type_ref(s, n->as.class_.superclass->as.ident.name);
+    ci->super = type_ref(s, n->as.class_.superclass->as.ident.name);
+    ci->size = ci->super && ci->super->info ? ci->super->info->size : 0;
   }
   for (i = 0; i < list->count; i++) {
     type_ref(s, list->items[i]->as.ident.name);
   }
+  if (!is_interface && body && body->type == NODE_BLOCK && !ci->field_count) {
+    for (i = 0; i < body->as.block.stmts.count; i++) {
+      Node *m = body->as.block.stmts.items[i];
+      if (m->type == NODE_VAR) {
+        int j;
+        for (j = 0; j < m->as.var.decls.count; j++) {
+          Node *d = m->as.var.decls.items[j];
+          Type *ft = type_ref(s, d->as.vardecl.type);
+          d->stype = ft;
+          class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
+        }
+      } else if (m->type == NODE_FUNCTION && m->as.function.name.size) {
+        class_add_method(s, ci, m->as.function.name,
+          type_ref(s, m->as.function.rettype), m, m->as.function.flags);
+      }
+    }
+  }
   scope_push(s, 1);
   s->self = ct;
+  for (i = 0; i < ci->field_count; i++) {
+    declare(s, ci->fields[i].name, SYM_VAR, ci->fields[i].type,
+      n->as.class_.body, ci->fields[i].flags);
+  }
   {
-    Node *body = is_interface ? n->as.interface_.body : n->as.class_.body;
     if (body && body->type == NODE_BLOCK) {
       for (i = 0; i < body->as.block.stmts.count; i++) {
         sema_decl(s, body->as.block.stmts.items[i]);
@@ -517,6 +640,10 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_IDENT: {
       Symbol *sym = lookup(s, n->as.ident.name);
       if (!sym) {
+        if (s->self) {
+          Field *f = class_find_field(s->self, n->as.ident.name);
+          if (f) { return f->type; }
+        }
         if (builtin_type(n->as.ident.name)) { return &t_object; }
         sema_error(s, n, "undefined identifier '%s'", n->as.ident.name.c_str);
         return &t_unknown;
@@ -528,7 +655,18 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return &t_func;
     case NODE_MEMBER: {
       Type *o = sema_expr(s, n->as.member.obj);
+      Field *f;
       if (o == &t_string && string_equal_cstr(n->as.member.name, "length")) { return &t_int; }
+      f = class_find_field(o, n->as.member.name);
+      if (f) { return f->type; }
+      {
+        Method *m = class_find_method(o, n->as.member.name);
+        if (m) { return m->type; }
+      }
+      if (n->as.member.obj->type == NODE_THIS || n->as.member.obj->type == NODE_SUPER) {
+        Field *self = s->self ? class_find_field(s->self, n->as.member.name) : NULL;
+        if (self) { return self->type; }
+      }
       return &t_unknown;
     }
     case NODE_INDEX:
@@ -545,7 +683,13 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return t == &t_func ? &t_unknown : &t_unknown;
     }
     case NODE_NEW: {
-      Type *t = sema_expr(s, n->as.new_.callee);
+      Type *t;
+      if (n->as.new_.callee->type == NODE_IDENT) {
+        t = type_ref(s, n->as.new_.callee->as.ident.name);
+        n->as.new_.callee->stype = t;
+      } else {
+        t = sema_expr(s, n->as.new_.callee);
+      }
       for (i = 0; i < n->as.new_.args.count; i++) { sema_expr(s, n->as.new_.args.items[i]); }
       return t->kind == TYPE_CLASS ? t : &t_object;
     }
