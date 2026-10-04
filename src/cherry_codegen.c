@@ -67,6 +67,7 @@ typedef struct Codegen {
   int import_gc_free;
   int import_concat;
   int import_numstr;
+  int import_str_of_box;
   int import_box_f64;
   int import_box_ref;
   int import_unbox_f64;
@@ -91,6 +92,12 @@ typedef struct Codegen {
   int vtmp2;
   int obj_tmp;
   int rel_tmp;
+  int exc_tmp;
+  int exc_global;
+  int catch_stack[64];
+  int ncatch;
+  int cur_has_result;
+  unsigned char cur_ret_wtype;
   int labels[256];
   int nlabels;
   int brk[64];
@@ -108,6 +115,8 @@ static void cg_release_locals(Codegen *cg, int from);
 static int cg_func_index(Codegen *cg, Type *owner, String name);
 static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int is_lib);
 static void cg_call(Codegen *cg, int func_index);
+static void cg_i32(Codegen *cg, int value);
+static void cg_f64(Codegen *cg, double value);
 static unsigned char cg_coerce_to(Codegen *cg, Type *from, Type *to);
 static unsigned char cg_box(Codegen *cg, Type *from);
 static unsigned char cg_unbox(Codegen *cg, Type *to);
@@ -257,6 +266,15 @@ static void cg_collect(Codegen *cg, Node *n) {
       break;
     case NODE_TRY:
       cg_collect(cg, n->as.try_.body);
+      {
+        int k;
+        for (k = 0; k < n->as.try_.catches.count; k++) {
+          Node *c = n->as.try_.catches.items[k];
+          Type *ct = (Type*) c->stype;
+          cg_add_local(cg, c->as.catch_.name, wasm_type_of(ct), is_ref_type(ct), ct);
+          cg_collect(cg, c->as.catch_.body);
+        }
+      }
       cg_collect(cg, n->as.try_.finally_);
       break;
     default:
@@ -295,6 +313,35 @@ static void cg_br_if(Codegen *cg, int target_index) {
   int depth = (cg->nlabels - 1) - target_index;
   cg_op(cg, 0x0D);
   wasm_buf_leb(&cg->cur->code, (uint32_t) depth);
+}
+
+static void cg_gset(Codegen *cg, int idx) {
+  cg_op(cg, 0x24);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) idx);
+}
+
+static void cg_gget(Codegen *cg, int idx) {
+  cg_op(cg, 0x23);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) idx);
+}
+
+static void cg_exc_check(Codegen *cg);
+
+static void cg_exc_return(Codegen *cg) {
+  if (cg->ncatch > 0) { cg_br(cg, cg->catch_stack[cg->ncatch - 1]); }
+  else {
+    if (cg->cur_has_result) {
+      if (cg->cur_ret_wtype == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); }
+    }
+    cg_op(cg, 0x0F);
+  }
+}
+
+static void cg_exc_check(Codegen *cg) {
+  cg_gget(cg, cg->exc_global);
+  cg_if_begin(cg);
+  cg_exc_return(cg);
+  cg_block_end(cg);
 }
 
 static void cg_get(Codegen *cg, int index) {
@@ -772,17 +819,15 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           n->as.binary.left->stype && n->as.binary.right->stype &&
           (((Type*) n->as.binary.left->stype)->kind == TYPE_STRING ||
            ((Type*) n->as.binary.right->stype)->kind == TYPE_STRING)) {
-        if (lt == WASM_F64) {
+        {
+          Type *ltp = (Type*) n->as.binary.left->stype;
+          Type *rtp = (Type*) n->as.binary.right->stype;
           cg_expr(cg, n->as.binary.left);
-          cg_call(cg, cg->import_numstr);
-        } else {
-          cg_expr(cg, n->as.binary.left);
-        }
-        if (rt == WASM_F64) {
+          if (ltp && ltp->kind == TYPE_ANY) { cg_call(cg, cg->import_str_of_box); }
+          else if (lt == WASM_F64) { cg_call(cg, cg->import_numstr); }
           cg_expr(cg, n->as.binary.right);
-          cg_call(cg, cg->import_numstr);
-        } else {
-          cg_expr(cg, n->as.binary.right);
+          if (rtp && rtp->kind == TYPE_ANY) { cg_call(cg, cg->import_str_of_box); }
+          else if (rt == WASM_F64) { cg_call(cg, cg->import_numstr); }
         }
         cg_call(cg, cg->import_concat);
         return WASM_I32;
@@ -1109,10 +1154,12 @@ static int cg_stmt(Codegen *cg, Node *n) {
           cg_set(cg, l->index);
         }
       }
+      cg_exc_check(cg);
       return 0;
     case NODE_EXPRSTMT:
       cg_expr(cg, n->as.exprstmt.expr);
       cg_op(cg, 0x1A);
+      cg_exc_check(cg);
       return 0;
     case NODE_IF: {
       unsigned char ct = cg_expr(cg, n->as.if_.cond);
@@ -1297,6 +1344,46 @@ static int cg_stmt(Codegen *cg, Node *n) {
       free(groups);
       return 0;
     }
+    case NODE_THROW: {
+      Type *vt = (Type*) n->as.throw_.value->stype;
+      cg_expr(cg, n->as.throw_.value);
+      if (vt && vt->kind != TYPE_ANY) { cg_box(cg, vt); }
+      cg_gset(cg, cg->exc_global);
+      cg_exc_check(cg);
+      return 0;
+    }
+    case NODE_TRY: {
+      NodeList *catches = &n->as.try_.catches;
+      int cidx;
+      cg_gget(cg, cg->exc_global);
+      cg_set(cg, cg->exc_tmp);
+      cg_i32(cg, 0);
+      cg_gset(cg, cg->exc_global);
+      cg_block_begin(cg, 0); cidx = cg->nlabels - 1;
+      cg->catch_stack[cg->ncatch++] = cidx;
+      cg_stmt(cg, n->as.try_.body);
+      cg->ncatch--;
+      cg_block_end(cg);
+      cg_gget(cg, cg->exc_global);
+      cg_if_begin(cg);
+      if (catches->count > 0) {
+        Node *c = catches->items[0];
+        CGLocal *cv = cg_local(cg, c->as.catch_.name);
+        cg_gget(cg, cg->exc_global);
+        if (cv) {
+          if (cv->type && cv->type->kind != TYPE_ANY) { cg_unbox(cg, cv->type); }
+          cg_set(cg, cv->index);
+        } else { cg_op(cg, 0x1A); }
+        cg_i32(cg, 0);
+        cg_gset(cg, cg->exc_global);
+        cg_stmt(cg, c->as.catch_.body);
+      }
+      cg_block_end(cg);
+      cg_get(cg, cg->exc_tmp);
+      cg_gset(cg, cg->exc_global);
+      cg_stmt(cg, n->as.try_.finally_);
+      return 0;
+    }
     case NODE_BREAK:
       if (cg->nbrk > 0) { cg_br(cg, cg->brk[cg->nbrk - 1]); }
       else { cg_error(cg, n, "break outside loop"); }
@@ -1467,6 +1554,10 @@ static int cg_compile(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   cg->vtmp2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->obj_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->rel_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->exc_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->ncatch = 0;
+  cg->cur_has_result = has_result;
+  cg->cur_ret_wtype = result;
 
   if (has_this) {
     if (cg->nlocals == cg->clocals) {
@@ -1615,6 +1706,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   wasm_init(&cg.wasm);
   cg.wasm.memory_min = 256;
   cg.data_next = CG_DATA_BASE;
+  cg.exc_global = wasm_add_global(&cg.wasm, WASM_I32);
 
   t_trace = cg_sig(&cg, p_i32, 1, 0, 0);
   t_trace_num = cg_sig(&cg, p_f64, 1, 0, 0);
@@ -1633,6 +1725,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   cg.import_gc_free = wasm_add_import(&cg.wasm, "env", "gc_free", cg_sig(&cg, p_i32, 1, 0, 0));
   cg.import_concat = wasm_add_import(&cg.wasm, "env", "str_concat", t_concat);
   cg.import_numstr = wasm_add_import(&cg.wasm, "env", "str_of_num", t_numstr);
+  cg.import_str_of_box = wasm_add_import(&cg.wasm, "env", "str_of_box", cg_sig(&cg, p_i32, 1, 1, WASM_I32));
   {
     int t_boxf = cg_sig(&cg, p_f64, 1, 1, WASM_I32);
     int t_boxr = cg_sig(&cg, p_i32_i32, 2, 1, WASM_I32);

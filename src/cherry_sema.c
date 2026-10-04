@@ -669,7 +669,11 @@ static void sema_stmt(Sema *s, Node *n) {
       for (i = 0; i < n->as.try_.catches.count; i++) {
         Node *c = n->as.try_.catches.items[i];
         scope_push(s, 0);
-        declare(s, c->as.catch_.name, SYM_VAR, type_ref(s, c->as.catch_.type), c, 0);
+        {
+          Type *ct = c->as.catch_.type.size ? type_ref(s, c->as.catch_.type) : &t_any;
+          c->stype = ct;
+          declare(s, c->as.catch_.name, SYM_VAR, ct, c, 0);
+        }
         sema_stmt(s, c->as.catch_.body);
         scope_pop(s);
       }
