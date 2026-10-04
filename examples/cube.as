@@ -8,15 +8,15 @@ package {
     public var angle:Number;
 
     public function Cube() {
-      angle = 0;
+      this.open("cherry cube", 960, 540);
     }
 
     public static function main():void {
-      new Cube().open("cherry cube", 960, 540);
+      new Cube();
     }
 
     public function onFrame():void {
-      var dt:Number = Time.delta() / 1000;
+      var dt:Number = Time.delta() / 30000;
       if (dt > 0.05) { dt = 0.05; }
       if (Keyboard.isKeyDown(Keyboard.LEFT)) { angle -= 120 * dt; }
       else if (Keyboard.isKeyDown(Keyboard.RIGHT)) { angle += 120 * dt; }
