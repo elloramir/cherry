@@ -230,4 +230,3 @@ u32  GetFunctionNumArgsAndLocals (IM3Function i_function)
     else
         return 0;
 }
-

@@ -20,6 +20,8 @@
 ** IN THE SOFTWARE.
 */
 
+#define _POSIX_C_SOURCE 199309L
+
 #include <ctype.h>
 #include <math.h>
 #include <stdint.h>
@@ -30,23 +32,29 @@
 
 #include "wasm3.c"
 
-typedef struct Handle {
+typedef struct desktop_Handle {
   uint32_t ptr;
   uint32_t size;
   int refs;
-} Handle;
+} desktop_Handle;
 
-static struct {
+typedef struct desktop_State desktop_State;
+struct desktop_State {
   IM3Environment env;
   IM3Runtime runtime;
+  IM3Module module;
   uint8_t *mem;
   uint32_t mem_size;
   uint32_t heap;
   uint32_t free_head;
-  Handle *handles;
+  desktop_Handle *handles;
   uint32_t handle_count;
   uint32_t handle_cap;
-} rt;
+};
+
+static desktop_State desktop_runtime;
+
+#define rt desktop_runtime
 
 /* Block layout: [size:u32][next:u32] then payload. Payload is 8-aligned. */
 static uint8_t* heap_alloc(uint32_t size) {
@@ -82,7 +90,7 @@ static void heap_free(uint8_t *payload) {
   rt.free_head = ptr;
 }
 
-static Handle* handle_find(uint32_t ptr) {
+static desktop_Handle* handle_find(uint32_t ptr) {
   uint32_t i;
   for (i = 0; i < rt.handle_count; i++) {
     if (rt.handles[i].ptr == ptr) { return &rt.handles[i]; }
@@ -93,7 +101,7 @@ static Handle* handle_find(uint32_t ptr) {
 static void handle_push(uint32_t ptr, uint32_t size) {
   if (rt.handle_count == rt.handle_cap) {
     rt.handle_cap = rt.handle_cap ? rt.handle_cap * 2 : 64;
-    rt.handles = realloc(rt.handles, sizeof(Handle) * rt.handle_cap);
+    rt.handles = realloc(rt.handles, sizeof(desktop_Handle) * rt.handle_cap);
   }
   rt.handles[rt.handle_count].ptr = ptr;
   rt.handles[rt.handle_count].size = size;
@@ -159,7 +167,7 @@ static const char* host_gc_alloc(IM3Runtime runtime, IM3ImportContext _ctx, uint
 
 static const char* host_gc_retain(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
-  Handle *h;
+  desktop_Handle *h;
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   h = handle_find(ptr);
@@ -169,7 +177,7 @@ static const char* host_gc_retain(IM3Runtime runtime, IM3ImportContext _ctx, uin
 
 static const char* host_gc_release(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
-  Handle *h;
+  desktop_Handle *h;
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   h = handle_find(ptr);
@@ -192,7 +200,7 @@ static const char* host_gc_free(IM3Runtime runtime, IM3ImportContext _ctx, uint6
 
 static const char* host_gc_refs(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
-  Handle *h;
+  desktop_Handle *h;
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   h = handle_find(ptr);
@@ -651,7 +659,7 @@ static const char* host_print_box(IM3Runtime runtime, IM3ImportContext _ctx, uin
   m3ApiSuccess();
 }
 
-static void link(IM3Module mod) {
+static void desktop_core_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
     { "trace",      "v(i)",   host_trace },
     { "trace_num",  "v(F)",   host_trace_num },
@@ -717,6 +725,11 @@ static void link(IM3Module mod) {
   }
 }
 
+#define SOKOL_NO_ENTRY
+#undef any
+#include "desktop_gpu.c"
+#include "desktop_window.c"
+
 static uint8_t* readfile(const char *path, uint32_t *out_size) {
   FILE *fp = fopen(path, "rb");
   uint8_t *buf;
@@ -726,58 +739,72 @@ static uint8_t* readfile(const char *path, uint32_t *out_size) {
   size = ftell(fp);
   fseek(fp, 0, SEEK_SET);
   buf = malloc((size_t) size);
-  if (buf) { fread(buf, 1, (size_t) size, fp); }
+  if (buf && fread(buf, 1, (size_t) size, fp) != (size_t) size) {
+    free(buf);
+    buf = NULL;
+  }
   fclose(fp);
   *out_size = (uint32_t) size;
   return buf;
 }
 
+static int fail(const char *where, M3Result result) {
+  M3ErrorInfo info;
+  m3_GetErrorInfo(desktop_runtime.runtime, &info);
+  fprintf(stderr, "%s: %s", where, result);
+  if (info.message) { fprintf(stderr, " (%s)", info.message); }
+  fputc('\n', stderr);
+  return EXIT_FAILURE;
+}
+
 int main(int argc, char **argv) {
-  IM3Module mod;
-  IM3Function main_fn;
+  IM3Function fn;
   uint8_t *wasm;
-  uint32_t wasm_size;
+  uint32_t size;
   M3Result result;
 
+#ifdef CHERRY_EMBED
+#include "cherry_embed.h"
+  (void) argc;
+  (void) argv;
+  wasm = (uint8_t*) cherry_wasm;
+  size = (uint32_t) cherry_wasm_size;
+#else
   if (argc < 2) {
     fprintf(stderr, "usage: %s <file.wasm>\n", argv[0]);
     return EXIT_FAILURE;
   }
-
-  wasm = readfile(argv[1], &wasm_size);
+  wasm = readfile(argv[1], &size);
   if (!wasm) {
     fprintf(stderr, "could not open '%s'\n", argv[1]);
     return EXIT_FAILURE;
   }
+#endif
 
-  rt.env = m3_NewEnvironment();
-  rt.runtime = m3_NewRuntime(rt.env, 64 * 1024, NULL);
-  result = m3_ParseModule(rt.env, &mod, wasm, wasm_size);
-  if (result) { fprintf(stderr, "parse: %s\n", result); return EXIT_FAILURE; }
-  result = m3_LoadModule(rt.runtime, mod);
-  if (result) { fprintf(stderr, "load: %s\n", result); return EXIT_FAILURE; }
+  desktop_runtime.env = m3_NewEnvironment();
+  desktop_runtime.runtime = m3_NewRuntime(desktop_runtime.env, 256 * 1024, NULL);
+  result = m3_ParseModule(desktop_runtime.env, &desktop_runtime.module, wasm, size);
+  if (result) { return fail("parse", result); }
+  result = m3_LoadModule(desktop_runtime.runtime, desktop_runtime.module);
+  if (result) { return fail("load", result); }
+  desktop_core_link(desktop_runtime.module);
+  desktop_gpu_link(desktop_runtime.module);
+  desktop_window_link(desktop_runtime.module);
+  desktop_runtime.mem = m3_GetMemory(desktop_runtime.runtime,
+    &desktop_runtime.mem_size, 0);
+  desktop_runtime.heap = 0x10000;
 
-  link(mod);
+  result = m3_FindFunction(&fn, desktop_runtime.runtime, "main");
+  if (result) { return fail("main", result); }
+  result = m3_CallV(fn);
+  if (result) { return fail("run", result); }
+  desktop_window_run();
 
-  rt.mem = m3_GetMemory(rt.runtime, &rt.mem_size, 0);
-  rt.heap = 0x10000;
-  rt.free_head = 0;
-
-  result = m3_FindFunction(&main_fn, rt.runtime, "main");
-  if (result) { fprintf(stderr, "main: %s\n", result); return EXIT_FAILURE; }
-
-
-  result = m3_CallV(main_fn);
-  if (result) {
-    M3ErrorInfo info;
-    m3_GetErrorInfo(rt.runtime, &info);
-    fprintf(stderr, "run: %s (%s)\n", result, info.message);
-    return EXIT_FAILURE;
-  }
-
-  m3_FreeRuntime(rt.runtime);
-  m3_FreeEnvironment(rt.env);
+  m3_FreeRuntime(desktop_runtime.runtime);
+  m3_FreeEnvironment(desktop_runtime.env);
+#ifndef CHERRY_EMBED
   free(wasm);
-  free(rt.handles);
+#endif
+  free(desktop_runtime.handles);
   return EXIT_SUCCESS;
 }

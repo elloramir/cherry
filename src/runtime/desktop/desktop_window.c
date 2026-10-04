@@ -1,0 +1,165 @@
+/*
+** Window, input and time natives. The sokol window only exists when the
+** program calls Window.open(); desktop_window_run() starts it after the
+** module `main` returns. Window callbacks are exports of the Window subclass
+** (__window_init/frame/event/close), invoked with the window object.
+*/
+
+static void window_call(IM3Function fn) {
+  if (fn && H.object) { m3_CallV(fn, H.object); }
+}
+
+static void window_event(const sapp_event *e) {
+  switch (e->type) {
+    case SAPP_EVENTTYPE_KEY_DOWN: H.keys[e->key_code & 511] = 1; break;
+    case SAPP_EVENTTYPE_KEY_UP: H.keys[e->key_code & 511] = 0; break;
+    case SAPP_EVENTTYPE_MOUSE_DOWN: H.mouse[e->mouse_button & 7] = 1; break;
+    case SAPP_EVENTTYPE_MOUSE_UP: H.mouse[e->mouse_button & 7] = 0; break;
+    case SAPP_EVENTTYPE_MOUSE_MOVE: H.mx = e->mouse_x; H.my = e->mouse_y; break;
+    default: break;
+  }
+  window_call(H.event_fn);
+}
+
+static void window_frame(void) {
+  sg_pass pass = { .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR } },
+                   .swapchain = sglue_swapchain() };
+  if (H.do_clear) {
+    pass.action.colors[0].clear_value.r = (float) H.clear[0];
+    pass.action.colors[0].clear_value.g = (float) H.clear[1];
+    pass.action.colors[0].clear_value.b = (float) H.clear[2];
+    pass.action.colors[0].clear_value.a = (float) H.clear[3];
+  }
+  sg_begin_pass(&pass);
+  sgl_defaults();
+  sgl_matrix_mode_projection(); sgl_load_identity();
+  sgl_ortho(0.0f, (float) sapp_width(), (float) sapp_height(), 0.0f, -1.0f, 1.0f);
+  sgl_matrix_mode_modelview(); sgl_load_identity();
+  window_call(H.frame_fn);
+  sgl_draw();
+  sg_end_pass();
+  sg_commit();
+  H.do_clear = 0;
+}
+
+static void window_init(void) {
+  sg_desc desc = {0};
+  desc.environment = sglue_environment();
+  desc.logger.func = slog_func;
+  sg_setup(&desc);
+  sgl_setup(&(sgl_desc_t){0});
+  stm_setup();
+  H.last_time = stm_now();
+  window_call(H.init_fn);
+}
+
+static void window_cleanup(void) {
+  window_call(H.close_fn);
+  sgl_shutdown();
+  sg_shutdown();
+}
+
+static const char* win_open(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, self);
+  m3ApiGetArg(uint32_t, title);
+  m3ApiGetArg(double, w);
+  m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  H.object = self;
+  if (title && title < rt.mem_size) { snprintf(H.title, sizeof H.title, "%s", (char*) (rt.mem + title)); }
+  if (w > 0) { H.width = (int) w; }
+  if (h > 0) { H.height = (int) h; }
+  m3ApiSuccess();
+}
+
+static const char* win_close(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, self);
+  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  sapp_request_quit();
+  m3ApiSuccess();
+}
+
+static const char* win_width(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, self);
+  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiReturn(H.object && sapp_isvalid() ? (double) sapp_width() : (double) H.width);
+}
+
+static const char* win_height(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, self);
+  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiReturn(H.object && sapp_isvalid() ? (double) sapp_height() : (double) H.height);
+}
+
+static const char* sys_now(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) stm_ms(stm_now()));
+}
+
+static const char* sys_delta(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) stm_ms(stm_laptime(&H.last_time)));
+}
+
+static const char* sys_key_down(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, code);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(H.keys[(int) code & 511] ? 1u : 0u);
+}
+
+static const char* sys_mouse_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) H.mx);
+}
+
+static const char* sys_mouse_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) H.my);
+}
+
+static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, b);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(H.mouse[(int) b & 7] ? 1u : 0u);
+}
+
+static void desktop_window_link(IM3Module mod) {
+  const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
+    { "open", "v(iiFF)", win_open }, { "close", "v(i)", win_close },
+    { "width", "F(i)", win_width }, { "height", "F(i)", win_height },
+    { "now", "F()", sys_now }, { "delta", "F()", sys_delta },
+    { "isKeyDown", "i(F)", sys_key_down },
+    { "x", "F()", sys_mouse_x }, { "y", "F()", sys_mouse_y },
+    { "isButtonDown", "i(F)", sys_mouse_button },
+  };
+  size_t i;
+  for (i = 0; i < sizeof(links) / sizeof(*links); i++) {
+    m3_LinkRawFunction(mod, "env", links[i].name, links[i].sig, links[i].fn);
+  }
+  m3_FindFunction(&H.init_fn, rt.runtime, "__window_init");
+  m3_FindFunction(&H.frame_fn, rt.runtime, "__window_frame");
+  m3_FindFunction(&H.event_fn, rt.runtime, "__window_event");
+  m3_FindFunction(&H.close_fn, rt.runtime, "__window_close");
+}
+
+static void desktop_window_run(void) {
+  sapp_desc d = {0};
+  if (!H.object) { return; }
+  d.init_cb = window_init;
+  d.frame_cb = window_frame;
+  d.event_cb = window_event;
+  d.cleanup_cb = window_cleanup;
+  d.width = H.width;
+  d.height = H.height;
+  d.window_title = H.title;
+  d.logger.func = slog_func;
+  sapp_run(&d);
+}

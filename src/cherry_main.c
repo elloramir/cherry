@@ -133,14 +133,12 @@ static unsigned char* compile_input(const char *input, size_t *out_size, int *er
   return codegen_build(&arena, root, input, out_size, errors);
 }
 
-static const char* find_runtime(char *buf, size_t n) {
+static const char* runtime_path(char *buf, size_t n) {
   char dir[CHERRY_PATHMAX];
-  const char *env = getenv("CHERRY_DESKTOP");
-  if (env && file_exists(env)) { return env; }
   dirname_of(g_argv0, dir, sizeof dir);
-  snprintf(buf, n, "%s/cherry-desktop", dir);
+  snprintf(buf, n, "%s/cherry-rt", dir);
   if (file_exists(buf)) { return buf; }
-  snprintf(buf, n, "cherry-desktop");
+  snprintf(buf, n, "cherry-rt");
   return buf;
 }
 
@@ -153,10 +151,10 @@ static int cmd_run(unsigned char *wasm, size_t size) {
     fprintf(stderr, "could not write '%s'\n", path);
     return EXIT_FAILURE;
   }
-  find_runtime(rt, sizeof rt);
+  runtime_path(rt, sizeof rt);
   snprintf(command, sizeof command, "\"%s\" \"%s\"", rt, path);
   if (system(command) != 0) {
-    fprintf(stderr, "failed to run '%s' (build it with: sh build.sh desktop)\n", rt);
+    fprintf(stderr, "failed to run '%s' (build it with: sh build.sh rt)\n", rt);
     remove(path);
     return EXIT_FAILURE;
   }
@@ -183,7 +181,7 @@ static int cmd_build(unsigned char *wasm, size_t size, const char *input, const 
   }
 
   renv = getenv("CHERRY_RUNTIME");
-  snprintf(rt, sizeof rt, "%s", renv ? renv : "src/runtime");
+  snprintf(rt, sizeof rt, "%s", renv ? renv : "src/runtime/desktop");
 
   tmp = getenv("TMPDIR");
   if (!tmp) { tmp = "/tmp"; }
@@ -201,7 +199,7 @@ static int cmd_build(unsigned char *wasm, size_t size, const char *input, const 
   cc = getenv("CC");
   if (!cc) { cc = "cc"; }
   snprintf(command, sizeof command,
-    "%s -O2 -w -I%s -I%s/sokol -I%s -DCHERRY_EMBED -o \"%s\" %s/cherry_desktop.c "
+    "%s -O2 -w -I%s -I%s/sokol -I%s -DCHERRY_EMBED -o \"%s\" %s/desktop.c "
     "-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL",
     cc, rt, rt, hdir, out, rt);
 

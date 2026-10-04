@@ -161,4 +161,3 @@ IM3Runtime  m3_GetModuleRuntime  (IM3Module i_module)
 {
     return i_module ? i_module->runtime : NULL;
 }
-

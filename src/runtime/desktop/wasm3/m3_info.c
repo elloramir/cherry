@@ -510,4 +510,3 @@ void  log_emit  (IM3Compilation o, IM3Operation i_operation)
 }
 
 #endif // DEBUG
-

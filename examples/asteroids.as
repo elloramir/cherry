@@ -51,14 +51,16 @@ package {
     }
   }
 
-  public class Game {
-    public static var ship:Ship;
-    public static var bullets:Array;
-    public static var rocks:Array;
-    public static var score:int;
-    public static var cooldown:Number;
+  public class Game extends Window {
+    public var ship:Ship;
+    public var bullets:Array;
+    public var rocks:Array;
+    public var score:int;
+    public var cooldown:Number;
 
-    public static function setup():void {
+    public function Game() {}
+
+    public function setup():void {
       ship = new Ship();
       bullets = new Array();
       rocks = new Array();
@@ -67,13 +69,13 @@ package {
       spawnRocks(6);
     }
 
-    public static function spawnRocks(count:int):void {
+    public function spawnRocks(count:int):void {
       var i:int = 0;
       while (i < count) {
         var angle:Number = Math.random() * 6.2831853;
         var dist:Number = 200 + Math.random() * 200;
-        var x:Number = Window.width() / 2 + Math.cos(angle) * dist;
-        var y:Number = Window.height() / 2 + Math.sin(angle) * dist;
+        var x:Number = this.width() / 2 + Math.cos(angle) * dist;
+        var y:Number = this.height() / 2 + Math.sin(angle) * dist;
         var speed:Number = 20 + Math.random() * 60;
         var heading:Number = Math.random() * 6.2831853;
         rocks.push(new Rock(x, y, Math.cos(heading) * speed, Math.sin(heading) * speed, 24));
@@ -81,20 +83,20 @@ package {
       }
     }
 
-    public static function wrap(e:Ship):void {
-      if (e.x < 0) { e.x += Window.width(); }
-      if (e.x > Window.width()) { e.x -= Window.width(); }
-      if (e.y < 0) { e.y += Window.height(); }
-      if (e.y > Window.height()) { e.y -= Window.height(); }
+    public function wrap(e:Ship):void {
+      if (e.x < 0) { e.x += this.width(); }
+      if (e.x > this.width()) { e.x -= this.width(); }
+      if (e.y < 0) { e.y += this.height(); }
+      if (e.y > this.height()) { e.y -= this.height(); }
     }
 
-    public static function dist(ax:Number, ay:Number, bx:Number, by:Number):Number {
+    public function dist(ax:Number, ay:Number, bx:Number, by:Number):Number {
       var dx:Number = ax - bx;
       var dy:Number = ay - by;
       return Math.sqrt(dx * dx + dy * dy);
     }
 
-    public static function fire():void {
+    public function fire():void {
       var speed:Number = 400;
       var bx:Number = ship.x + Math.cos(ship.angle) * 14;
       var by:Number = ship.y + Math.sin(ship.angle) * 14;
@@ -102,7 +104,7 @@ package {
         ship.vy + Math.sin(ship.angle) * speed));
     }
 
-    public static function update(dt:Number):void {
+    public function update(dt:Number):void {
       var turn:Number = 3.4;
       if (Keyboard.isKeyDown(Keyboard.LEFT)) { ship.angle -= turn * dt; }
       if (Keyboard.isKeyDown(Keyboard.RIGHT)) { ship.angle += turn * dt; }
@@ -128,7 +130,7 @@ package {
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         b.life -= dt;
-        if (b.life <= 0 || b.x < 0 || b.x > Window.width() || b.y < 0 || b.y > Window.height()) {
+        if (b.life <= 0 || b.x < 0 || b.x > this.width() || b.y < 0 || b.y > this.height()) {
           bullets[i] = bullets[bullets.length - 1];
           bullets.pop();
         } else {
@@ -141,10 +143,10 @@ package {
         var r:Rock = rocks[i];
         r.x += r.vx * dt;
         r.y += r.vy * dt;
-        if (r.x < 0) { r.x += Window.width(); }
-        if (r.x > Window.width()) { r.x -= Window.width(); }
-        if (r.y < 0) { r.y += Window.height(); }
-        if (r.y > Window.height()) { r.y -= Window.height(); }
+        if (r.x < 0) { r.x += this.width(); }
+        if (r.x > this.width()) { r.x -= this.width(); }
+        if (r.y < 0) { r.y += this.height(); }
+        if (r.y > this.height()) { r.y -= this.height(); }
 
         var hit:Boolean = false;
         var j:int = 0;
@@ -174,12 +176,12 @@ package {
       if (rocks.length == 0) { spawnRocks(6); }
     }
 
-    public static function render():void {
+    public function render():void {
       GPU.clearColor(0.02, 0.02, 0.05, 1);
       GPU.clear();
       GPU.matrixMode(GPU.PROJECTION);
       GPU.loadIdentity();
-      GPU.ortho(0, Window.width(), Window.height(), 0, -1, 1);
+      GPU.ortho(0, this.width(), this.height(), 0, -1, 1);
       GPU.matrixMode(GPU.MODELVIEW);
       GPU.loadIdentity();
 
@@ -209,19 +211,22 @@ package {
       GPU.draw();
     }
 
-    public static function tick():void {
+    public function tick():void {
       var dt:Number = Time.delta() / 1000;
       if (dt > 0.05) { dt = 0.05; }
       update(dt);
       render();
     }
-  }
+    public static function main():void {
+      new Game().open("asteroids", 960, 540);
+    }
 
-  public function init():void {
-    Game.setup();
-  }
+    public function onInit():void {
+      setup();
+    }
 
-  public function frame():void {
-    Game.tick();
+    public function onFrame():void {
+      tick();
+    }
   }
 }

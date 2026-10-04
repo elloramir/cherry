@@ -14,71 +14,25 @@
 #include <string.h>
 
 #include "sokol/sokol.c"
-#include "wasm3.c"
 
 static struct {
-  IM3Environment env;
-  IM3Runtime runtime;
   IM3Function init_fn;
   IM3Function frame_fn;
-  IM3Module mod;
-  const char *path;
-  uint8_t *wasm;
-  uint32_t wasm_size;
+  IM3Function event_fn;
+  IM3Function close_fn;
+  uint32_t object;
+  char title[256];
+  int width;
+  int height;
   double clear[4];
   int do_clear;
   uint64_t last_time;
   int keys[512];
   int mouse[8];
   float mx, my;
-  int quit;
-} H = { .clear = { 0.1, 0.1, 0.12, 1.0 } };
+} H = { .clear = { 0.1, 0.1, 0.12, 1.0 }, .title = "cherry", .width = 960, .height = 540 };
 
-static void event_cb(const sapp_event *e) {
-  switch (e->type) {
-    case SAPP_EVENTTYPE_KEY_DOWN: H.keys[e->key_code & 511] = 1; break;
-    case SAPP_EVENTTYPE_KEY_UP: H.keys[e->key_code & 511] = 0; break;
-    case SAPP_EVENTTYPE_MOUSE_DOWN: H.mouse[e->mouse_button & 7] = 1; break;
-    case SAPP_EVENTTYPE_MOUSE_UP: H.mouse[e->mouse_button & 7] = 0; break;
-    case SAPP_EVENTTYPE_MOUSE_MOVE: H.mx = e->mouse_x; H.my = e->mouse_y; break;
-    case SAPP_EVENTTYPE_QUIT_REQUESTED: H.quit = 1; break;
-    default: break;
-  }
-}
-
-static void load_module(void) {
-  M3Result r;
-  IM3Module mod;
-#ifdef CHERRY_EMBED
-  {
-#include "cherry_embed.h"
-    H.wasm = (uint8_t*) cherry_wasm;
-    H.wasm_size = (uint32_t) cherry_wasm_size;
-  }
-#else
-  {
-    FILE *f = fopen(H.path, "rb");
-    if (!f) { fprintf(stderr, "could not open '%s'\n", H.path); exit(1); }
-    fseek(f, 0, SEEK_END);
-    H.wasm_size = (uint32_t) ftell(f);
-    fseek(f, 0, SEEK_SET);
-    H.wasm = malloc(H.wasm_size);
-    if (fread(H.wasm, 1, H.wasm_size, f) != H.wasm_size) { fprintf(stderr, "read error\n"); exit(1); }
-    fclose(f);
-  }
-#endif
-  H.env = m3_NewEnvironment();
-  H.runtime = m3_NewRuntime(H.env, 256 * 1024, NULL);
-  r = m3_ParseModule(H.env, &mod, H.wasm, H.wasm_size);
-  if (r) { fprintf(stderr, "parse: %s\n", r); exit(1); }
-  r = m3_LoadModule(H.runtime, mod);
-  if (r) { fprintf(stderr, "load: %s\n", r); exit(1); }
-  H.mod = mod;
-}
-
-static void call_export(IM3Function fn) {
-  if (fn) { m3_CallV(fn); }
-}
+#define rt desktop_runtime
 
 static const char* gpu_clear_color(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b); m3ApiGetArg(double, a);
@@ -281,7 +235,7 @@ typedef struct { sg_image img; sg_view view; sg_sampler smp; } Tex;
 static Tex g_tex[64];
 static int g_ntex;
 
-static uint8_t* MEM(void) { uint32_t sz = 0; return m3_GetMemory(H.runtime, &sz, 0); }
+static uint8_t* MEM(void) { uint32_t sz = 0; return m3_GetMemory(rt.runtime, &sz, 0); }
 
 static const char* gpu_load_texture(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
@@ -345,63 +299,7 @@ static const char* gpu_enable_depth(IM3Runtime runtime, IM3ImportContext _ctx, u
   m3ApiSuccess();
 }
 
-static const char* sys_now(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) stm_ms(stm_now()));
-}
-
-static const char* sys_delta(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) stm_ms(stm_laptime(&H.last_time)));
-}
-
-static const char* sys_win_width(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) sapp_width());
-}
-
-static const char* sys_win_height(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) sapp_height());
-}
-
-static const char* sys_win_should_close(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(uint32_t);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn(H.quit ? 1u : 0u);
-}
-
-static const char* sys_key_down(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(uint32_t);
-  m3ApiGetArg(double, code);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn(H.keys[(int) code & 511] ? 1u : 0u);
-}
-
-static const char* sys_mouse_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) H.mx);
-}
-
-static const char* sys_mouse_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) H.my);
-}
-
-static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(uint32_t);
-  m3ApiGetArg(double, b);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn(H.mouse[(int) b & 7] ? 1u : 0u);
-}
-
-static void link(IM3Module mod) {
+static void desktop_gpu_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
     { "begin", "v(F)", gpu_begin }, { "end", "v()", gpu_end },
     { "vertex2f", "v(FF)", gpu_vertex2f }, { "vertex3f", "v(FFF)", gpu_vertex3f },
@@ -428,73 +326,9 @@ static void link(IM3Module mod) {
     { "setBlendMode", "v(F)", gpu_noop },
     { "clearColor", "v(FFFF)", gpu_clear_color }, { "clear", "v()", gpu_clear },
     { "draw", "v()", gpu_draw },
-    { "now", "F()", sys_now }, { "delta", "F()", sys_delta },
-    { "width", "F()", sys_win_width }, { "height", "F()", sys_win_height },
-    { "shouldClose", "i()", sys_win_should_close },
-    { "isKeyDown", "i(F)", sys_key_down },
-    { "x", "F()", sys_mouse_x }, { "y", "F()", sys_mouse_y },
-    { "isButtonDown", "i(F)", sys_mouse_button },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {
     m3_LinkRawFunction(mod, "env", links[i].name, links[i].sig, links[i].fn);
   }
-}
-
-static void frame(void) {
-  sg_pass pass = { .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR } },
-                   .swapchain = sglue_swapchain() };
-  if (H.do_clear) {
-    pass.action.colors[0].clear_value.r = (float) H.clear[0];
-    pass.action.colors[0].clear_value.g = (float) H.clear[1];
-    pass.action.colors[0].clear_value.b = (float) H.clear[2];
-    pass.action.colors[0].clear_value.a = (float) H.clear[3];
-  }
-  sg_begin_pass(&pass);
-  sgl_defaults();
-  sgl_matrix_mode_projection(); sgl_load_identity();
-  sgl_ortho(0.0f, (float) sapp_width(), (float) sapp_height(), 0.0f, -1.0f, 1.0f);
-  sgl_matrix_mode_modelview(); sgl_load_identity();
-  call_export(H.frame_fn);
-  sgl_draw();
-  sg_end_pass();
-  sg_commit();
-  H.do_clear = 0;
-}
-
-static void init(void) {
-  sg_desc desc = {0};
-  desc.environment = sglue_environment();
-  desc.logger.func = slog_func;
-  sg_setup(&desc);
-  sgl_setup(&(sgl_desc_t){0});
-  stm_setup();
-  H.last_time = stm_now();
-  load_module();
-  link(H.mod);
-  m3_FindFunction(&H.init_fn, H.runtime, "init");
-  m3_FindFunction(&H.frame_fn, H.runtime, "frame");
-  call_export(H.init_fn);
-}
-
-static void cleanup(void) {
-  sgl_shutdown();
-  sg_shutdown();
-  if (H.wasm) { free(H.wasm); }
-  m3_FreeRuntime(H.runtime);
-  m3_FreeEnvironment(H.env);
-}
-
-sapp_desc sokol_main(int argc, char **argv) {
-  sapp_desc d = {0};
-  H.path = argc > 1 ? argv[1] : "game.wasm";
-  d.init_cb = init;
-  d.frame_cb = frame;
-  d.event_cb = event_cb;
-  d.cleanup_cb = cleanup;
-  d.width = 960;
-  d.height = 540;
-  d.window_title = "cherry";
-  d.logger.func = slog_func;
-  return d;
 }

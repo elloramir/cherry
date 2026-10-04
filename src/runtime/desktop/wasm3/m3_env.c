@@ -1142,4 +1142,3 @@ M3BacktraceInfo *  m3_GetBacktrace  (IM3Runtime i_runtime)
     return NULL;
 # endif
 }
-

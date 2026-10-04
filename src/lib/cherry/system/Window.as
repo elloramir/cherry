@@ -1,9 +1,13 @@
 package cherry.system {
   public class Window {
-    public static native function open(title:String, w:int, h:int):void;
-    public static native function close():void;
-    public static native function width():int;
-    public static native function height():int;
-    public static native function shouldClose():Boolean;
+    public native function open(title:String = "cherry", width:int = 960, height:int = 540):void;
+    public native function close():void;
+    public native function width():int;
+    public native function height():int;
+
+    public function onInit():void {}
+    public function onFrame():void {}
+    public function onEvent():void {}
+    public function onClose():void {}
   }
 }

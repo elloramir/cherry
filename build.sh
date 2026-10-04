@@ -9,8 +9,9 @@ SRC=src/cherry_main.c
 LIB_INC=src/cherry_lib.inc
 
 RT=cherry-rt
-RT_SRC=src/runtime/cherry_rt.c
-RT_CFLAGS="-std=c99 -w -Isrc/runtime"
+RT_SRC=src/runtime/desktop/desktop.c
+RT_CFLAGS="-std=c99 -w -Isrc/runtime/desktop -Isrc/runtime/desktop/sokol"
+RT_LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL"
 
 gen_lib() {
   tmp=$(mktemp)
@@ -27,15 +28,10 @@ build_cherry() {
 
 case "$1" in
   clean)
-    rm -f "$OUT" "$RT" "$LIB_INC" cherry-desktop
+    rm -f "$OUT" "$RT" "$LIB_INC"
     ;;
   rt)
-    $CC $RT_CFLAGS -o "$RT" "$RT_SRC" -lm
-    ;;
-  desktop)
-    $CC -O2 -w -Isrc/runtime -Isrc/runtime/sokol \
-      -o cherry-desktop src/runtime/cherry_desktop.c \
-      -lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL
+    $CC $RT_CFLAGS -o "$RT" "$RT_SRC" $RT_LIBS
     ;;
   run)
     shift

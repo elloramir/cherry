@@ -1739,12 +1739,13 @@ static const char* cg_export_name(Codegen *cg, String name) {
   return p;
 }
 
-static int cg_native(Codegen *cg, Node *fn) {
+static int cg_native(Codegen *cg, Node *fn, Type *owner) {
   unsigned char params[16];
   int nparams = 0;
   int has_result = 0;
   unsigned char result = 0;
   int i, ti;
+  if (owner && !(fn->as.function.flags & MOD_STATIC)) { params[nparams++] = WASM_I32; }
   for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
     params[nparams++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
   }
@@ -1782,7 +1783,7 @@ static void cg_walk(Codegen *cg, Node *n) {
       if (n->as.function.name.size) {
         cg_register(cg, NULL, n->as.function.name, n, n->is_lib);
         if (n->as.function.flags & MOD_NATIVE) {
-          cg->funcs[cg->nfuncs - 1].index = cg_native(cg, n);
+          cg->funcs[cg->nfuncs - 1].index = cg_native(cg, n, NULL);
         }
       }
       break;
@@ -1806,7 +1807,7 @@ static void cg_walk(Codegen *cg, Node *n) {
           if (m->type == NODE_FUNCTION && m->as.function.name.size) {
             cg_register(cg, ct, m->as.function.name, m, n->is_lib);
             if (m->as.function.flags & MOD_NATIVE) {
-              cg->funcs[cg->nfuncs - 1].index = cg_native(cg, m);
+              cg->funcs[cg->nfuncs - 1].index = cg_native(cg, m, ct);
             }
           }
         }
@@ -1880,6 +1881,12 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     for (i = 0; i < cg.nfuncs; i++) {
       CGFunc *f = &cg.funcs[i];
       if (f->is_lib || !f->owner) { continue; }
+      if (string_equal_cstr(f->name, "main") &&
+          (f->decl->as.function.flags & MOD_STATIC)) { prepass_main = i; break; }
+    }
+    for (i = 0; prepass_main < 0 && i < cg.nfuncs; i++) {
+      CGFunc *f = &cg.funcs[i];
+      if (f->is_lib || !f->owner) { continue; }
       if (string_equal(f->name, f->owner->name) &&
           string_equal_cstr(f->owner->name, "Main")) { prepass_main = i; }
     }
@@ -1903,6 +1910,37 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       if (f->decl->as.function.flags & MOD_NATIVE) { continue; }
       if (i == prepass_main) { exp = "main"; }
       f->index = cg_declare(&cg, f->decl, f->owner, exp);
+    }
+    {
+      static const char *method_names[] = { "onInit", "onFrame", "onEvent", "onClose" };
+      static const char *export_names[] = { "__window_init", "__window_frame", "__window_event", "__window_close" };
+      Type *window_type = NULL;
+      Type *window_class = NULL;
+      int k;
+      for (i = 0; i < cg.nfuncs; i++) {
+        if (cg.funcs[i].owner && string_equal_cstr(cg.funcs[i].owner->name, "Window")) {
+          window_type = cg.funcs[i].owner;
+          break;
+        }
+      }
+      if (window_type) {
+        for (i = 0; i < cg.nfuncs; i++) {
+          CGFunc *f = &cg.funcs[i];
+          if (!f->is_lib && f->owner && f->owner != window_type && class_is_a(f->owner, window_type)) {
+            window_class = f->owner;
+            break;
+          }
+        }
+      }
+      if (window_class) {
+        for (k = 0; k < 4; k++) {
+          Method *m = class_find_method(window_class, string_from_parts(method_names[k], strlen(method_names[k])));
+          int fi = m ? cg_func_index(&cg, m->owner, m->name) : -1;
+          if (fi >= cg.wasm.nimports) {
+            cg.wasm.funcs[fi - cg.wasm.nimports].export_name = export_names[k];
+          }
+        }
+      }
     }
     for (i = 0; i < cg.nfuncs; i++) {
       CGFunc *f = &cg.funcs[i];
