@@ -1,7 +1,7 @@
 package {
   public class Main {
     public function Main() {
-      var v:Vector = new Vector();
+      var v:Vector.<Number> = new Vector.<Number>();
       v.push(10);
       v.push(20);
       v.push(30);

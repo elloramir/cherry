@@ -113,6 +113,7 @@ typedef struct Sema {
   int ctem;
   NodeList *cur_tp;
   String *cur_ta;
+  Type *elem_type;
   int errors;
 } Sema;
 
@@ -419,7 +420,12 @@ static Type* type_ref(Sema *s, String name) {
         nodelist_push(s->arena, &sema_inst_list, clone);
         s->cur_tp = saved_tp;
         s->cur_ta = saved_ta;
-        sema_class(s, clone, 0);
+        {
+          Type *saved_elem = s->elem_type;
+          s->elem_type = type_ref(s, arg);
+          sema_class(s, clone, 0);
+          s->elem_type = saved_elem;
+        }
         t->info->is_interface = 0;
       }
     }
@@ -1029,7 +1035,18 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return &t_unknown;
     }
     case NODE_CALL: {
-      Type *t = sema_expr(s, n->as.call.callee);
+      Type *t;
+      if (n->as.call.callee->type == NODE_IDENT &&
+          string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_load")) {
+        if (n->as.call.args.count) { sema_expr(s, n->as.call.args.items[0]); }
+        return s->elem_type ? s->elem_type : &t_unknown;
+      }
+      if (n->as.call.callee->type == NODE_IDENT &&
+          string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_store")) {
+        for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
+        return &t_void;
+      }
+      t = sema_expr(s, n->as.call.callee);
       for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
       if (n->as.call.callee->type == NODE_IDENT) {
         Symbol *sym = lookup(s, n->as.call.callee->as.ident.name);

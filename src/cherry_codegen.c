@@ -868,6 +868,24 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     }
     case NODE_CALL: {
       Node *callee = n->as.call.callee;
+      if (callee->type == NODE_IDENT &&
+          string_equal_cstr(callee->as.ident.name, "__cell_load")) {
+        unsigned char wt = wasm_type_of((Type*) n->stype);
+        cg_expr(cg, n->as.call.args.items[0]);
+        cg_convert(cg, WASM_F64, WASM_I32);
+        if (wt == WASM_F64) { cg_load(cg, 0x2B, 0, 3); } else { cg_load(cg, 0x28, 0, 2); }
+        return wt;
+      }
+      if (callee->type == NODE_IDENT &&
+          string_equal_cstr(callee->as.ident.name, "__cell_store")) {
+        unsigned char vt = wasm_type_of((Type*) n->as.call.args.items[1]->stype);
+        cg_expr(cg, n->as.call.args.items[0]);
+        cg_convert(cg, WASM_F64, WASM_I32);
+        cg_expr(cg, n->as.call.args.items[1]);
+        if (vt == WASM_F64) { cg_store(cg, 0x39, 0, 3); } else { cg_store(cg, 0x36, 0, 2); }
+        cg_i32(cg, 0);
+        return WASM_I32;
+      }
       if (callee->type == NODE_SUPER && cg->self && cg->self->info && cg->self->info->super) {
         Type *sup = cg->self->info->super;
         int fi = cg_func_index(cg, sup, sup->name);
