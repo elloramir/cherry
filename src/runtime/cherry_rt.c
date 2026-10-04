@@ -1,0 +1,276 @@
+/*
+** Copyright (c) 2026 Elloramir
+**
+** Permission is hereby granted, free of charge, to any person obtaining a copy
+** of this software and associated documentation files (the "Software"), to
+** deal in the Software without restriction, including without limitation the
+** rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+** sell copies of the Software, and to permit persons to whom the Software is
+** furnished to do so, subject to the following conditions:
+**
+** The above copyright notice and this permission notice shall be included in
+** all copies or substantial portions of the Software.
+**
+** THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+** IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+** FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+** AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+** LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+** FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+** IN THE SOFTWARE.
+*/
+
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "wasm3.c"
+
+typedef struct Handle {
+  uint32_t ptr;
+  uint32_t size;
+  int refs;
+} Handle;
+
+static struct {
+  IM3Environment env;
+  IM3Runtime runtime;
+  uint8_t *mem;
+  uint32_t mem_size;
+  uint32_t heap;
+  Handle *handles;
+  uint32_t handle_count;
+  uint32_t handle_cap;
+} rt;
+
+static uint8_t* heap_alloc(uint32_t size) {
+  uint32_t ptr = (rt.heap + 7) & ~7u;
+  if (ptr + size >= rt.mem_size) { return NULL; }
+  rt.heap = ptr + size;
+  return rt.mem + ptr;
+}
+
+static Handle* handle_find(uint32_t ptr) {
+  uint32_t i;
+  for (i = 0; i < rt.handle_count; i++) {
+    if (rt.handles[i].ptr == ptr) { return &rt.handles[i]; }
+  }
+  return NULL;
+}
+
+static void handle_push(uint32_t ptr, uint32_t size) {
+  if (rt.handle_count == rt.handle_cap) {
+    rt.handle_cap = rt.handle_cap ? rt.handle_cap * 2 : 64;
+    rt.handles = realloc(rt.handles, sizeof(Handle) * rt.handle_cap);
+  }
+  rt.handles[rt.handle_count].ptr = ptr;
+  rt.handles[rt.handle_count].size = size;
+  rt.handles[rt.handle_count].refs = 0;
+  rt.handle_count++;
+}
+
+static const char* host_trace(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (ptr && ptr < rt.mem_size) { printf("%s\n", (char*) (rt.mem + ptr)); }
+  m3ApiSuccess();
+}
+
+static const char* host_trace_num(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(double, value);
+  (void) runtime; (void) _ctx; (void) _mem;
+  printf("%g\n", value);
+  m3ApiSuccess();
+}
+
+static const char* host_strlen(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  uint32_t len = 0;
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (ptr && ptr < rt.mem_size) { while (rt.mem[ptr + len]) { len++; } }
+  m3ApiReturn(len);
+}
+
+static const char* host_now(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(((double) clock() * 1000.0 / (double) CLOCKS_PER_SEC));
+}
+
+static const char* host_malloc(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  uint8_t *p;
+  m3ApiGetArg(uint32_t, size);
+  (void) runtime; (void) _ctx; (void) _mem;
+  p = heap_alloc(size);
+  m3ApiReturn(p ? (uint32_t) (p - rt.mem) : 0);
+}
+
+static const char* host_free(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem; (void) ptr;
+  m3ApiSuccess();
+}
+
+static const char* host_gc_alloc(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  uint8_t *p;
+  m3ApiGetArg(uint32_t, size);
+  (void) runtime; (void) _ctx; (void) _mem;
+  p = heap_alloc(size);
+  if (!p) { m3ApiReturn(0); }
+  handle_push((uint32_t) (p - rt.mem), size);
+  m3ApiReturn((uint32_t) (p - rt.mem));
+}
+
+static const char* host_gc_retain(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  Handle *h;
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  h = handle_find(ptr);
+  if (h) { h->refs++; }
+  m3ApiReturn(ptr);
+}
+
+static const char* host_gc_release(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  Handle *h;
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  h = handle_find(ptr);
+  if (h && --h->refs <= 0) { h->ptr = 0; h->size = 0; }
+  m3ApiSuccess();
+}
+
+static const char* host_gc_refs(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  Handle *h;
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  h = handle_find(ptr);
+  m3ApiReturn(h ? (uint32_t) h->refs : 0);
+}
+
+static const char* host_abort(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, msg);
+  (void) runtime; (void) _ctx; (void) _mem;
+  fprintf(stderr, "abort: %s\n", msg && msg < rt.mem_size ? (char*) (rt.mem + msg) : "?");
+  return "abort";
+}
+
+static const char* host_memcpy(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, dst);
+  m3ApiGetArg(uint32_t, src);
+  m3ApiGetArg(uint32_t, n);
+  (void) runtime; (void) _ctx; (void) _mem;
+  memcpy(rt.mem + dst, rt.mem + src, n);
+  m3ApiReturn(dst);
+}
+
+static const char* host_memset(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, ptr);
+  m3ApiGetArg(uint32_t, val);
+  m3ApiGetArg(uint32_t, n);
+  (void) runtime; (void) _ctx; (void) _mem;
+  memset(rt.mem + ptr, (int) val, n);
+  m3ApiReturn(ptr);
+}
+
+static const char* host_strcmp(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(int32_t);
+  m3ApiGetArg(uint32_t, a);
+  m3ApiGetArg(uint32_t, b);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((int32_t) strcmp((char*) (rt.mem + a), (char*) (rt.mem + b)));
+}
+
+static void link(IM3Module mod) {
+  const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
+    { "trace",      "v(i)",   host_trace },
+    { "trace_num",  "v(F)",   host_trace_num },
+    { "strlen",     "i(i)",   host_strlen },
+    { "malloc",     "i(i)",   host_malloc },
+    { "free",       "v(i)",   host_free },
+    { "gc_alloc",   "i(i)",   host_gc_alloc },
+    { "gc_retain",  "i(i)",   host_gc_retain },
+    { "gc_release", "v(i)",   host_gc_release },
+    { "gc_refs",    "i(i)",   host_gc_refs },
+    { "now",        "F()",    host_now },
+    { "abort",      "v(iiii)", host_abort },
+    { "memcpy",     "i(iii)", host_memcpy },
+    { "memset",     "i(iii)", host_memset },
+    { "strcmp",     "i(ii)",  host_strcmp },
+  };
+  size_t i;
+  for (i = 0; i < sizeof(links) / sizeof(*links); i++) {
+    m3_LinkRawFunction(mod, "env", links[i].name, links[i].sig, links[i].fn);
+  }
+}
+
+static uint8_t* readfile(const char *path, uint32_t *out_size) {
+  FILE *fp = fopen(path, "rb");
+  uint8_t *buf;
+  long size;
+  if (!fp) { return NULL; }
+  fseek(fp, 0, SEEK_END);
+  size = ftell(fp);
+  fseek(fp, 0, SEEK_SET);
+  buf = malloc((size_t) size);
+  if (buf) { fread(buf, 1, (size_t) size, fp); }
+  fclose(fp);
+  *out_size = (uint32_t) size;
+  return buf;
+}
+
+int main(int argc, char **argv) {
+  IM3Module mod;
+  IM3Function main_fn;
+  uint8_t *wasm;
+  uint32_t wasm_size;
+  M3Result result;
+
+  if (argc < 2) {
+    fprintf(stderr, "usage: %s <file.wasm>\n", argv[0]);
+    return EXIT_FAILURE;
+  }
+
+  wasm = readfile(argv[1], &wasm_size);
+  if (!wasm) {
+    fprintf(stderr, "could not open '%s'\n", argv[1]);
+    return EXIT_FAILURE;
+  }
+
+  rt.env = m3_NewEnvironment();
+  rt.runtime = m3_NewRuntime(rt.env, 64 * 1024, NULL);
+  result = m3_ParseModule(rt.env, &mod, wasm, wasm_size);
+  if (result) { fprintf(stderr, "parse: %s\n", result); return EXIT_FAILURE; }
+  result = m3_LoadModule(rt.runtime, mod);
+  if (result) { fprintf(stderr, "load: %s\n", result); return EXIT_FAILURE; }
+
+  link(mod);
+
+  rt.mem = m3_GetMemory(rt.runtime, &rt.mem_size, 0);
+  rt.heap = 0x10000;
+
+  result = m3_FindFunction(&main_fn, rt.runtime, "main");
+  if (result) { fprintf(stderr, "main: %s\n", result); return EXIT_FAILURE; }
+
+  result = m3_CallV(main_fn);
+  if (result) {
+    M3ErrorInfo info;
+    m3_GetErrorInfo(rt.runtime, &info);
+    fprintf(stderr, "run: %s (%s)\n", result, info.message);
+    return EXIT_FAILURE;
+  }
+
+  m3_FreeRuntime(rt.runtime);
+  m3_FreeEnvironment(rt.env);
+  free(wasm);
+  free(rt.handles);
+  return EXIT_SUCCESS;
+}

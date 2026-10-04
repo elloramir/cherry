@@ -1,7 +1,6 @@
 *.o
-cherry
+/cherry
+/cherry-rt
 *.wasm
-runtime/node_modules/
-runtime
 docs
 examples
