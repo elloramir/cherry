@@ -26,3 +26,5 @@ package {
     public function Main() { var s:Sprite = new Sprite(); }
   }
 }
+
+// error: undefined type 'Sprite'

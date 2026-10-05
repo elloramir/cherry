@@ -25,3 +25,5 @@ package {
     public function Main() { var x:int = missing(3); trace(nothere.value); }
   }
 }
+
+// error: undefined identifier 'nothere'

@@ -6,3 +6,5 @@ package {
     }
   }
 }
+
+// error: undefined type 'Window'

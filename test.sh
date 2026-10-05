@@ -11,11 +11,12 @@ fail=0
 for f in "$ROOT"/tests/*.as; do
   name=$(basename "$f")
   [ "$name" = "errors.as" ] && continue
-  if [ -f "${f%.as}.error" ]; then
+  want=$(sed -n 's|^// error: ||p' "$f")
+  if [ -n "$want" ]; then
     # Compile-error test: must be rejected, and the message must contain the expected text.
     if "$CHERRY" -q "$f" -o "$OUT/t.wasm" 2>"$OUT/err"; then
       echo "FAIL(compile) $name (should be rejected)"; fail=1
-    elif ! grep -qF "$(cat "${f%.as}.error")" "$OUT/err"; then
+    elif ! grep -qF "$want" "$OUT/err"; then
       echo "FAIL(message) $name"; cat "$OUT/err"; fail=1
     else
       echo "ok $name (rejected)"
