@@ -1856,6 +1856,9 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_BINARY: {
       Type *l = sema_expr(s, n->as.binary.left);
       Type *r = sema_expr(s, n->as.binary.right);
+      if (l->kind == TYPE_VOID || (r->kind == TYPE_VOID && n->as.binary.op != TOK_AS && n->as.binary.op != TOK_IS)) {
+        sema_error(s, n, "a call that returns nothing cannot be used as a value");
+      }
       if (n->as.binary.op == TOK_AS || n->as.binary.op == TOK_IS || n->as.binary.op == TOK_INSTANCEOF) {
         NodeType rt = n->as.binary.right->type;
         if (rt == NODE_NUMBER || rt == NODE_STRING || rt == NODE_BOOL || rt == NODE_NULL || rt == NODE_ARRAY || rt == NODE_OBJECT) {
