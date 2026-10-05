@@ -1,0 +1,19 @@
+---
+title: API Reference
+nav_order: 6
+has_children: true
+permalink: /api/
+---
+
+# API Reference
+
+Generated from the doc comments of the standard library. Every comment written right above a declaration is its documentation.
+
+| Package | Contents |
+|---|---|
+| [global](global.md) | ArgumentError, Array, Date, Error, EvalError, JSON, ... |
+| [cherry.collections](cherry.collections.md) | Dictionary, List |
+| [cherry.geom](cherry.geom.md) | Rect, Vec2 |
+| [cherry.gpu](cherry.gpu.md) | GPU |
+| [cherry.graphics](cherry.graphics.md) | Color, Draw, Texture |
+| [cherry.system](cherry.system.md) | Keyboard, Mouse, Window |

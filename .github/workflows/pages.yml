@@ -1,26 +1,20 @@
-name: Documentation
+name: API reference
+
+# GitHub Pages is served straight from the /docs folder of master (Jekyll, Markdown only).
+# docs/api is generated from the doc comments in src/lib; this keeps it in sync.
 
 on:
   push:
     branches: [master]
     paths:
-      - "docs/**"
       - "src/lib/**"
       - "src/cherry_doc.c"
-      - ".github/workflows/pages.yml"
-  workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
+  contents: write
 
 jobs:
-  build:
+  api:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,27 +25,12 @@ jobs:
       - name: Build the compiler
         run: ./build.sh
 
-      # The API reference is Markdown generated from the doc comments in src/lib
-      # (the comment above each declaration), read through the compiler's own parser.
       - name: Generate the API reference
         run: bin/cherry doc src/lib -o docs/api
 
-      - uses: actions/configure-pages@v5
-
-      - name: Build the site (Jekyll, Markdown only)
-        uses: actions/jekyll-build-pages@v1
-        with:
-          source: ./docs
-          destination: ./_site
-
-      - uses: actions/upload-pages-artifact@v3
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Commit the result
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/api
+          git diff --cached --quiet || (git commit -m "docs: regenerate the API reference" && git push)
