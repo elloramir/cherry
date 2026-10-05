@@ -52,8 +52,14 @@ Key codes are the AS3 ones.
 
 Memory management is part of the standard library, not of the host: the allocator, the reference counts and the boxes that carry `*` values are written in
 ActionScript (`Heap.as`) and compiled into every program, and the compiler writes the hot paths (retain, release, small allocations) in place.
-Strings are `[length][bytes][NUL]` blocks that are not freed yet, and reference cycles are never collected, so break cycles by hand
-(set the field to `null`) in long running programs. Closures keep the variables they capture in heap cells that are not freed either.
+
+Everything the program allocates is reference counted: objects, strings, boxes, closures and the cells that hold captured variables.
+Assigning a reference retains it and overwriting or leaving a variable releases it; when the count reaches zero the object runs its `dispose()` method
+(if it has one), releases its reference fields and is freed. A value that is created and never stored (a call result, a concatenation, a literal passed
+as an argument) is released when its statement ends.
+
+Reference cycles are not collected: a parent that holds its child while the child holds its parent keeps both alive, so break the cycle by hand
+(set one of the fields to `null`) in long running programs.
 
 ## What the host provides
 
