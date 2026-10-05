@@ -149,11 +149,15 @@ typedef struct Sema {
   String cur_pkg;
   String *imports;
   int nimports;
+  String *pkg_defs;
+  int npkg_defs;
+  int cpkg_defs;
   Node **tmpl_pkg;
   int in_decl;
   int in_static;
   int in_ctor;
   int in_assign_target;
+  int ambiguous;
   PendingInst *pending;
   int npending;
   int cpending;
@@ -662,12 +666,28 @@ static void scope_pop(Sema *s) {
   s->scope = s->scope->parent;
 }
 
+/* A function, variable or constant directly in a named package is known by "pkg.name"; the others by their name. */
+static String package_key(Sema *s, String name) {
+  if (!s->cur_pkg.size) { return name; }
+  return string_concat(string_concat(s->cur_pkg, GetStr(".")), name);
+}
+
+static Scope* var_scope(Scope *sc) {
+  while (sc->parent && !sc->is_var_scope) { sc = sc->parent; }
+  return sc;
+}
+
+static int at_package_level(Sema *s) {
+  return s->fn_depth == 0 && !s->self && !var_scope(s->scope)->parent;
+}
+
 static Symbol* declare(Sema *s, String name, SymKind kind, Type *type, Node *decl, int flags) {
   Scope *sc = s->scope;
   Symbol *sym = arena_alloc_t(s->arena, Symbol);
   if (kind == SYM_VAR) {
     while (sc->parent && !sc->is_var_scope) { sc = sc->parent; }
   }
+  if (kind != SYM_CLASS && kind != SYM_PARAM && at_package_level(s)) { name = package_key(s, name); }
   sym->name = name;
   sym->kind = kind;
   sym->type = type ? type : &t_unknown;
@@ -685,15 +705,57 @@ static Symbol* declare(Sema *s, String name, SymKind kind, Type *type, Node *dec
   return sym;
 }
 
-static Symbol* lookup(Sema *s, String name) {
+static Field* class_find_field(Type *ct, String name);
+static Method* class_find_method(Type *ct, String name);
+static Method* class_find_accessor(Type *ct, String name, int flag);
+
+static Symbol* lookup_key(Sema *s, String key) {
   Scope *sc;
   int i;
   for (sc = s->scope; sc; sc = sc->parent) {
     for (i = sc->count - 1; i >= 0; i--) {
-      if (string_equal(sc->syms[i]->name, name)) { return sc->syms[i]; }
+      if (string_equal(sc->syms[i]->name, key)) { return sc->syms[i]; }
     }
   }
   return NULL;
+}
+
+/* A plain name: locals, then the members of the class, then what the package and its imports define. */
+static Symbol* lookup(Sema *s, String name) {
+  Symbol *sym = lookup_key(s, name);
+  Symbol *found = NULL;
+  int i;
+  s->ambiguous = 0;
+  if (sym) { return sym; }
+  if (s->self && (class_find_field(s->self, name) || class_find_method(s->self, name) ||
+      class_find_accessor(s->self, name, MOD_GET))) { return NULL; }
+  if (s->cur_pkg.size && (sym = lookup_key(s, package_key(s, name)))) { return sym; }
+  for (i = 0; i < s->nimports; i++) {
+    String imp = s->imports[i];
+    sym = NULL;
+    if (imp.size > 2 && imp.c_str[imp.size - 1] == '*' && imp.c_str[imp.size - 2] == '.') {
+      sym = lookup_key(s, string_concat(string_from_parts(imp.c_str, imp.size - 1), name));
+    } else {
+      int d = qualifier_dot(imp);
+      if (d >= 0 && imp.size - (size_t) d - 1 == name.size && memcmp(imp.c_str + d + 1, name.c_str, name.size) == 0) {
+        sym = lookup_key(s, imp);
+      }
+    }
+    if (sym && found && sym != found) { s->ambiguous = 1; }
+    if (sym && !found) { found = sym; }
+  }
+  return found;
+}
+
+/* Like lookup, and an identifier that names something in a package takes its full key from then on. */
+static Symbol* lookup_ident(Sema *s, Node *id) {
+  Symbol *sym = lookup(s, id->as.ident.name);
+  if (s->ambiguous) {
+    sema_error(s, id, "ambiguous reference to '%s'", id->as.ident.name.c_str);
+    s->ambiguous = 0;
+  }
+  if (sym && !string_equal(sym->name, id->as.ident.name)) { id->as.ident.name = sym->name; }
+  return sym;
 }
 
 static Symbol* local_var(Sema *s, String name) {
@@ -815,6 +877,9 @@ static void check_access(Sema *s, Node *at, String name, Type *owner, int flags)
     sema_error(s, at, "'%s' is private to class '%s'", name.c_str, owner->name.c_str);
   } else if ((flags & MOD_PROTECTED) && !(s->self && class_is_a(s->self, owner))) {
     sema_error(s, at, "'%s' is protected in class '%s'", name.c_str, owner->name.c_str);
+  } else if (!(flags & (MOD_PUBLIC | MOD_PRIVATE | MOD_PROTECTED)) && owner->info && !owner->info->is_interface &&
+             !string_equal(owner->pkg, s->cur_pkg)) {
+    sema_error(s, at, "'%s' is internal to the package of class '%s'", name.c_str, owner->name.c_str);
   }
 }
 
@@ -833,7 +898,7 @@ static Type* value_class(Sema *s, Type *t);
 /* Rejects writes to constants, read-only properties and methods. */
 static void check_assignable(Sema *s, Node *t) {
   if (t->type == NODE_IDENT) {
-    Symbol *sym = lookup(s, t->as.ident.name);
+    Symbol *sym = lookup_ident(s, t);
     if (sym && sym->kind == SYM_CONST && sym->decl && sym->decl->type == NODE_VARDECL && sym->decl->as.vardecl.init) {
       sema_error(s, t, "cannot assign to the constant '%s'", t->as.ident.name.c_str);
       return;
@@ -1083,9 +1148,13 @@ static void sema_var(Sema *s, Node *n) {
     }
     if (!d->as.vardecl.type.size) { t = init ? init : &t_unknown; }
     d->stype = t;
-    if (!(n->as.var.flags & MOD_CONST)) {
-      Symbol *sym = local_var(s, d->as.vardecl.name);
-      if (sym && sym->kind == SYM_VAR) { sym->type = t; sym->decl = d; continue; }
+    {
+      Symbol *sym = local_var(s, at_package_level(s) ? package_key(s, d->as.vardecl.name) : d->as.vardecl.name);
+      if (sym && (n->as.var.flags & MOD_CONST) ? (sym->kind == SYM_CONST && sym->decl == d) : sym && sym->kind == SYM_VAR) {
+        sym->type = t;
+        sym->decl = d;
+        continue;
+      }
     }
     declare(s, d->as.vardecl.name,
       (n->as.var.flags & MOD_CONST) ? SYM_CONST : SYM_VAR, t, d, n->as.var.flags);
@@ -1346,7 +1415,9 @@ static void sema_decl(Sema *s, Node *n) {
             if (string_equal(s->templates[ti]->as.class_.name, cls) &&
                 (pk ? string_equal(pk->as.package.name, pkg) : pkg.size == 0)) { tmpl = 1; }
           }
-          if (!tmpl && (!it || !it->declared)) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
+          int def = 0, di;
+          for (di = 0; di < s->npkg_defs; di++) { if (string_equal(s->pkg_defs[di], name)) { def = 1; } }
+          if (!tmpl && !def && (!it || !it->declared)) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
         } else if (dot < 0) {
           Type *it = find_exact(s, string_from_cstr(""), name);
           if (!it || !it->declared) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
@@ -1579,7 +1650,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return s->self ? s->self : &t_object;
     case NODE_IDENT: {
       int in_callee = s->in_callee;
-      Symbol *sym = lookup(s, n->as.ident.name);
+      Symbol *sym = lookup_ident(s, n);
       s->in_callee = 0;
       /* class names go through the package-aware type lookup, not the flat symbol table */
       if (sym && sym->kind == SYM_CLASS) { sym = NULL; }
@@ -1677,6 +1748,15 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
               n->type = NODE_IDENT;
               n->as.ident.name = string_from_cstr(qn);
               return qt;
+            }
+          }
+          if (!rs && !(s->self && class_find_field(s->self, root->as.ident.name))) {
+            Symbol *ps = lookup_key(s, string_from_cstr(qn));
+            if (ps && (ps->kind == SYM_FUNC || ps->kind == SYM_VAR || ps->kind == SYM_CONST) && qualifier_dot(ps->name) >= 0) {
+              n->type = NODE_IDENT;
+              n->as.ident.name = ps->name;
+              s->in_callee = in_callee;
+              return sema_expr_impl(s, n);
             }
           }
         }
@@ -2114,6 +2194,17 @@ static void sema_predeclare_types(Sema *s, Node *n) {
   }
 }
 
+static void add_pkg_def(Sema *s, String name) {
+  if (s->npkg_defs == s->cpkg_defs) {
+    int cap = s->cpkg_defs ? s->cpkg_defs * 2 : 16;
+    String *items = arena_alloc(s->arena, sizeof(String) * (size_t) cap, ARENA_ALIGN);
+    if (s->npkg_defs) { memcpy(items, s->pkg_defs, sizeof(String) * (size_t) s->npkg_defs); }
+    s->pkg_defs = items;
+    s->cpkg_defs = cap;
+  }
+  s->pkg_defs[s->npkg_defs++] = package_key(s, name);
+}
+
 static void sema_predeclare(Sema *s, Node *n) {
   int i;
   if (!n) { return; }
@@ -2134,13 +2225,21 @@ static void sema_predeclare(Sema *s, Node *n) {
       break;
     case NODE_FUNCTION:
       if (n->as.function.name.size) {
-        Symbol *old = lookup(s, n->as.function.name);
-        String oldpkg = old && old->pkgnode ? old->pkgnode->as.package.name : GetStr("");
-        if (old && old->kind == SYM_FUNC && string_equal(oldpkg, s->cur_pkg) && old->decl != n && !s->in_lib) {
+        Symbol *old = lookup_key(s, package_key(s, n->as.function.name));
+        if (old && old->kind == SYM_FUNC && old->decl != n && !s->in_lib) {
           sema_error(s, n, "duplicate definition of function '%s'", n->as.function.name.c_str);
         }
         declare(s, n->as.function.name, SYM_FUNC,
           type_ref(s, n->as.function.rettype), n, n->as.function.flags);
+        add_pkg_def(s, n->as.function.name);
+      }
+      break;
+    case NODE_VAR:
+      for (i = 0; i < n->as.var.decls.count; i++) {
+        Node *d = n->as.var.decls.items[i];
+        add_pkg_def(s, d->as.vardecl.name);
+        declare(s, d->as.vardecl.name, (n->as.var.flags & MOD_CONST) ? SYM_CONST : SYM_VAR,
+          d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_unknown, d, n->as.var.flags);
       }
       break;
     default:

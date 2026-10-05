@@ -109,6 +109,7 @@ typedef struct CGPatch {
 
 typedef struct Codegen {
   Arena *arena;
+  String pkg;
   const char *filename;
   Wasm wasm;
   int import_trace;
@@ -4179,6 +4180,12 @@ static int cg_native(Codegen *cg, Node *fn, Type *owner) {
     cg_export_name(cg, fn->as.function.name), ti);
 }
 
+/* Functions and variables directly in a named package are known by "pkg.name", as in the analyzer. */
+static String cg_package_key(Codegen *cg, String name) {
+  if (!cg->pkg.size) { return name; }
+  return string_concat(string_concat(cg->pkg, GetStr(".")), name);
+}
+
 static void cg_walk(Codegen *cg, Node *n) {
   int i;
   if (!n) { return; }
@@ -4188,7 +4195,9 @@ static void cg_walk(Codegen *cg, Node *n) {
       break;
     case NODE_PACKAGE:
       if (n->as.package.body) { n->as.package.body->is_lib = n->is_lib; }
+      cg->pkg = n->as.package.name;
       cg_walk(cg, n->as.package.body);
+      cg->pkg = GetStr("");
       break;
     case NODE_BLOCK:
       for (i = 0; i < n->as.block.stmts.count; i++) {
@@ -4201,7 +4210,7 @@ static void cg_walk(Codegen *cg, Node *n) {
       break;
     case NODE_FUNCTION:
       if (n->as.function.name.size) {
-        cg_register(cg, NULL, n->as.function.name, n, n->is_lib);
+        cg_register(cg, NULL, cg_package_key(cg, n->as.function.name), n, n->is_lib);
         if (n->as.function.flags & MOD_NATIVE) {
           cg->funcs[cg->nfuncs - 1].index = cg_native(cg, n, NULL);
         }
@@ -4238,7 +4247,7 @@ static void cg_walk(Codegen *cg, Node *n) {
           cg->cgvars = cg->cgvars ? cg->cgvars * 2 : 8;
           cg->gvars = realloc(cg->gvars, sizeof(CGGlobalVar) * (size_t) cg->cgvars);
         }
-        cg->gvars[cg->ngvars].name = f->name;
+        cg->gvars[cg->ngvars].name = cg_package_key(cg, f->name);
         cg->gvars[cg->ngvars].field = f;
         cg->ngvars++;
       }
