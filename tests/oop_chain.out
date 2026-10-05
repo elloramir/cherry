@@ -1,0 +1,12 @@
+Mid.init leaf-mid
+La:leaf-mid1 b:Mid>Base 1
+Base.init base
+Mid.init m-mid
+Base.init made
+a:base true false null
+a:m-mid true true null
+La:leaf-mid1 true true [object Leaf]
+a:made true false null
+leaf-mid!La:leaf-mid1
+La:leaf-mid1
+b:Mid>Base

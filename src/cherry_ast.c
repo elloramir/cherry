@@ -64,6 +64,10 @@ struct Node {
   NodeType type;
   int line;
   int is_lib;
+  const char *doc;
+  int doc_length;
+  int is_closure;
+  int is_cast;
   void *stype;
   union {
     struct { NodeList body; } program;
@@ -88,8 +92,8 @@ struct Node {
     struct { Node *value; } ret;
     struct { Node *value; } throw_;
     struct { Node *body; NodeList catches; Node *finally_; } try_;
-    struct { String name; String type; Node *body; } catch_;
-    struct { Node *target; } label;
+    struct { String name; String type; Node *body; int slot; } catch_;
+    struct { Node *target; String name; } label;
     struct { double value; } number;
     struct { String value; } string;
     struct { int value; } bool_;
@@ -99,7 +103,7 @@ struct Node {
     struct { TokenType op; Node *target; Node *value; } assign;
     struct { Node *cond; Node *then_; Node *else_; } cond;
     struct { NodeList items; } seq;
-    struct { NodeList items; } array;
+    struct { NodeList items; String vtype; } array;
     struct { NodeList props; } object;
     struct { String key; Node *value; } property;
     struct { Node *callee; NodeList args; } call;
@@ -226,7 +230,7 @@ static void dump(Node *n, int depth) {
       if (n->as.jump.label.size) { printf(" "); print_str(n->as.jump.label); }
       break;
     case NODE_LABEL:
-      printf(" "); print_str(n->as.label.target->as.ident.name);
+      printf(" "); print_str(n->as.label.name);
       break;
     case NODE_NUMBER:
       printf(" %g", n->as.number.value);

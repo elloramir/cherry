@@ -2,7 +2,7 @@
 set -e
 
 CC="${CC:-cc}"
-CFLAGS="${CFLAGS:--std=c99 -w}"
+CFLAGS="${CFLAGS:--std=c99 -O2 -w}"
 
 BIN=bin
 OUT=$BIN/cherry
@@ -14,7 +14,11 @@ LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL"
 
 gen_lib() {
   tmp=$(mktemp)
-  find src/lib -name '*.as' | sort | while read -r f; do cat "$f"; printf '\n'; done > "$tmp"
+  # the license header of each file is not embedded in the compiler
+  find src/lib -name '*.as' | sort | while read -r f; do
+    awk 'BEGIN { body = 0 } body { print; next } /^\*\// { body = 1 }' "$f"
+    printf '\n'
+  done > "$tmp"
   printf '\0' >> "$tmp"
   xxd -i -n cherry_lib_src < "$tmp" > "$LIB_INC"
   rm -f "$tmp"

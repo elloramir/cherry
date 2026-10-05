@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -46,6 +47,7 @@ struct desktop_State {
   uint32_t mem_size;
   uint32_t heap;
   uint32_t free_head;
+  uint32_t free_small[33];
   desktop_Handle *handles;
   uint32_t handle_count;
   uint32_t handle_cap;
@@ -69,21 +71,33 @@ static int heap_grow(uint32_t end) {
   return rt.mem && end <= rt.mem_size;
 }
 
-/* Block layout: [size:u32][next:u32] then payload. Payload is 8-aligned. */
+/* Block layout: [size:u32][next:u32] then payload. Payload is 8-aligned.
+** Blocks up to 256 bytes live in exact-size free lists (index = size / 8),
+** bigger ones in a single first-fit list. */
+#define HEAP_SMALL_MAX 256
+
 static uint8_t* heap_alloc(uint32_t size) {
   uint32_t need = ((size + 8) + 7) & ~7u;
-  uint32_t prev = 0;
-  uint32_t cur = rt.free_head;
-  while (cur) {
-    uint32_t bsize = *(uint32_t*) (rt.mem + cur);
-    uint32_t next = *(uint32_t*) (rt.mem + cur + 4);
-    if (bsize >= need) {
-      if (prev) { *(uint32_t*) (rt.mem + prev + 4) = next; }
-      else { rt.free_head = next; }
-      return rt.mem + cur + 8;
+  if (need <= HEAP_SMALL_MAX) {
+    uint32_t head = rt.free_small[need / 8];
+    if (head) {
+      rt.free_small[need / 8] = *(uint32_t*) (rt.mem + head + 4);
+      return rt.mem + head + 8;
     }
-    prev = cur;
-    cur = next;
+  } else {
+    uint32_t prev = 0;
+    uint32_t cur = rt.free_head;
+    while (cur) {
+      uint32_t bsize = *(uint32_t*) (rt.mem + cur);
+      uint32_t next = *(uint32_t*) (rt.mem + cur + 4);
+      if (bsize >= need) {
+        if (prev) { *(uint32_t*) (rt.mem + prev + 4) = next; }
+        else { rt.free_head = next; }
+        return rt.mem + cur + 8;
+      }
+      prev = cur;
+      cur = next;
+    }
   }
   {
     uint32_t ptr = (rt.heap + 7) & ~7u;
@@ -97,43 +111,132 @@ static uint8_t* heap_alloc(uint32_t size) {
 }
 
 static void heap_free(uint8_t *payload) {
-  uint32_t ptr;
+  uint32_t ptr, bsize;
   if (!payload || payload <= rt.mem) { return; }
   ptr = (uint32_t) (payload - rt.mem) - 8;
-  *(uint32_t*) (rt.mem + ptr + 4) = rt.free_head;
-  rt.free_head = ptr;
+  bsize = *(uint32_t*) (rt.mem + ptr);
+  if (bsize <= HEAP_SMALL_MAX) {
+    *(uint32_t*) (rt.mem + ptr + 4) = rt.free_small[bsize / 8];
+    rt.free_small[bsize / 8] = ptr;
+  } else {
+    *(uint32_t*) (rt.mem + ptr + 4) = rt.free_head;
+    rt.free_head = ptr;
+  }
+}
+
+/* Open-addressing hash table keyed by payload pointer (ptr == 0 is empty).
+** Capacity is a power of two and load stays under 1/2. */
+static uint32_t handle_hash(uint32_t ptr, uint32_t mask) {
+  return ((ptr >> 3) * 2654435761u) & mask;
 }
 
 static desktop_Handle* handle_find(uint32_t ptr) {
-  uint32_t i;
-  for (i = 0; i < rt.handle_count; i++) {
+  uint32_t mask, i;
+  if (!rt.handle_cap || !ptr) { return NULL; }
+  mask = rt.handle_cap - 1;
+  for (i = handle_hash(ptr, mask); rt.handles[i].ptr; i = (i + 1) & mask) {
     if (rt.handles[i].ptr == ptr) { return &rt.handles[i]; }
   }
   return NULL;
 }
 
-static void handle_push(uint32_t ptr, uint32_t size) {
-  if (rt.handle_count == rt.handle_cap) {
-    rt.handle_cap = rt.handle_cap ? rt.handle_cap * 2 : 64;
-    rt.handles = realloc(rt.handles, sizeof(desktop_Handle) * rt.handle_cap);
+static void handle_insert(desktop_Handle h) {
+  uint32_t mask = rt.handle_cap - 1;
+  uint32_t i = handle_hash(h.ptr, mask);
+  while (rt.handles[i].ptr) { i = (i + 1) & mask; }
+  rt.handles[i] = h;
+}
+
+static void handle_grow(void) {
+  desktop_Handle *old = rt.handles;
+  uint32_t old_cap = rt.handle_cap, i;
+  rt.handle_cap = old_cap ? old_cap * 2 : 256;
+  rt.handles = calloc(rt.handle_cap, sizeof(desktop_Handle));
+  for (i = 0; i < old_cap; i++) {
+    if (old[i].ptr) { handle_insert(old[i]); }
   }
-  rt.handles[rt.handle_count].ptr = ptr;
-  rt.handles[rt.handle_count].size = size;
-  rt.handles[rt.handle_count].refs = 0;
+  free(old);
+}
+
+static void handle_push(uint32_t ptr, uint32_t size) {
+  desktop_Handle h;
+  if ((rt.handle_count + 1) * 2 > rt.handle_cap) { handle_grow(); }
+  h.ptr = ptr;
+  h.size = size;
+  h.refs = 0;
+  handle_insert(h);
   rt.handle_count++;
+}
+
+/* Removes an entry, shifting the following probe run back (no tombstones). */
+static void handle_remove(desktop_Handle *h) {
+  uint32_t mask = rt.handle_cap - 1;
+  uint32_t i = (uint32_t) (h - rt.handles);
+  uint32_t j = i;
+  for (;;) {
+    uint32_t k;
+    j = (j + 1) & mask;
+    if (!rt.handles[j].ptr) { break; }
+    k = handle_hash(rt.handles[j].ptr, mask);
+    if ((j > i && (k <= i || k > j)) || (j < i && (k <= i && k > j))) {
+      rt.handles[i] = rt.handles[j];
+      i = j;
+    }
+  }
+  rt.handles[i].ptr = 0;
+  rt.handle_count--;
+}
+
+
+/* Number -> string the way ActionScript prints it: shortest text that reads
+** back to the same double, "NaN" / "Infinity", exponent form from 1e21. */
+static void format_number(char *buf, size_t size, double v) {
+  int prec;
+  if (v != v) { snprintf(buf, size, "NaN"); return; }
+  if (v > 1.7976931348623157e308) { snprintf(buf, size, "Infinity"); return; }
+  if (v < -1.7976931348623157e308) { snprintf(buf, size, "-Infinity"); return; }
+  if (v == 0) { snprintf(buf, size, "0"); return; }
+  for (prec = 1; prec <= 17; prec++) {
+    snprintf(buf, size, "%.*g", prec, v);
+    if (strtod(buf, NULL) == v) { break; }
+  }
+  {
+    /* 1e-07 -> 1e-7, as ActionScript prints it */
+    char *e = strchr(buf, 'e');
+    if (e && e[1] == '-' && e[2] == '0') { memmove(e + 2, e + 3, strlen(e + 3) + 1); }
+  }
+  if (strchr(buf, 'e') && fabs(v) < 1e21 && fabs(v) >= 1e-6) {
+    snprintf(buf, size, "%.*f", fabs(v) >= 1 ? 0 : 20, v);
+    if (fabs(v) < 1) {
+      char *end = buf + strlen(buf);
+      while (end > buf + 1 && end[-1] == '0') { *--end = '\0'; }
+    }
+  }
 }
 
 static const char* host_trace(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   if (ptr && ptr < rt.mem_size) { printf("%s\n", (char*) (rt.mem + ptr)); }
+  else { printf("null\n"); }
+  m3ApiSuccess();
+}
+
+static const char* host_eprint(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiGetArg(uint32_t, ptr);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (ptr && box_is(ptr)) {
+    uint32_t tag = *(uint32_t*) (rt.mem + ptr + 4) & 0xFF;
+    double v = *(double*) (rt.mem + ptr + 8);
+    if (tag == 2 && (uint32_t) v) { fprintf(stderr, "%s\n", (char*) (rt.mem + (uint32_t) v)); }
+  }
   m3ApiSuccess();
 }
 
 static const char* host_trace_num(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(double, value);
   (void) runtime; (void) _ctx; (void) _mem;
-  printf("%g\n", value);
+  { char nb[40]; format_number(nb, sizeof nb, value); printf("%s\n", nb); }
   m3ApiSuccess();
 }
 
@@ -169,6 +272,7 @@ static const char* host_gc_alloc(IM3Runtime runtime, IM3ImportContext _ctx, uint
   (void) runtime; (void) _ctx; (void) _mem;
   p = heap_alloc(size);
   if (!p) { m3ApiReturn(0); }
+  memset(p, 0, size);
   handle_push((uint32_t) (p - rt.mem), size);
   m3ApiReturn((uint32_t) (p - rt.mem));
 }
@@ -189,7 +293,7 @@ static const char* host_gc_retain_ref(IM3Runtime runtime, IM3ImportContext _ctx,
   desktop_Handle *h;
   (void) runtime; (void) _ctx; (void) _mem;
   h = handle_find(ptr);
-  if (h && !box_is(ptr)) { h->refs++; }
+  if (h) { h->refs++; }
   m3ApiReturn(ptr);
 }
 
@@ -200,10 +304,7 @@ static const char* host_gc_release(IM3Runtime runtime, IM3ImportContext _ctx, ui
   (void) runtime; (void) _ctx; (void) _mem;
   h = handle_find(ptr);
   if (h && --h->refs <= 0) {
-    uint32_t i;
-    for (i = 0; i < rt.handle_count; i++) { if (&rt.handles[i] == h) { break; } }
-    rt.handles[i] = rt.handles[rt.handle_count - 1];
-    rt.handle_count--;
+    handle_remove(h);
     m3ApiReturn(1u);
   }
   m3ApiReturn(0u);
@@ -265,6 +366,7 @@ static const char* host_str_equal(IM3Runtime runtime, IM3ImportContext _ctx, uin
   m3ApiGetArg(uint32_t, a);
   m3ApiGetArg(uint32_t, b);
   (void) runtime; (void) _ctx; (void) _mem;
+  if (!a || !b) { m3ApiReturn(a == b ? 1u : 0u); }
   m3ApiReturn(strcmp((char*) (rt.mem + a), (char*) (rt.mem + b)) == 0 ? 1u : 0u);
 }
 
@@ -275,13 +377,16 @@ static const char* host_str_concat(IM3Runtime runtime, IM3ImportContext _ctx, ui
   m3ApiGetArg(uint32_t, a);
   m3ApiGetArg(uint32_t, b);
   (void) runtime; (void) _ctx; (void) _mem;
-  la = (uint32_t) strlen((char*) (rt.mem + a));
   {
-    uint32_t lb = (uint32_t) strlen((char*) (rt.mem + b));
+    uint32_t lb;
+    la = a ? (uint32_t) strlen((char*) (rt.mem + a)) : 4;
+    lb = b ? (uint32_t) strlen((char*) (rt.mem + b)) : 4;
     p = heap_alloc(la + lb + 1);
     if (!p) { m3ApiReturn(0); }
-    memcpy(p, rt.mem + a, la);
-    memcpy(p + la, rt.mem + b, lb + 1);
+    /* heap_alloc may have moved the memory: read the sources again */
+    memcpy(p, a ? (char*) (rt.mem + a) : "null", la);
+    memcpy(p + la, b ? (char*) (rt.mem + b) : "null", lb);
+    p[la + lb] = 0;
   }
   m3ApiReturn((uint32_t) (p - rt.mem));
 }
@@ -292,8 +397,7 @@ static const char* host_str_of_num(IM3Runtime runtime, IM3ImportContext _ctx, ui
   m3ApiReturnType(uint32_t);
   m3ApiGetArg(double, value);
   (void) runtime; (void) _ctx; (void) _mem;
-  if (value == (double) (long) value) { sprintf(buf, "%ld", (long) value); }
-  else { sprintf(buf, "%g", value); }
+  format_number(buf, sizeof buf, value);
   p = heap_alloc((uint32_t) strlen(buf) + 1);
   if (!p) { m3ApiReturn(0); }
   strcpy((char*) p, buf);
@@ -360,7 +464,6 @@ static uint32_t box_alloc(uint32_t tag) {
   if (!mem) { return 0; }
   ptr = (uint32_t) (mem - rt.mem);
   handle_push(ptr, 16);
-  rt.handles[rt.handle_count - 1].refs = 0;
   *(uint32_t*) (rt.mem + ptr) = BOX_MAGIC;
   *(uint32_t*) (rt.mem + ptr + 4) = tag;
   return ptr;
@@ -469,9 +572,30 @@ static const char* host_math_random(IM3Runtime runtime, IM3ImportContext _ctx, u
   m3ApiReturn((double) rand() / ((double) RAND_MAX + 1.0));
 }
 
+static const char* host_getTimer(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  static struct timespec start;
+  struct timespec now;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (start.tv_sec == 0 && start.tv_nsec == 0) { clock_gettime(CLOCK_MONOTONIC, &start); }
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  m3ApiReturn((double) (now.tv_sec - start.tv_sec) * 1000.0 +
+    (double) (now.tv_nsec - start.tv_nsec) / 1000000.0);
+}
+
 static uint32_t new_string(const char *s, size_t n) {
   uint8_t *p = heap_alloc((uint32_t) n + 1);
+  if (!p) { return 0; }
   memcpy(p, s, n);
+  p[n] = 0;
+  return (uint32_t) (p - rt.mem);
+}
+
+/* Copy of n bytes at `offset` in linear memory; the allocation may move the memory, so the source is re-read after it. */
+static uint32_t new_string_at(uint32_t offset, size_t n) {
+  uint8_t *p = heap_alloc((uint32_t) n + 1);
+  if (!p) { return 0; }
+  memmove(p, rt.mem + offset, n);
   p[n] = 0;
   return (uint32_t) (p - rt.mem);
 }
@@ -485,7 +609,7 @@ static const char* host_str_charAt(IM3Runtime runtime, IM3ImportContext _ctx, ui
     const char *cs = (char*) (rt.mem + s);
     size_t len = strlen(cs);
     if (idx < 0 || (size_t) idx >= len) { m3ApiReturn(new_string("", 0)); }
-    m3ApiReturn(new_string(cs + (int) idx, 1));
+    m3ApiReturn(new_string_at(s + (uint32_t) idx, 1));
   }
 }
 
@@ -527,7 +651,7 @@ static const char* host_str_substr(IM3Runtime runtime, IM3ImportContext _ctx, ui
     if (st < 0) { m3ApiReturn(new_string("", 0)); }
     if (ln < 0 || (size_t) (st + ln) > len) { ln = (int) len - st; }
     if (ln < 0) { ln = 0; }
-    m3ApiReturn(new_string(cs + st, (size_t) ln));
+    m3ApiReturn(new_string_at(s + (uint32_t) st, (size_t) ln));
   }
 }
 
@@ -546,7 +670,7 @@ static const char* host_str_substring(IM3Runtime runtime, IM3ImportContext _ctx,
     if (a < 0) { a = 0; }
     if (b > (int) len) { b = (int) len; }
     if (b < a) { int t = a; a = b; b = t; }
-    m3ApiReturn(new_string(cs + a, (size_t) (b - a)));
+    m3ApiReturn(new_string_at(s + (uint32_t) a, (size_t) (b - a)));
   }
 }
 
@@ -555,10 +679,12 @@ static const char* host_str_toUpperCase(IM3Runtime runtime, IM3ImportContext _ct
   m3ApiGetArg(uint32_t, s);
   (void) runtime; (void) _ctx; (void) _mem;
   {
-    const char *cs = (char*) (rt.mem + s);
-    size_t len = strlen(cs);
+    size_t len = strlen((char*) (rt.mem + s));
     uint8_t *p = heap_alloc((uint32_t) len + 1);
+    const char *cs;
     size_t i;
+    if (!p) { m3ApiReturn(0); }
+    cs = (char*) (rt.mem + s);
     for (i = 0; i < len; i++) { p[i] = (uint8_t) toupper((unsigned char) cs[i]); }
     p[len] = 0;
     m3ApiReturn((uint32_t) (p - rt.mem));
@@ -570,10 +696,12 @@ static const char* host_str_toLowerCase(IM3Runtime runtime, IM3ImportContext _ct
   m3ApiGetArg(uint32_t, s);
   (void) runtime; (void) _ctx; (void) _mem;
   {
-    const char *cs = (char*) (rt.mem + s);
-    size_t len = strlen(cs);
+    size_t len = strlen((char*) (rt.mem + s));
     uint8_t *p = heap_alloc((uint32_t) len + 1);
+    const char *cs;
     size_t i;
+    if (!p) { m3ApiReturn(0); }
+    cs = (char*) (rt.mem + s);
     for (i = 0; i < len; i++) { p[i] = (uint8_t) tolower((unsigned char) cs[i]); }
     p[len] = 0;
     m3ApiReturn((uint32_t) (p - rt.mem));
@@ -590,23 +718,149 @@ static const char* host_str_trim(IM3Runtime runtime, IM3ImportContext _ctx, uint
     size_t a = 0, b = len;
     while (a < b && isspace((unsigned char) cs[a])) { a++; }
     while (b > a && isspace((unsigned char) cs[b - 1])) { b--; }
-    m3ApiReturn(new_string(cs + a, b - a));
+    m3ApiReturn(new_string_at(s + (uint32_t) a, (size_t) (b - a)));
   }
+}
+
+static const char* host_str_fromCode(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, code);
+  char buf[4];
+  int n = 0;
+  unsigned cp = ((unsigned) (long) code) & 0xFFFF;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (cp < 0x80) { buf[n++] = (char) cp; }
+  else if (cp < 0x800) { buf[n++] = (char) (0xC0 | (cp >> 6)); buf[n++] = (char) (0x80 | (cp & 0x3F)); }
+  else { buf[n++] = (char) (0xE0 | (cp >> 12)); buf[n++] = (char) (0x80 | ((cp >> 6) & 0x3F)); buf[n++] = (char) (0x80 | (cp & 0x3F)); }
+  m3ApiReturn(new_string(buf, (size_t) n));
+}
+
+static const char* host_str_fromByte(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, code);
+  char b = (char) ((unsigned) (long) code & 0xFF);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(new_string(&b, 1));
+}
+
+static const char* host_num_toFixed(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, v);
+  m3ApiGetArg(double, digits);
+  char buf[400];
+  int d = (int) digits;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (d < 0) { d = 0; }
+  if (d > 20) { d = 20; }
+  if (v != v) { m3ApiReturn(new_string("NaN", 3)); }
+  if (v > 1e21 || v < -1e21) { format_number(buf, sizeof buf, v); m3ApiReturn(new_string(buf, strlen(buf))); }
+  snprintf(buf, sizeof buf, "%.*f", d, v);
+  m3ApiReturn(new_string(buf, strlen(buf)));
+}
+
+static const char* host_num_toPrecision(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, v);
+  m3ApiGetArg(double, digits);
+  char buf[400];
+  int d = (int) digits;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (d < 1) { d = 1; }
+  if (d > 21) { d = 21; }
+  if (v != v) { m3ApiReturn(new_string("NaN", 3)); }
+  snprintf(buf, sizeof buf, "%.*g", d, v);
+  m3ApiReturn(new_string(buf, strlen(buf)));
+}
+
+static const char* host_num_toExponential(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, v);
+  m3ApiGetArg(double, digits);
+  char buf[400];
+  int d = (int) digits;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (d < 0) { d = 0; }
+  if (d > 20) { d = 20; }
+  if (v != v) { m3ApiReturn(new_string("NaN", 3)); }
+  snprintf(buf, sizeof buf, "%.*e", d, v);
+  m3ApiReturn(new_string(buf, strlen(buf)));
+}
+
+static const char* host_date_now(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  struct timespec ts;
+  (void) runtime; (void) _ctx; (void) _mem;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  m3ApiReturn((double) ts.tv_sec * 1000.0 + (double) (ts.tv_nsec / 1000000));
+}
+
+/* Minutes the local time zone is ahead of UTC at the given instant. */
+static const char* host_date_tzEast(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(double, ms);
+  time_t t = (time_t) (ms / 1000.0);
+  struct tm local, utc;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!localtime_r(&t, &local) || !gmtime_r(&t, &utc)) { m3ApiReturn(0.0); }
+  utc.tm_isdst = local.tm_isdst;
+  m3ApiReturn(difftime(t, mktime(&utc)) / 60.0);
 }
 
 static const char* host_parse_float(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, s);
+  const char *p = (char*) (rt.mem + s);
+  char *end;
+  double v;
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn(strtod((char*) (rt.mem + s), NULL));
+  while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') { p++; }
+  if (strncmp(p, "Infinity", 8) == 0) { m3ApiReturn(1.0 / 0.0); }
+  if (strncmp(p, "-Infinity", 9) == 0) { m3ApiReturn(-1.0 / 0.0); }
+  if (!((*p >= '0' && *p <= '9') || *p == '.' || *p == '-' || *p == '+')) { m3ApiReturn(0.0 / 0.0); }
+  v = strtod(p, &end);
+  if (end == p) { m3ApiReturn(0.0 / 0.0); }
+  m3ApiReturn(v);
 }
 
+/* parseInt(s, radix): radix 0 (the default) means 10, or 16 after a 0x prefix; NaN without digits. */
 static const char* host_parse_int(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, s);
-  m3ApiGetArg(double, radix);
+  m3ApiGetArg(double, radixd);
+  const char *p = (char*) (rt.mem + s);
+  int radix = (int) radixd;
+  int neg = 0, digits = 0;
+  double v = 0;
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) strtol((char*) (rt.mem + s), NULL, (int) radix));
+  while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') { p++; }
+  if (*p == '-') { neg = 1; p++; } else if (*p == '+') { p++; }
+  if ((radix == 0 || radix == 16) && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { p += 2; radix = 16; }
+  if (radix == 0) { radix = 10; }
+  if (radix < 2 || radix > 36) { m3ApiReturn(0.0 / 0.0); }
+  for (;;) {
+    int d;
+    if (*p >= '0' && *p <= '9') { d = *p - '0'; }
+    else if (*p >= 'a' && *p <= 'z') { d = *p - 'a' + 10; }
+    else if (*p >= 'A' && *p <= 'Z') { d = *p - 'A' + 10; }
+    else { break; }
+    if (d >= radix) { break; }
+    v = v * radix + d;
+    digits++;
+    p++;
+  }
+  if (!digits) { m3ApiReturn(0.0 / 0.0); }
+  m3ApiReturn(neg ? -v : v);
+}
+
+/* A null reference, or a box holding null / an empty reference. */
+static int value_is_null(uint32_t p) {
+  uint32_t tag;
+  double v;
+  if (!p) { return 1; }
+  if (!box_is(p)) { return 0; }
+  tag = *(uint32_t*) (rt.mem + p + 4) & 0xFF;
+  v = *(double*) (rt.mem + p + 8);
+  return tag == 4 || ((tag == 2 || tag == 3) && (uint32_t) v == 0);
 }
 
 static const char* host_value_equal(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
@@ -615,7 +869,8 @@ static const char* host_value_equal(IM3Runtime runtime, IM3ImportContext _ctx, u
   m3ApiGetArg(uint32_t, b);
   (void) runtime; (void) _ctx; (void) _mem;
   if (a == b) { m3ApiReturn(1u); }
-  if (!a || !b) { m3ApiReturn(0u); }
+  if (!a || !b) { m3ApiReturn(value_is_null(a | b) ? 1u : 0u); }
+  if (!box_is(a) || !box_is(b)) { m3ApiReturn(0u); }
   {
     uint32_t ta = *(uint32_t*) (rt.mem + a + 4);
     uint32_t tb = *(uint32_t*) (rt.mem + b + 4);
@@ -631,11 +886,62 @@ static const char* host_value_equal(IM3Runtime runtime, IM3ImportContext _ctx, u
   }
 }
 
+/* Hash consistent with value_equal: numbers by value, strings by content,
+** everything else by reference. */
+static const char* host_value_hash(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, a);
+  uint32_t h = 2166136261u;
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!a) { m3ApiReturn(0.0); }
+  if (box_is(a)) {
+    uint32_t tag = *(uint32_t*) (rt.mem + a + 4) & 0xFF;
+    double v = *(double*) (rt.mem + a + 8);
+    if (tag == 2) {
+      const unsigned char *c = rt.mem + (uint32_t) v;
+      while (*c) { h = (h ^ *c++) * 16777619u; }
+    } else if (tag == 3) {
+      h = ((uint32_t) v) * 2654435761u;
+    } else {
+      uint64_t bits;
+      if (v == 0) { v = 0; }
+      memcpy(&bits, &v, sizeof bits);
+      h = (uint32_t) (bits ^ (bits >> 32)) * 2654435761u;
+    }
+  } else {
+    h = a * 2654435761u;
+  }
+  m3ApiReturn((double) (h & 0x7FFFFFFFu));
+}
+
+static const char* host_value_truthy(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, a);
+  (void) runtime; (void) _ctx; (void) _mem;
+  if (!a) { m3ApiReturn(0u); }
+  if (!box_is(a)) { m3ApiReturn(1u); }
+  {
+    uint32_t tag = *(uint32_t*) (rt.mem + a + 4) & 0xFF;
+    double v = *(double*) (rt.mem + a + 8);
+    if (tag == 0) { m3ApiReturn((v != 0 && v == v) ? 1u : 0u); }
+    if (tag == 1) { m3ApiReturn(v != 0 ? 1u : 0u); }
+    if (tag == 2) { m3ApiReturn(((uint32_t) v && rt.mem[(uint32_t) v]) ? 1u : 0u); }
+    if (tag == 4) { m3ApiReturn(0u); }
+    m3ApiReturn((uint32_t) v ? 1u : 0u);
+  }
+}
+
 static const char* host_str_of_box(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   if (!ptr) { m3ApiReturn(0); }
+  if (!box_is(ptr)) {
+    uint8_t *p = heap_alloc(16);
+    if (!p) { m3ApiReturn(0); }
+    strcpy((char*) p, "[object Object]");
+    m3ApiReturn((uint32_t) (p - rt.mem));
+  }
   {
     uint32_t tag = *(uint32_t*) (rt.mem + ptr + 4);
     double v = *(double*) (rt.mem + ptr + 8);
@@ -653,8 +959,7 @@ static const char* host_str_of_box(IM3Runtime runtime, IM3ImportContext _ctx, ui
     if (tag == 0) {
       char buf[32];
       uint8_t *p;
-      if (v == (double) (long) v) { sprintf(buf, "%ld", (long) v); }
-      else { sprintf(buf, "%g", v); }
+      format_number(buf, sizeof buf, v);
       p = heap_alloc((uint32_t) strlen(buf) + 1);
       strcpy((char*) p, buf);
       m3ApiReturn((uint32_t) (p - rt.mem));
@@ -671,12 +976,12 @@ static const char* host_print_box(IM3Runtime runtime, IM3ImportContext _ctx, uin
     uint32_t tag = *(uint32_t*) (rt.mem + ptr + 4);
     double v = *(double*) (rt.mem + ptr + 8);
     if (tag == 0) {
-      if (v == (double) (long) v) { printf("%ld\n", (long) v); }
-      else { printf("%g\n", v); }
+      { char nb[40]; format_number(nb, sizeof nb, v); printf("%s\n", nb); }
     } else if (tag == 1) {
       printf("%s\n", v != 0.0 ? "true" : "false");
     } else if (tag == 2) {
-      printf("%s\n", (char*) (rt.mem + (uint32_t) v));
+      if ((uint32_t) v == 0) { printf("null\n"); }
+      else { printf("%s\n", (char*) (rt.mem + (uint32_t) v)); }
     } else if (tag == 4) {
       printf("null\n");
     } else {
@@ -708,16 +1013,25 @@ static void desktop_core_link(IM3Module mod) {
     { "str_of_num", "i(F)",   host_str_of_num },
     { "str_of_box", "i(i)",   host_str_of_box },
     { "value_equal", "i(ii)", host_value_equal },
+    { "value_hash", "F(i)", host_value_hash },
+    { "value_truthy", "i(i)", host_value_truthy },
     { "parseFloat", "F(i)", host_parse_float },
     { "parseInt", "F(iF)", host_parse_int },
     { "str_charAt", "i(iF)", host_str_charAt },
     { "str_charCodeAt", "F(iF)", host_str_charCodeAt },
-    { "str_indexOf", "F(ii)", host_str_indexOf },
+    { "str_find", "F(ii)", host_str_indexOf },
     { "str_substr", "i(iFF)", host_str_substr },
     { "str_substring", "i(iFF)", host_str_substring },
     { "str_toUpperCase", "i(i)", host_str_toUpperCase },
     { "str_toLowerCase", "i(i)", host_str_toLowerCase },
     { "str_trim", "i(i)", host_str_trim },
+    { "str_fromCode", "i(F)", host_str_fromCode },
+    { "str_fromByte", "i(F)", host_str_fromByte },
+    { "date_now", "F()", host_date_now },
+    { "date_tzEast", "F(F)", host_date_tzEast },
+    { "num_toFixed", "i(FF)", host_num_toFixed },
+    { "num_toPrecision", "i(FF)", host_num_toPrecision },
+    { "num_toExponential", "i(FF)", host_num_toExponential },
     { "abs", "F(F)", host_math_abs },   { "sqrt", "F(F)", host_math_sqrt },
     { "floor", "F(F)", host_math_floor }, { "ceil", "F(F)", host_math_ceil },
     { "round", "F(F)", host_math_round }, { "sin", "F(F)", host_math_sin },
@@ -725,9 +1039,11 @@ static void desktop_core_link(IM3Module mod) {
     { "asin", "F(F)", host_math_asin }, { "acos", "F(F)", host_math_acos },
     { "atan", "F(F)", host_math_atan }, { "exp", "F(F)", host_math_exp },
     { "log", "F(F)", host_math_log },   { "pow", "F(FF)", host_math_pow },
-    { "atan2", "F(FF)", host_math_atan2 }, { "min", "F(FF)", host_math_min },
-    { "max", "F(FF)", host_math_max },  { "random", "F()", host_math_random },
+    { "atan2", "F(FF)", host_math_atan2 }, { "__min2", "F(FF)", host_math_min },
+    { "__max2", "F(FF)", host_math_max },  { "random", "F()", host_math_random },
     { "cherry_print", "v(i)", host_print_box },
+    { "cherry_eprint", "v(i)", host_eprint },
+    { "getTimer", "F()", host_getTimer },
     { "mem_alloc",    "F(F)",   host_mem_alloc },
     { "mem_load_f64", "F(F)",   host_mem_load_f64 },
     { "mem_store_f64","v(FF)",  host_mem_store_f64 },
@@ -765,6 +1081,30 @@ static int fail(const char *where, M3Result result) {
   return EXIT_FAILURE;
 }
 
+/* Runs the program's setTimeout / setInterval timers; returns ms until the next one or -1. */
+static double desktop_run_timers(void) {
+  IM3Function fn;
+  double wait = -1;
+  if (m3_FindFunction(&fn, rt.runtime, "__cherry_timers")) { return -1; }
+  if (m3_CallV(fn)) { return -1; }
+  if (m3_GetResultsV(fn, &wait)) { return -1; }
+  return wait;
+}
+
+/* Without a window the program lives as long as it has timers. */
+static void desktop_run_timers_until_done(void) {
+  if (H.object) { return; }
+  for (;;) {
+    double wait = desktop_run_timers();
+    struct timespec ts;
+    if (wait < 0) { return; }
+    if (wait > 1000) { wait = 1000; }
+    ts.tv_sec = (time_t) (wait / 1000);
+    ts.tv_nsec = (long) ((wait - (double) ts.tv_sec * 1000) * 1000000);
+    nanosleep(&ts, NULL);
+  }
+}
+
 static int desktop_start(uint8_t *wasm, uint32_t size) {
   IM3Function fn;
   M3Result result;
@@ -787,6 +1127,7 @@ static int desktop_start(uint8_t *wasm, uint32_t size) {
   result = m3_CallV(fn);
   if (result) { return fail("run", result); }
   desktop_window_run();
+  desktop_run_timers_until_done();
 
   m3_FreeRuntime(desktop_runtime.runtime);
   m3_FreeEnvironment(desktop_runtime.env);

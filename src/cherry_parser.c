@@ -20,6 +20,7 @@
 ** IN THE SOFTWARE.
 */
 
+#include <ctype.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -47,6 +48,7 @@ typedef struct Parser {
   jmp_buf onerror;
   char error[256];
   int line;
+  int keep_docs;
 } Parser;
 
 void parser_init(Parser *p, Arena *a, const char *src);
@@ -96,13 +98,27 @@ static void expect(Parser *p, TokenType t, const char *what) {
   parser_next(p);
 }
 
+/* A statement ends at ';', or (automatic semicolon insertion) before '}', at the end of the file
+** or when the next token starts a new line. */
+static void expect_semi(Parser *p) {
+  if (match(p, TOK_SEMI)) { return; }
+  if (check(p, TOK_RBRACE) || check(p, TOK_EOF) || p->cur.line > p->prev.line) { return; }
+  error(p, "expected ';'");
+}
+
 static String token_string(Token *t) {
   return string_from_parts(t->start, (size_t) t->length);
 }
 
+/* Words that are only keywords in some positions and can name variables elsewhere. */
+static int is_soft_keyword(TokenType t) {
+  return t == TOK_GET || t == TOK_SET || t == TOK_EACH || t == TOK_INCLUDE || t == TOK_USE ||
+         t == TOK_NAMESPACE || t == TOK_DYNAMIC || t == TOK_NATIVE || t == TOK_FINAL;
+}
+
 static String expect_ident(Parser *p, const char *what) {
   String s;
-  if (p->cur.type != TOK_IDENT && p->cur.type != TOK_GET && p->cur.type != TOK_SET) {
+  if (p->cur.type != TOK_IDENT && !is_soft_keyword(p->cur.type)) {
     error(p, "expected %s", what);
   }
   s = token_string(&p->cur);
@@ -225,6 +241,64 @@ static NodeList parse_args(Parser *p) {
   return l;
 }
 
+static int hex_digit(int c) {
+  if (c >= '0' && c <= '9') { return c - '0'; }
+  if (c >= 'a' && c <= 'f') { return c - 'a' + 10; }
+  if (c >= 'A' && c <= 'F') { return c - 'A' + 10; }
+  return -1;
+}
+
+static int utf8_encode(char *out, unsigned cp) {
+  if (cp < 0x80) { out[0] = (char) cp; return 1; }
+  if (cp < 0x800) {
+    out[0] = (char) (0xC0 | (cp >> 6));
+    out[1] = (char) (0x80 | (cp & 0x3F));
+    return 2;
+  }
+  out[0] = (char) (0xE0 | (cp >> 12));
+  out[1] = (char) (0x80 | ((cp >> 6) & 0x3F));
+  out[2] = (char) (0x80 | (cp & 0x3F));
+  return 3;
+}
+
+/* Decodes the escape sequences of a string literal body (quotes excluded). */
+static String string_unescape(Parser *p, const char *src, int len) {
+  char *out = malloc((size_t) len + 1);
+  int n = 0, i = 0;
+  String s;
+  while (i < len) {
+    char c = src[i++];
+    if (c != '\\' || i >= len) { out[n++] = c; continue; }
+    c = src[i++];
+    switch (c) {
+      case 'n': out[n++] = '\n'; break;
+      case 't': out[n++] = '\t'; break;
+      case 'r': out[n++] = '\r'; break;
+      case 'b': out[n++] = '\b'; break;
+      case 'f': out[n++] = '\f'; break;
+      case 'v': out[n++] = '\v'; break;
+      case '0': out[n++] = '\0'; break;
+      case 'x': case 'u': {
+        int digits = c == 'x' ? 2 : 4, k;
+        unsigned cp = 0;
+        for (k = 0; k < digits; k++) {
+          int h = i + k < len ? hex_digit((unsigned char) src[i + k]) : -1;
+          if (h < 0) { free(out); error(p, "invalid escape sequence"); }
+          cp = cp * 16 + (unsigned) h;
+        }
+        i += digits;
+        n += utf8_encode(out + n, cp);
+        break;
+      }
+      case '\n': break;
+      default: out[n++] = c; break;
+    }
+  }
+  s = string_from_parts(out, (size_t) n);
+  free(out);
+  return s;
+}
+
 static Node* parse_array(Parser *p) {
   Node *n = node_new(p->arena, NODE_ARRAY, p->cur.line);
   parser_next(p);
@@ -242,7 +316,10 @@ static Node* parse_object(Parser *p) {
   while (!check(p, TOK_RBRACE)) {
     Node *pr = node_new(p->arena, NODE_PROPERTY, p->cur.line);
     if (check(p, TOK_STRING)) {
-      pr->as.property.key = string_from_parts(p->cur.start + 1, (size_t) (p->cur.length - 2));
+      pr->as.property.key = string_unescape(p, p->cur.start + 1, p->cur.length - 2);
+      parser_next(p);
+    } else if (check(p, TOK_NUMBER)) {
+      pr->as.property.key = token_string(&p->cur);
       parser_next(p);
     } else {
       pr->as.property.key = expect_ident(p, "property name");
@@ -260,9 +337,60 @@ static Node* parse_new(Parser *p) {
   Node *n = node_new(p->arena, NODE_NEW, p->cur.line);
   Node *callee = node_new(p->arena, NODE_IDENT, p->cur.line);
   parser_next(p);
+  if (check(p, TOK_LT)) {
+    /* new <T>[a, b, c]: a Vector literal. */
+    const char *start = p->cur.start;
+    const char *end;
+    Node *lit = node_new(p->arena, NODE_ARRAY, n->line);
+    String targ;
+    parse_generic_args(p, &end);
+    targ = string_from_parts(start, (size_t) (end - start));
+    lit->as.array.vtype = string_concat(GetStr("Vector."), targ);
+    if (!check(p, TOK_LBRACKET)) { error(p, "expected '[' after vector type"); }
+    parser_next(p);
+    while (!check(p, TOK_RBRACKET)) {
+      nodelist_push(p->arena, &lit->as.array.items, parse_expr(p, PREC_ASSIGN));
+      if (!match(p, TOK_COMMA)) { break; }
+    }
+    expect(p, TOK_RBRACKET, "']'");
+    return lit;
+  }
   callee->as.ident.name = parse_type_string(p);
   n->as.new_.callee = callee;
   if (check(p, TOK_LPAREN)) { n->as.new_.args = parse_args(p); }
+  return n;
+}
+
+/* /body/flags: rescanned from the '/' token, then built as new RegExp("body", "flags"). */
+static Node* parse_regex(Parser *p) {
+  Token tok = p->cur;
+  const char *q = tok.start + 1;
+  const char *body = q;
+  const char *flags;
+  int in_class = 0;
+  Node *n = node_new(p->arena, NODE_NEW, tok.line);
+  Node *callee = node_new(p->arena, NODE_IDENT, tok.line);
+  Node *src = node_new(p->arena, NODE_STRING, tok.line);
+  Node *fl = node_new(p->arena, NODE_STRING, tok.line);
+  while (*q && *q != '\n') {
+    if (*q == '\\' && q[1]) { q += 2; continue; }
+    if (*q == '[') { in_class = 1; }
+    else if (*q == ']') { in_class = 0; }
+    else if (*q == '/' && !in_class) { break; }
+    q++;
+  }
+  if (*q != '/') { error(p, "unterminated regular expression literal"); }
+  src->as.string.value = string_from_parts(body, (size_t) (q - body));
+  q++;
+  flags = q;
+  while (isalpha((unsigned char) *q)) { q++; }
+  fl->as.string.value = string_from_parts(flags, (size_t) (q - flags));
+  p->lx.p = q;
+  parser_next(p);
+  callee->as.ident.name = string_from_cstr("RegExp");
+  n->as.new_.callee = callee;
+  nodelist_push(p->arena, &n->as.new_.args, src);
+  nodelist_push(p->arena, &n->as.new_.args, fl);
   return n;
 }
 
@@ -270,6 +398,8 @@ static Node* parse_primary(Parser *p) {
   Token tok = p->cur;
   Node *n;
   switch (tok.type) {
+    case TOK_DIV: case TOK_DIV_ASSIGN:
+      return parse_regex(p);
     case TOK_NUMBER:
       n = node_new(p->arena, NODE_NUMBER, tok.line);
       n->as.number.value = tok.number;
@@ -277,7 +407,7 @@ static Node* parse_primary(Parser *p) {
       return n;
     case TOK_STRING:
       n = node_new(p->arena, NODE_STRING, tok.line);
-      n->as.string.value = string_from_parts(tok.start + 1, (size_t) (tok.length - 2));
+      n->as.string.value = string_unescape(p, tok.start + 1, tok.length - 2);
       parser_next(p);
       return n;
     case TOK_TRUE: case TOK_FALSE:
@@ -292,6 +422,10 @@ static Node* parse_primary(Parser *p) {
     case TOK_IDENT:
     case TOK_GET:
     case TOK_SET:
+    case TOK_EACH:
+    case TOK_INCLUDE:
+    case TOK_USE:
+    case TOK_NAMESPACE:
       n = node_new(p->arena, NODE_IDENT, tok.line);
       n->as.ident.name = token_string(&tok);
       parser_next(p);
@@ -411,7 +545,9 @@ static Node* parse_expr(Parser *p, int min_prec) {
     parser_next(p);
     {
       int next = is_assign_op(op) ? prec : prec + 1;
-      Node *rhs = parse_expr(p, next);
+      Node *rhs = (op == TOK_IS || op == TOK_AS || op == TOK_INSTANCEOF) && 
+        (check(p, TOK_IDENT) || check(p, TOK_MUL) || check(p, TOK_VOID))
+        ? parse_type_ref(p) : parse_expr(p, next);
       Node *n;
       if (is_assign_op(op)) {
         n = node_new(p->arena, NODE_ASSIGN, lhs->line);
@@ -443,7 +579,7 @@ static Node* parse_expr(Parser *p, int min_prec) {
 static Node* parse_exprstmt(Parser *p) {
   Node *n = node_new(p->arena, NODE_EXPRSTMT, p->cur.line);
   n->as.exprstmt.expr = parse_expr(p, PREC_COMMA);
-  expect(p, TOK_SEMI, "';'");
+  expect_semi(p);
   return n;
 }
 
@@ -476,7 +612,7 @@ static Node* parse_do(Parser *p) {
   expect(p, TOK_LPAREN, "'('");
   n->as.do_.cond = parse_expr(p, PREC_COMMA);
   expect(p, TOK_RPAREN, "')'");
-  expect(p, TOK_SEMI, "';'");
+  expect_semi(p);
   return n;
 }
 
@@ -487,15 +623,15 @@ static Node* parse_jump(Parser *p, NodeType type) {
     n->as.jump.label = token_string(&p->cur);
     parser_next(p);
   }
-  expect(p, TOK_SEMI, "';'");
+  expect_semi(p);
   return n;
 }
 
 static Node* parse_return(Parser *p) {
   Node *n = node_new(p->arena, NODE_RETURN, p->cur.line);
   parser_next(p);
-  if (!check(p, TOK_SEMI)) { n->as.ret.value = parse_expr(p, PREC_COMMA); }
-  expect(p, TOK_SEMI, "';'");
+  if (!check(p, TOK_SEMI) && !check(p, TOK_RBRACE) && p->cur.line == n->line) { n->as.ret.value = parse_expr(p, PREC_COMMA); }
+  expect_semi(p);
   return n;
 }
 
@@ -503,7 +639,7 @@ static Node* parse_throw(Parser *p) {
   Node *n = node_new(p->arena, NODE_THROW, p->cur.line);
   parser_next(p);
   n->as.throw_.value = parse_expr(p, PREC_COMMA);
-  expect(p, TOK_SEMI, "';'");
+  expect_semi(p);
   return n;
 }
 
@@ -569,7 +705,7 @@ static Node* parse_var_decls(Parser *p, int flags) {
 
 static Node* parse_var(Parser *p, int flags) {
   Node *n = parse_var_decls(p, flags);
-  expect(p, TOK_SEMI, "';'");
+  expect_semi(p);
   return n;
 }
 
@@ -586,7 +722,72 @@ static Node* parse_declaration(Parser *p) {
   return NULL;
 }
 
+static Node* parse_statement_inner(Parser *p);
+
+static void attach_doc(Parser *p, Node *n, const char *doc, int length) {
+  char *copy;
+  if (!p->keep_docs || !doc || !n || n->doc) { return; }
+  copy = arena_alloc(p->arena, (size_t) length + 1, 1);
+  if (!copy) { return; }
+  memcpy(copy, doc, (size_t) length);
+  copy[length] = '\0';
+  n->doc = copy;
+  n->doc_length = length;
+}
+
+/* Declarations carry the comment written right above them (the doc text). */
+static int is_documentable(NodeType t) {
+  return t == NODE_CLASS || t == NODE_INTERFACE || t == NODE_FUNCTION ||
+         t == NODE_VAR || t == NODE_PACKAGE;
+}
+
+/* [Embed(...)] style metadata before a declaration: skipped. True when the '[' at the
+** current token starts metadata rather than an array literal. */
+static int at_metadata(Parser *p) {
+  Lexer ahead;
+  Token t;
+  int depth = 0;
+  if (!check(p, TOK_LBRACKET)) { return 0; }
+  ahead = p->lx;
+  /* p->cur is '[': scan to the matching ']' */
+  depth = 1;
+  for (;;) {
+    t = lexer_next(&ahead);
+    if (t.type == TOK_EOF || t.type == TOK_ERROR) { return 0; }
+    if (t.type == TOK_LBRACKET) { depth++; }
+    else if (t.type == TOK_RBRACKET) { if (--depth == 0) { break; } }
+  }
+  t = lexer_next(&ahead);
+  switch (t.type) {
+    case TOK_PUBLIC: case TOK_PRIVATE: case TOK_PROTECTED: case TOK_INTERNAL: case TOK_STATIC:
+    case TOK_FINAL: case TOK_OVERRIDE: case TOK_NATIVE: case TOK_DYNAMIC: case TOK_CLASS:
+    case TOK_INTERFACE: case TOK_FUNCTION: case TOK_VAR: case TOK_CONST: case TOK_LBRACKET:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+static void skip_metadata(Parser *p) {
+  int depth = 0;
+  do {
+    if (check(p, TOK_LBRACKET)) { depth++; }
+    else if (check(p, TOK_RBRACKET)) { depth--; }
+    else if (check(p, TOK_EOF)) { error(p, "unterminated metadata tag"); }
+    parser_next(p);
+  } while (depth > 0);
+}
+
 static Node* parse_statement(Parser *p) {
+  const char *doc = p->cur.doc;
+  int doc_length = p->cur.doc_length;
+  Node *n = parse_statement_inner(p);
+  if (n && is_documentable(n->type)) { attach_doc(p, n, doc, doc_length); }
+  return n;
+}
+
+static Node* parse_statement_inner(Parser *p) {
+  while (at_metadata(p)) { skip_metadata(p); }
   if (is_modifier(p->cur.type)) { return parse_declaration(p); }
   switch (p->cur.type) {
     case TOK_LBRACE:   return parse_block(p);
@@ -606,10 +807,29 @@ static Node* parse_statement(Parser *p) {
     case TOK_BREAK:    return parse_jump(p, NODE_BREAK);
     case TOK_CONTINUE: return parse_jump(p, NODE_CONTINUE);
     case TOK_FUNCTION: return parse_function(p, 0, 1);
+    case TOK_USE: case TOK_NAMESPACE: {
+      /* namespaces are accepted and ignored: `namespace x = "uri";` and `use namespace x;` */
+      Node *n = node_new(p->arena, NODE_BLOCK, p->cur.line);
+      while (!check(p, TOK_SEMI) && !check(p, TOK_RBRACE) && !check(p, TOK_EOF) && p->cur.line == n->line) { parser_next(p); }
+      match(p, TOK_SEMI);
+      return n;
+    }
     case TOK_SEMI: {
       Node *n = node_new(p->arena, NODE_BLOCK, p->cur.line);
       parser_next(p);
       return n;
+    }
+    case TOK_IDENT: {
+      Lexer ahead = p->lx;
+      if (lexer_next(&ahead).type == TOK_COLON) {
+        Node *n = node_new(p->arena, NODE_LABEL, p->cur.line);
+        n->as.label.name = token_string(&p->cur);
+        parser_next(p);
+        parser_next(p);
+        n->as.label.target = parse_statement(p);
+        return n;
+      }
+      return parse_exprstmt(p);
     }
     default:
       return parse_exprstmt(p);
@@ -679,6 +899,12 @@ static NodeList parse_params(Parser *p) {
   return l;
 }
 
+static int uses_arguments(Node *n, void *ud) {
+  if (n->type == NODE_FUNCTION) { return 1; }
+  if (n->type == NODE_IDENT && string_equal_cstr(n->as.ident.name, "arguments")) { *(int*) ud = 1; }
+  return 0;
+}
+
 static Node* parse_function(Parser *p, int flags, int is_decl) {
   Node *n = node_new(p->arena, NODE_FUNCTION, p->cur.line);
   n->as.function.flags = flags;
@@ -705,6 +931,17 @@ static Node* parse_function(Parser *p, int flags, int is_decl) {
   n->as.function.rettype = parse_opt_type(p);
   if (check(p, TOK_LBRACE)) { n->as.function.body = parse_block(p); }
   else { expect(p, TOK_SEMI, "';' or '{'"); }
+  /* A parameterless function that reads `arguments` receives all its arguments as a rest array. */
+  if (n->as.function.body && n->as.function.params.count == 0) {
+    int uses = 0;
+    ast_walk(n->as.function.body, uses_arguments, &uses);
+    if (uses) {
+      Node *rest = node_new(p->arena, NODE_PARAM, n->line);
+      rest->as.param.name = string_from_cstr("arguments");
+      rest->as.param.rest = 1;
+      nodelist_push(p->arena, &n->as.function.params, rest);
+    }
+  }
   return n;
 }
 
@@ -748,6 +985,22 @@ static int parse_modifiers(Parser *p) {
   }
 }
 
+/* A class without an explicit constructor gets an empty public one. */
+static void add_default_constructor(Parser *p, Node *cls) {
+  NodeList *stmts = &cls->as.class_.body->as.block.stmts;
+  Node *ctor;
+  int i;
+  for (i = 0; i < stmts->count; i++) {
+    Node *m = stmts->items[i];
+    if (m->type == NODE_FUNCTION && string_equal(m->as.function.name, cls->as.class_.name)) { return; }
+  }
+  ctor = node_new(p->arena, NODE_FUNCTION, cls->line);
+  ctor->as.function.flags = MOD_PUBLIC;
+  ctor->as.function.name = cls->as.class_.name;
+  ctor->as.function.body = node_new(p->arena, NODE_BLOCK, cls->line);
+  nodelist_push(p->arena, stmts, ctor);
+}
+
 static Node* parse_class(Parser *p, int flags) {
   Node *n = node_new(p->arena, NODE_CLASS, p->cur.line);
   n->as.class_.flags = flags;
@@ -768,6 +1021,7 @@ static Node* parse_class(Parser *p, int flags) {
     } while (match(p, TOK_COMMA));
   }
   n->as.class_.body = parse_block(p);
+  add_default_constructor(p, n);
   return n;
 }
 
@@ -789,7 +1043,7 @@ static Node* parse_import(Parser *p) {
   Node *n = node_new(p->arena, NODE_IMPORT, p->cur.line);
   parser_next(p);
   n->as.import.name = parse_dotted_name(p);
-  expect(p, TOK_SEMI, "';'");
+  expect_semi(p);
   return n;
 }
 
@@ -802,8 +1056,20 @@ static Node* parse_package(Parser *p) {
   return n;
 }
 
+static Node* parse_toplevel_inner(Parser *p);
+
 static Node* parse_toplevel(Parser *p) {
-  int flags = parse_modifiers(p);
+  const char *doc = p->cur.doc;
+  int doc_length = p->cur.doc_length;
+  Node *n = parse_toplevel_inner(p);
+  if (n && is_documentable(n->type)) { attach_doc(p, n, doc, doc_length); }
+  return n;
+}
+
+static Node* parse_toplevel_inner(Parser *p) {
+  int flags;
+  while (at_metadata(p)) { skip_metadata(p); }
+  flags = parse_modifiers(p);
   switch (p->cur.type) {
     case TOK_PACKAGE:   return parse_package(p);
     case TOK_IMPORT:    return parse_import(p);

@@ -63,12 +63,16 @@ typedef struct Token {
   int length;
   int line;
   double number;
+  const char *doc;
+  int doc_length;
 } Token;
 
 typedef struct Lexer {
   const char *src;
   const char *p;
   int line;
+  const char *doc;
+  const char *doc_end;
 } Lexer;
 
 void lexer_init(Lexer *lx, const char *src);
@@ -340,27 +344,38 @@ void lexer_init(Lexer *lx, const char *src) {
   lx->src = src;
   lx->p = src;
   lx->line = 1;
+  lx->doc = NULL;
+  lx->doc_end = NULL;
 }
 
 Token lexer_next(Lexer *lx) {
   Token t;
   int c;
 
+  /* Every comment between two tokens is kept as one span, so a declaration
+  ** can pick up whatever was written right above it. */
+  lx->doc = NULL;
+  lx->doc_end = NULL;
+
   for (;;) {
     c = (unsigned char) *lx->p;
     if (c == ' ' || c == '\t' || c == '\r') { lx->p++; continue; }
     if (c == '\n') { lx->line++; lx->p++; continue; }
     if (c == '/' && lx->p[1] == '/') {
+      if (!lx->doc) { lx->doc = lx->p; }
       while (*lx->p && *lx->p != '\n') { lx->p++; }
+      lx->doc_end = lx->p;
       continue;
     }
     if (c == '/' && lx->p[1] == '*') {
+      if (!lx->doc) { lx->doc = lx->p; }
       lx->p += 2;
       while (*lx->p && !(lx->p[0] == '*' && lx->p[1] == '/')) {
         if (*lx->p == '\n') { lx->line++; }
         lx->p++;
       }
       if (*lx->p) { lx->p += 2; }
+      lx->doc_end = lx->p;
       continue;
     }
     break;
@@ -371,6 +386,8 @@ Token lexer_next(Lexer *lx) {
   t.length = 0;
   t.line = lx->line;
   t.number = 0;
+  t.doc = lx->doc;
+  t.doc_length = lx->doc ? (int) (lx->doc_end - lx->doc) : 0;
 
   if (c == '\0') { return make(t, lx, TOK_EOF); }
   if (is_ident_start(c)) { return scan_ident(lx, t); }

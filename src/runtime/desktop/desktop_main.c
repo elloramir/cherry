@@ -35,6 +35,8 @@
 
 #define CHERRY_PATHMAX 4096
 
+#include "../../cherry_doc.c"
+
 static const Cherry_TargetCallback desktop_callbacks[] = {
   { "onInit" }, { "onFrame" }, { "onEvent" }, { "onClose" }
 };
@@ -133,9 +135,11 @@ int main(int argc, char **argv) {
     "cherry <file.as> [-o out.wasm]     compile to wasm\n"
     "       cherry <file.wasm>                 run a wasm module\n"
     "       cherry run <file.as>               compile and run\n"
-    "       cherry build <file.as> [-o game]   build a standalone executable";
+    "       cherry build <file.as> [-o game]   build a standalone executable\n"
+    "       cherry doc <dir|file.as>... [-o docs/api]   generate Markdown API docs";
   arg_command(&ap, "run", "compile and run in the desktop runtime");
   arg_command(&ap, "build", "build a standalone executable");
+  arg_command(&ap, "doc", "generate the API reference (Markdown) from doc comments");
   arg_option(&ap, "--output", 'o', 1, "output file (wasm, or executable for build)");
   if (!arg_parse(&ap, argc, argv)) {
     return EXIT_FAILURE;
@@ -144,6 +148,11 @@ int main(int argc, char **argv) {
   cmd = ap.command;
   input = ap.npositionals ? ap.positionals[0] : NULL;
   output = arg_value(&ap, "--output");
+
+  if (cmd && strcmp(cmd, "doc") == 0) {
+    if (!ap.npositionals) { arg_usage(&ap); return EXIT_FAILURE; }
+    return cherry_doc(ap.positionals, ap.npositionals, output ? output : "docs/api") ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
 
   if (!input) {
     arg_usage(&ap);

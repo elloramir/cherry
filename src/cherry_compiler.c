@@ -25,6 +25,7 @@
 #include "common/cherry_string.c"
 #include "cherry_lexer.c"
 #include "cherry_ast.c"
+#include "cherry_walk.c"
 #include "cherry_parser.c"
 #include "cherry_sema.c"
 #include "cherry_wasm.c"
@@ -93,7 +94,7 @@ static void cherry_frontend(Arena *arena, Node **root, const char *input, int *e
   *root = program_new(arena);
   if (!parse_source(arena, *root, (const char*) cherry_lib_src, "<cherry>", 1)) { *errors = 1; return; }
   if (!parse_file(arena, *root, input)) { *errors = 1; return; }
-  if (sema_run(arena, *root, input)) { *errors = 1; }
+  *errors = sema_run(arena, *root, input);
 }
 
 unsigned char* cherry_compile(const char *input, size_t *out_size, int *errors,

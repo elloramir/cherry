@@ -43,6 +43,7 @@ struct Field {
   int global_index;
   int has_const;
   double const_value;
+  Node *init;
 };
 
 struct Method {
@@ -78,6 +79,10 @@ struct Type {
   TypeKind kind;
   String name;
   ClassInfo *info;
+  String pkg;
+  int is_lib;
+  int declared;
+  int line;
 };
 
 typedef enum { SYM_VAR, SYM_CONST, SYM_PARAM, SYM_FUNC, SYM_CLASS } SymKind;
@@ -98,6 +103,13 @@ typedef struct Scope {
   int is_var_scope;
 } Scope;
 
+typedef struct PendingInst {
+  Type *t;
+  Node *tmpl;
+  Node *pkg;
+  String arg;
+} PendingInst;
+
 typedef struct Sema {
   Arena *arena;
   const char *filename;
@@ -117,6 +129,19 @@ typedef struct Sema {
   String *cur_ta;
   Type *elem_type;
   int errors;
+  int fn_depth;
+  int in_callee;
+  int in_lib;
+  int cur_line;
+  Node *cur_pkgnode;
+  String cur_pkg;
+  String *imports;
+  int nimports;
+  Node **tmpl_pkg;
+  int in_decl;
+  PendingInst *pending;
+  int npending;
+  int cpending;
 } Sema;
 
 NodeList sema_inst_list;
@@ -147,6 +172,28 @@ static void sema_error(Sema *s, Node *n, const char *fmt, ...) {
   va_end(ap);
   fprintf(stderr, "%s:%d: error: %s\n", s->filename, n ? n->line : 0, msg);
   s->errors++;
+}
+
+static int types_numeric(Type *t) {
+  return t->kind == TYPE_INT || t->kind == TYPE_UINT || t->kind == TYPE_NUMBER;
+}
+
+/* Static constants of the built-in value types (Number.MAX_VALUE, int.MIN_VALUE, ...). */
+static int builtin_const(String owner, String member, double *out) {
+  if (string_equal_cstr(owner, "Number")) {
+    if (string_equal_cstr(member, "MAX_VALUE")) { *out = 1.7976931348623157e308; return 1; }
+    if (string_equal_cstr(member, "MIN_VALUE")) { *out = 5e-324; return 1; }
+    if (string_equal_cstr(member, "NaN")) { *out = 0.0 / 0.0; return 1; }
+    if (string_equal_cstr(member, "POSITIVE_INFINITY")) { *out = 1.0 / 0.0; return 1; }
+    if (string_equal_cstr(member, "NEGATIVE_INFINITY")) { *out = -1.0 / 0.0; return 1; }
+  } else if (string_equal_cstr(owner, "int")) {
+    if (string_equal_cstr(member, "MAX_VALUE")) { *out = 2147483647.0; return 1; }
+    if (string_equal_cstr(member, "MIN_VALUE")) { *out = -2147483648.0; return 1; }
+  } else if (string_equal_cstr(owner, "uint")) {
+    if (string_equal_cstr(member, "MAX_VALUE")) { *out = 4294967295.0; return 1; }
+    if (string_equal_cstr(member, "MIN_VALUE")) { *out = 0.0; return 1; }
+  }
+  return 0;
 }
 
 static Type* builtin_type(String name) {
@@ -242,6 +289,7 @@ static Node* clone_subst(Sema *s, Node *n) {
       c->as.interface_.body = clone_subst(s, n->as.interface_.body);
       break;
     case NODE_FUNCTION:
+      c->is_closure = n->is_closure;
       c->as.function.name = n->as.function.name;
       c->as.function.flags = n->as.function.flags;
       c->as.function.params = clone_list(s, &n->as.function.params);
@@ -311,17 +359,20 @@ static Node* clone_subst(Sema *s, Node *n) {
       c->as.catch_.type = subst_type(s, n->as.catch_.type);
       c->as.catch_.body = clone_subst(s, n->as.catch_.body);
       break;
-    case NODE_LABEL: c->as.label.target = clone_subst(s, n->as.label.target); break;
+    case NODE_LABEL:
+      c->as.label.name = n->as.label.name;
+      c->as.label.target = clone_subst(s, n->as.label.target);
+      break;
     case NODE_NUMBER: c->as.number.value = n->as.number.value; break;
     case NODE_STRING: c->as.string.value = n->as.string.value; break;
     case NODE_BOOL: c->as.bool_.value = n->as.bool_.value; break;
     case NODE_IDENT: c->as.ident.name = subst_type(s, n->as.ident.name); break;
-    case NODE_UNARY:
+    case NODE_UNARY: case NODE_UPDATE:
       c->as.unary.op = n->as.unary.op;
       c->as.unary.prefix = n->as.unary.prefix;
       c->as.unary.operand = clone_subst(s, n->as.unary.operand);
       break;
-    case NODE_BINARY:
+    case NODE_BINARY: case NODE_LOGICAL:
       c->as.binary.op = n->as.binary.op;
       c->as.binary.left = clone_subst(s, n->as.binary.left);
       c->as.binary.right = clone_subst(s, n->as.binary.right);
@@ -337,7 +388,10 @@ static Node* clone_subst(Sema *s, Node *n) {
       c->as.cond.else_ = clone_subst(s, n->as.cond.else_);
       break;
     case NODE_SEQ: c->as.seq.items = clone_list(s, &n->as.seq.items); break;
-    case NODE_ARRAY: c->as.array.items = clone_list(s, &n->as.array.items); break;
+    case NODE_ARRAY:
+      c->as.array.items = clone_list(s, &n->as.array.items);
+      c->as.array.vtype = subst_type(s, n->as.array.vtype);
+      break;
     case NODE_OBJECT: c->as.object.props = clone_list(s, &n->as.object.props); break;
     case NODE_PROPERTY:
       c->as.property.key = n->as.property.key;
@@ -365,18 +419,157 @@ static Node* clone_subst(Sema *s, Node *n) {
   return c;
 }
 
+static Type* type_ref_impl(Sema *s, String name, int force_new);
+
 static Type* type_ref(Sema *s, String name) {
-  Type *t;
-  int i;
-  if (name.size == 0) { return &t_unknown; }
-  t = builtin_type(name);
-  if (t) { return t; }
-  for (i = 0; i < s->type_count; i++) {
-    if (string_equal(s->types[i]->name, name)) { return s->types[i]; }
+  return type_ref_impl(s, name, 0);
+}
+
+/* The class declared under `name` in the package being analyzed. */
+static Type* type_decl(Sema *s, String name) {
+  return type_ref_impl(s, name, 1);
+}
+
+/* Switches to a package: its name and the classes its `import` statements make visible. */
+static void enter_package(Sema *s, Node *pkg) {
+  int i, n = 0;
+  s->cur_pkgnode = pkg;
+  s->cur_pkg.size = 0;
+  s->cur_pkg.c_str = NULL;
+  s->nimports = 0;
+  s->imports = NULL;
+  if (!pkg) { return; }
+  s->cur_pkg = pkg->as.package.name;
+  if (!pkg->as.package.body || pkg->as.package.body->type != NODE_BLOCK) { return; }
+  for (i = 0; i < pkg->as.package.body->as.block.stmts.count; i++) {
+    if (pkg->as.package.body->as.block.stmts.items[i]->type == NODE_IMPORT) { n++; }
   }
-  t = arena_alloc_t(s->arena, Type);
+  if (!n) { return; }
+  s->imports = arena_alloc(s->arena, sizeof(String) * (size_t) n, ARENA_ALIGN);
+  for (i = 0; i < pkg->as.package.body->as.block.stmts.count; i++) {
+    Node *st = pkg->as.package.body->as.block.stmts.items[i];
+    if (st->type == NODE_IMPORT) { s->imports[s->nimports++] = st->as.import.name; }
+  }
+}
+
+static Type* find_exact(Sema *s, String pkg, String name) {
+  int i;
+  for (i = 0; i < s->type_count; i++) {
+    if (string_equal(s->types[i]->name, name) && string_equal(s->types[i]->pkg, pkg)) { return s->types[i]; }
+  }
+  return NULL;
+}
+
+/* Position of the dot that separates a package from a class name ("a.b.C" -> 3), or -1. */
+static int qualifier_dot(String name) {
+  int k, last = -1;
+  for (k = 0; k < (int) name.size; k++) {
+    if (name.c_str[k] == '.') {
+      if (k + 1 < (int) name.size && name.c_str[k + 1] == '<') { break; }
+      last = k;
+    }
+  }
+  return last;
+}
+
+/* Calls visit(pkg, simple) for every package a plain class name can come from, in priority order. */
+typedef void* (*CandidateFn)(Sema *s, String pkg, String name, void *ud);
+
+static void* visible_lookup(Sema *s, String name, CandidateFn fn, void *ud) {
+  void *r;
+  int i, dot = qualifier_dot(name);
+  if (dot >= 0) {
+    String pkg = string_from_parts(name.c_str, (size_t) dot);
+    String simple = string_from_parts(name.c_str + dot + 1, name.size - (size_t) dot - 1);
+    return fn(s, pkg, simple, ud);
+  }
+  r = fn(s, s->cur_pkg, name, ud);
+  if (r) { return r; }
+  for (i = 0; i < s->nimports; i++) {
+    String imp = s->imports[i];
+    size_t pl;
+    if (imp.size > 2 && imp.c_str[imp.size - 1] == '*' && imp.c_str[imp.size - 2] == '.') {
+      r = fn(s, string_from_parts(imp.c_str, imp.size - 2), name, ud);
+    } else {
+      int d = qualifier_dot(imp);
+      if (d < 0) { continue; }
+      pl = (size_t) d;
+      if (imp.size - pl - 1 != name.size || memcmp(imp.c_str + pl + 1, name.c_str, name.size) != 0) { continue; }
+      r = fn(s, string_from_parts(imp.c_str, pl), name, ud);
+    }
+    if (r) { return r; }
+  }
+  return fn(s, GetStr(""), name, ud);
+}
+
+static void* cand_type(Sema *s, String pkg, String name, void *ud) {
+  (void) ud;
+  return find_exact(s, pkg, name);
+}
+
+static Type* resolve_visible(Sema *s, String name) {
+  return (Type*) visible_lookup(s, name, cand_type, NULL);
+}
+
+static void* cand_template(Sema *s, String pkg, String name, void *ud) {
+  int k;
+  (void) ud;
+  for (k = 0; k < s->ntemplates; k++) {
+    if (string_equal(s->templates[k]->as.class_.name, name) && string_equal(s->tmpl_pkg[k] ? s->tmpl_pkg[k]->as.package.name : GetStr(""), pkg)) {
+      return (void*) (long) (k + 1);
+    }
+  }
+  return NULL;
+}
+
+/* "pkg.Name" for a class, or just "Name" for one in the top level package. */
+static String type_fullname(Type *t) {
+  if (t->pkg.size == 0) { return t->name; }
+  return string_concat(string_concat(t->pkg, GetStr(".")), t->name);
+}
+
+static void instantiate_generic(Sema *s, Type *t, Node *tmpl, Node *tmpl_pkg, String arg) {
+  NodeList *saved_tp = s->cur_tp;
+  String *saved_ta = s->cur_ta;
+  String *ta = arena_alloc(s->arena, sizeof(String), ARENA_ALIGN);
+  Node *saved_pkg = s->cur_pkgnode;
+  int saved_lib = s->in_lib;
+  Node *clone;
+  t->declared = 1;
+  t->is_lib = tmpl->is_lib;
+  s->in_lib = tmpl->is_lib;
+  ta[0] = arg;
+  s->cur_tp = &tmpl->as.class_.tparams;
+  s->cur_ta = ta;
+  clone = clone_subst(s, tmpl);
+  clone->as.class_.name = t->name;
+  clone->as.class_.tparams.count = 0;
+  nodelist_push(s->arena, &sema_inst_list, clone);
+  s->cur_tp = saved_tp;
+  s->cur_ta = saved_ta;
+  /* the body is analyzed where the template was written */
+  enter_package(s, tmpl_pkg);
+  {
+    Type *saved_elem = s->elem_type;
+    enter_package(s, saved_pkg);
+    s->elem_type = type_ref(s, arg);
+    enter_package(s, tmpl_pkg);
+    sema_class(s, clone, 0);
+    s->elem_type = saved_elem;
+  }
+  enter_package(s, saved_pkg);
+  s->in_lib = saved_lib;
+  t->info->is_interface = 0;
+}
+
+static Type* new_type(Sema *s, String pkg, String name, int declared) {
+  Type *t = arena_alloc_t(s->arena, Type);
   t->kind = TYPE_CLASS;
+  t->is_lib = s->in_lib;
+  t->declared = declared;
+  t->line = s->cur_line;
   t->name = name;
+  t->pkg = pkg;
   t->info = arena_alloc_t(s->arena, ClassInfo);
   memset(t->info, 0, sizeof(ClassInfo));
   t->info->type = t;
@@ -389,50 +582,64 @@ static Type* type_ref(Sema *s, String name) {
     s->type_cap = cap;
   }
   s->types[s->type_count++] = t;
-  {
-    const char *dot = NULL;
-    int k, len = (int) name.size;
-    for (k = 0; k + 1 < len; k++) {
-      if (name.c_str[k] == '.' && name.c_str[k + 1] == '<') { dot = name.c_str + k; break; }
+  return t;
+}
+
+/* A generic instance such as "List.<Vec2>": the argument is made canonical (qualified) in the
+** current package so every spelling gives the same type. */
+static Type* generic_ref(Sema *s, String name, const char *dot) {
+  String base = string_from_parts(name.c_str, (size_t) (dot - name.c_str));
+  const char *a = dot + 2;
+  String arg = string_from_parts(a, (size_t) (name.c_str + name.size - a - 1));
+  void *found = visible_lookup(s, base, cand_template, NULL);
+  int k;
+  Node *tmpl, *tmpl_pkg;
+  String canon, instance, simple_base;
+  Type *t, *argt;
+  if (!found) { return new_type(s, s->cur_pkg, name, 0); }
+  k = (int) (long) found - 1;
+  tmpl = s->templates[k];
+  tmpl_pkg = s->tmpl_pkg[k];
+  argt = builtin_type(arg) ? NULL : type_ref(s, arg);
+  canon = (argt && argt->kind == TYPE_CLASS) ? type_fullname(argt) : arg;
+  simple_base = tmpl->as.class_.name;
+  instance = string_concat(string_concat(string_concat(simple_base, GetStr(".<")), canon), GetStr(">"));
+  t = find_exact(s, tmpl_pkg ? tmpl_pkg->as.package.name : GetStr(""), instance);
+  if (t) { return t; }
+  t = new_type(s, tmpl_pkg ? tmpl_pkg->as.package.name : GetStr(""), instance, 0);
+  if (s->in_decl) {
+    instantiate_generic(s, t, tmpl, tmpl_pkg, canon);
+  } else {
+    if (s->npending == s->cpending) {
+      s->cpending = s->cpending ? s->cpending * 2 : 8;
+      s->pending = realloc(s->pending, sizeof(PendingInst) * (size_t) s->cpending);
     }
-    if (dot) {
-      String base = string_from_parts(name.c_str, (size_t) (dot - name.c_str));
-      Node *tmpl = NULL;
-      String argbuf;
-      NodeList *tp;
-      for (k = 0; k < s->ntemplates; k++) {
-        if (string_equal(s->templates[k]->as.class_.name, base)) { tmpl = s->templates[k]; break; }
-      }
-      if (tmpl) {
-        const char *a = dot + 2;
-        const char *ae = name.c_str + name.size;
-        String arg = string_from_parts(a, (size_t) (ae - a - 1));
-        NodeList *saved_tp = s->cur_tp;
-        String *saved_ta = s->cur_ta;
-        String *ta = arena_alloc(s->arena, sizeof(String), ARENA_ALIGN);
-        Node *clone;
-        ta[0] = arg;
-        (void) argbuf;
-        tp = &tmpl->as.class_.tparams;
-        s->cur_tp = tp;
-        s->cur_ta = ta;
-        clone = clone_subst(s, tmpl);
-        clone->as.class_.name = name;
-        clone->as.class_.tparams.count = 0;
-        nodelist_push(s->arena, &sema_inst_list, clone);
-        s->cur_tp = saved_tp;
-        s->cur_ta = saved_ta;
-        {
-          Type *saved_elem = s->elem_type;
-          s->elem_type = type_ref(s, arg);
-          sema_class(s, clone, 0);
-          s->elem_type = saved_elem;
-        }
-        t->info->is_interface = 0;
-      }
-    }
+    s->pending[s->npending].t = t;
+    s->pending[s->npending].tmpl = tmpl;
+    s->pending[s->npending].pkg = tmpl_pkg;
+    s->pending[s->npending].arg = canon;
+    s->npending++;
   }
   return t;
+}
+
+static Type* type_ref_impl(Sema *s, String name, int force_new) {
+  Type *t;
+  int k, len = (int) name.size;
+  if (name.size == 0) { return &t_unknown; }
+  t = builtin_type(name);
+  if (t) { return t; }
+  for (k = 0; k + 1 < len; k++) {
+    if (name.c_str[k] == '.' && name.c_str[k + 1] == '<') { return generic_ref(s, name, name.c_str + k); }
+  }
+  if (force_new) {
+    t = find_exact(s, s->cur_pkg, name);
+    if (t) { t->declared = 1; return t; }
+    return new_type(s, s->cur_pkg, name, 1);
+  }
+  t = resolve_visible(s, name);
+  if (t) { return t; }
+  return new_type(s, s->cur_pkg, name, 0);
 }
 
 static Scope* scope_push(Sema *s, int is_var_scope) {
@@ -504,6 +711,12 @@ static void hoist_vars(Sema *s, Node *n) {
           type_ref(s, d->as.vardecl.type), d, n->as.var.flags);
       }
       break;
+    case NODE_FUNCTION:
+      if (n->as.function.name.size) {
+        n->is_closure = 1;
+        declare(s, n->as.function.name, SYM_VAR, &t_func, n, 0);
+      }
+      break;
     case NODE_BLOCK:
       for (i = 0; i < n->as.block.stmts.count; i++) { hoist_vars(s, n->as.block.stmts.items[i]); }
       break;
@@ -558,21 +771,24 @@ static int types_compat(Type *a, Type *b) {
 static void validate_call(Sema *s, Node *at, NodeList *args, Node *decl) {
   NodeList *params;
   int required = 0;
+  int nfixed;
   int i;
   if (!decl || decl->type != NODE_FUNCTION) { return; }
   params = &decl->as.function.params;
-  for (i = 0; i < params->count; i++) {
+  nfixed = params->count;
+  if (nfixed && params->items[nfixed - 1]->as.param.rest) { nfixed--; }
+  for (i = 0; i < nfixed; i++) {
     if (!params->items[i]->as.param.value) { required++; }
   }
   if (args->count < required) {
     sema_error(s, at, "too few arguments: expected at least %d, got %d",
       required, args->count);
   }
-  if (args->count > params->count) {
+  if (args->count > nfixed && nfixed == params->count) {
     sema_error(s, at, "too many arguments: expected %d, got %d",
       params->count, args->count);
   }
-  for (i = 0; i < args->count && i < params->count; i++) {
+  for (i = 0; i < args->count && i < nfixed; i++) {
     Type *got = (Type*) args->items[i]->stype;
     Type *want = (Type*) params->items[i]->stype;
     if (!types_compat(want, got)) {
@@ -625,13 +841,15 @@ static void sema_function(Sema *s, Node *n) {
   hoist_vars(s, n->as.function.body);
   for (i = 0; i < n->as.function.params.count; i++) {
     Node *p = n->as.function.params.items[i];
-    Type *pt = type_ref(s, p->as.param.type);
+    Type *pt = p->as.param.rest ? type_ref(s, GetStr("Array")) : type_ref(s, p->as.param.type);
     p->stype = pt;
     if (p->as.param.value) { sema_expr(s, p->as.param.value); }
     declare(s, p->as.param.name, SYM_PARAM, pt, p, 0);
   }
   s->ret = ret;
+  s->fn_depth++;
   sema_stmt(s, n->as.function.body);
+  s->fn_depth--;
   s->ret = saved_ret;
   scope_pop(s);
 }
@@ -739,10 +957,21 @@ static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int 
   f->global_index = -1;
   f->has_const = 0;
   f->const_value = 0;
+  f->init = NULL;
   if (flags & MOD_STATIC) { f->offset = -1; return f; }
   f->offset = ci->size;
   ci->size += type_size(t) > 4 ? 8 : 4;
   return f;
+}
+
+/* Instances of a dynamic class carry a property bag for names the class does not declare. */
+static void add_dynamic_bag(Sema *s, ClassInfo *ci, int class_flags) {
+  int i;
+  if (!(class_flags & MOD_DYNAMIC)) { return; }
+  for (i = 0; i < ci->field_count; i++) {
+    if (string_equal_cstr(ci->fields[i].name, "__dyn")) { return; }
+  }
+  class_add_field(s, ci, GetStr("__dyn"), type_ref(s, GetStr("Object")), MOD_PUBLIC);
 }
 
 static int slot_of(Sema *s, String name) {
@@ -775,7 +1004,12 @@ static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, No
   m->type = t;
   m->decl = decl;
   m->flags = flags;
-  m->slot = (flags & MOD_STATIC) ? -1 : slot_of(s, name);
+  if (flags & MOD_STATIC) { m->slot = -1; }
+  else if (flags & (MOD_GET | MOD_SET)) {
+    /* a getter and a setter of the same name need distinct vtable slots */
+    String slot_name = string_concat(string_from_cstr((flags & MOD_GET) ? "get " : "set "), name);
+    m->slot = slot_of(s, slot_name);
+  } else { m->slot = slot_of(s, name); }
   m->func_index = -1;
   m->owner = ci->type;
   return m;
@@ -783,18 +1017,8 @@ static Method* class_add_method(Sema *s, ClassInfo *ci, String name, Type *t, No
 
 static void sema_class(Sema *s, Node *n, int is_interface) {
   Type *ct;
-  if (!is_interface && n->as.class_.tparams.count > 0) {
-    if (s->ntemplates == s->ctem) {
-      int cap = s->ctem ? s->ctem * 2 : 8;
-      Node **items = arena_alloc(s->arena, sizeof(Node*) * (size_t) cap, ARENA_ALIGN);
-      if (s->ntemplates) { memcpy(items, s->templates, sizeof(Node*) * (size_t) s->ntemplates); }
-      s->templates = items;
-      s->ctem = cap;
-    }
-    s->templates[s->ntemplates++] = n;
-    return;
-  }
-  ct = type_ref(s, is_interface ? n->as.interface_.name : n->as.class_.name);
+  if (!is_interface && n->as.class_.tparams.count > 0) { return; }
+  ct = type_decl(s, is_interface ? n->as.interface_.name : n->as.class_.name);
   Type *saved_self = s->self;
   ClassInfo *ci = ct->info;
   NodeList *list = is_interface ? &n->as.interface_.extends : &n->as.class_.interfaces;
@@ -806,7 +1030,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
     is_interface ? n->as.interface_.flags : n->as.class_.flags);
   if (!is_interface && n->as.class_.superclass) {
     ci->super = type_ref(s, n->as.class_.superclass->as.ident.name);
-    ci->size = ci->super && ci->super->info ? ci->super->info->size : 0;
+    if (!ci->field_count) { ci->size = ci->super && ci->super->info ? ci->super->info->size : 0; }
   }
   for (i = 0; i < list->count; i++) {
     Type *it = type_ref(s, list->items[i]->as.ident.name);
@@ -830,6 +1054,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
           Field *fld;
           d->stype = ft;
           fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
+          fld->init = d->as.vardecl.init;
           if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
             Node *iv = d->as.vardecl.init;
             if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
@@ -842,6 +1067,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
       }
     }
   }
+  if (!is_interface) { add_dynamic_bag(s, ci, n->as.class_.flags); }
   scope_push(s, 1);
   s->self = ct;
   for (i = 0; i < ci->field_count; i++) {
@@ -867,8 +1093,10 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
 
 static void sema_decl(Sema *s, Node *n) {
   int i;
+  if (n) { s->cur_line = n->line; }
   switch (n->type) {
     case NODE_PACKAGE:
+      enter_package(s, n);
       if (n->as.package.body && n->as.package.body->type == NODE_BLOCK) {
         for (i = 0; i < n->as.package.body->as.block.stmts.count; i++) {
           sema_decl(s, n->as.package.body->as.block.stmts.items[i]);
@@ -884,7 +1112,7 @@ static void sema_decl(Sema *s, Node *n) {
       sema_class(s, n, 1);
       break;
     case NODE_FUNCTION:
-      if (n->as.function.name.size) {
+      if (n->as.function.name.size && !n->is_closure) {
         declare(s, n->as.function.name, SYM_FUNC,
           type_ref(s, n->as.function.rettype), n, n->as.function.flags);
       }
@@ -902,6 +1130,7 @@ static void sema_decl(Sema *s, Node *n) {
 static void sema_stmt(Sema *s, Node *n) {
   int i;
   if (!n) { return; }
+  s->cur_line = n->line;
   switch (n->type) {
     case NODE_PROGRAM:
       for (i = 0; i < n->as.program.body.count; i++) { sema_decl(s, n->as.program.body.items[i]); }
@@ -985,6 +1214,9 @@ static void sema_stmt(Sema *s, Node *n) {
       }
       sema_stmt(s, n->as.try_.finally_);
       break;
+    case NODE_LABEL:
+      sema_stmt(s, n->as.label.target);
+      break;
     case NODE_BREAK:
     case NODE_CONTINUE:
       break;
@@ -1000,12 +1232,45 @@ static void sema_stmt(Sema *s, Node *n) {
   }
 }
 
+/* Text suggesting the import for a class that exists in another package. */
+static const char* import_hint(Sema *s, String name, char *buf, size_t cap) {
+  int i;
+  for (i = 0; i < s->type_count; i++) {
+    Type *t = s->types[i];
+    if (t->kind == TYPE_CLASS && t->declared && t->pkg.size && string_equal(t->name, name)) {
+      snprintf(buf, cap, " (missing 'import %s.%s;'?)", t->pkg.c_str, t->name.c_str);
+      return buf;
+    }
+  }
+  buf[0] = '\0';
+  return buf;
+}
+
 static Type* sema_expr(Sema *s, Node *n) {
+  if (n) { s->cur_line = n->line; }
   Type *t;
   if (!n) { return &t_unknown; }
   t = sema_expr_impl(s, n);
   n->stype = t;
   return t;
+}
+
+/* a.b.C written as expressions -> "a.b.C"; fails when the chain contains anything else */
+static int flatten_name(Node *n, char *buf, int cap) {
+  int len;
+  if (n->type == NODE_IDENT) {
+    if ((int) n->as.ident.name.size + 1 > cap) { return -1; }
+    memcpy(buf, n->as.ident.name.c_str, n->as.ident.name.size);
+    buf[n->as.ident.name.size] = '\0';
+    return (int) n->as.ident.name.size;
+  }
+  if (n->type != NODE_MEMBER) { return -1; }
+  len = flatten_name(n->as.member.obj, buf, cap);
+  if (len < 0 || len + 1 + (int) n->as.member.name.size + 1 > cap) { return -1; }
+  buf[len] = '.';
+  memcpy(buf + len + 1, n->as.member.name.c_str, n->as.member.name.size);
+  buf[len + 1 + n->as.member.name.size] = '\0';
+  return len + 1 + (int) n->as.member.name.size;
 }
 
 static Type* sema_expr_impl(Sema *s, Node *n) {
@@ -1016,7 +1281,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_BOOL:   return &t_bool;
     case NODE_NULL:   return &t_null;
     case NODE_ARRAY: {
-      Type *at = type_ref(s, GetStr("Array"));
+      Type *at = n->as.array.vtype.size ? type_ref(s, n->as.array.vtype) : type_ref(s, GetStr("Array"));
       for (i = 0; i < n->as.array.items.count; i++) { sema_expr(s, n->as.array.items.items[i]); }
       return at;
     }
@@ -1030,31 +1295,107 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_THIS:  return s->self ? s->self : &t_object;
     case NODE_SUPER: return s->self ? s->self : &t_object;
     case NODE_IDENT: {
+      int in_callee = s->in_callee;
       Symbol *sym = lookup(s, n->as.ident.name);
+      s->in_callee = 0;
+      /* class names go through the package-aware type lookup, not the flat symbol table */
+      if (sym && sym->kind == SYM_CLASS) { sym = NULL; }
       if (!sym) {
         if (s->self) {
           Field *f = class_find_field(s->self, n->as.ident.name);
+          Method *im;
           if (f) { return f->type; }
+          im = class_find_method(s->self, n->as.ident.name);
+          if (im) { return in_callee ? im->type : &t_func; }
+          im = class_find_accessor(s->self, n->as.ident.name, MOD_GET);
+          if (im) { return im->type; }
+        }
+        if (string_equal_cstr(n->as.ident.name, "NaN") ||
+            string_equal_cstr(n->as.ident.name, "Infinity")) { return &t_number; }
+        {
+          Type *ct = resolve_visible(s, n->as.ident.name);
+          if (ct && ct->kind == TYPE_CLASS && ct->declared) { return ct; }
         }
         if (builtin_type(n->as.ident.name)) { return &t_object; }
-        sema_error(s, n, "undefined identifier '%s'", n->as.ident.name.c_str);
+        {
+          char hint[160];
+          sema_error(s, n, "undefined identifier '%s'%s", n->as.ident.name.c_str,
+            import_hint(s, n->as.ident.name, hint, sizeof hint));
+        }
         return &t_unknown;
+      }
+      if (sym->kind == SYM_FUNC && s->self) {
+        Method *g = class_find_accessor(s->self, n->as.ident.name, MOD_GET);
+        if (g) { return g->type; }
+      }
+      if (sym->kind == SYM_FUNC && s->self && string_equal(n->as.ident.name, s->self->name) && !in_callee) {
+        /* The class's own name (Date.parse inside Date), not its constructor. */
+        return s->self;
+      }
+      if (sym->kind == SYM_FUNC && !in_callee && sym->decl && sym->decl->type == NODE_FUNCTION) {
+        return &t_func;
       }
       return sym->type;
     }
     case NODE_FUNCTION:
+      n->is_closure = 1;
       sema_function(s, n);
       return &t_func;
     case NODE_MEMBER: {
-      Type *o = sema_expr(s, n->as.member.obj);
+      int in_callee = s->in_callee;
+      Type *o;
       Field *f;
-      if (o == &t_string) {
+      s->in_callee = 0;
+      if (n->as.member.obj->type == NODE_MEMBER || n->as.member.obj->type == NODE_IDENT) {
+        /* pkg.sub.Class used as an expression: rewrite the chain into a plain class reference */
+        char qn[256];
+        if (flatten_name(n, qn, (int) sizeof qn) > 0) {
+          Node *root = n;
+          Symbol *rs;
+          while (root->type == NODE_MEMBER) { root = root->as.member.obj; }
+          rs = lookup(s, root->as.ident.name);
+          if ((!rs || rs->kind == SYM_CLASS) && !(s->self && class_find_field(s->self, root->as.ident.name))) {
+            Type *qt = resolve_visible(s, string_from_cstr(qn));
+            if (qt && qt->kind == TYPE_CLASS && qt->declared && qualifier_dot(string_from_cstr(qn)) >= 0) {
+              n->type = NODE_IDENT;
+              n->as.ident.name = string_from_cstr(qn);
+              return qt;
+            }
+          }
+        }
+      }
+      if (n->as.member.obj->type == NODE_IDENT) {
+        double cv;
+        String on = n->as.member.obj->as.ident.name;
+        if (!lookup(s, on) || lookup(s, on)->decl == NULL) {
+          if (builtin_const(on, n->as.member.name, &cv)) { return &t_number; }
+          if (string_equal_cstr(on, "String")) {
+            char buf[128];
+            Symbol *sym;
+            snprintf(buf, sizeof(buf), "String_%.100s", n->as.member.name.c_str);
+            sym = lookup(s, string_from_parts(buf, strlen(buf)));
+            if (sym) { return sym->type; }
+          }
+        }
+      }
+      o = sema_expr(s, n->as.member.obj);
+      if (o == &t_string || types_numeric(o)) {
         char buf[128];
         Symbol *sym;
-        if (string_equal_cstr(n->as.member.name, "length")) { return &t_int; }
-        snprintf(buf, sizeof(buf), "str_%.100s", n->as.member.name.c_str);
+        if (o == &t_string && string_equal_cstr(n->as.member.name, "length")) { return &t_int; }
+        snprintf(buf, sizeof(buf), "%s_%.100s", o == &t_string ? "str" : "num", n->as.member.name.c_str);
         sym = lookup(s, string_from_parts(buf, strlen(buf)));
         if (sym) { return sym->type; }
+      }
+      if ((o->kind == TYPE_FUNCTION || o->kind == TYPE_ANY) && in_callee &&
+          (string_equal_cstr(n->as.member.name, "call") || string_equal_cstr(n->as.member.name, "apply"))) {
+        return &t_any;
+      }
+      if (string_equal_cstr(n->as.member.name, "hasOwnProperty") && in_callee && !class_find_method(o, n->as.member.name)) {
+        return &t_bool;
+      }
+      if (string_equal_cstr(n->as.member.name, "toString") && in_callee && !class_find_method(o, n->as.member.name)) {
+        return &t_string;
       }
       f = class_find_field(o, n->as.member.name);
       if (f) { return f->type; }
@@ -1064,7 +1405,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       }
       {
         Method *m = class_find_method(o, n->as.member.name);
-        if (m) { return m->type; }
+        if (m) { return in_callee ? m->type : &t_func; }
       }
       {
         Method *gk = class_find_method(o, GetStr("__getKey"));
@@ -1074,6 +1415,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         Field *self = s->self ? class_find_field(s->self, n->as.member.name) : NULL;
         if (self) { return self->type; }
       }
+      if (o->kind == TYPE_ANY) { return &t_any; }
+      if (o->kind == TYPE_CLASS && class_find_field(o, GetStr("__dyn"))) { return &t_any; }
       return &t_unknown;
     }
     case NODE_INDEX: {
@@ -1082,6 +1425,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       sema_expr(s, n->as.index.index);
       m = class_find_method(o, GetStr("__get"));
       if (m) { return m->type; }
+      if (o->kind == TYPE_ANY) { return &t_any; }
       return &t_unknown;
     }
     case NODE_CALL: {
@@ -1100,17 +1444,49 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           return ct;
         }
       }
+      if (n->as.call.callee->type == NODE_IDENT && n->as.call.args.count == 1) {
+        /* Type(value): conversion to a class. */
+        String cn2 = n->as.call.callee->as.ident.name;
+        Type *known = resolve_visible(s, cn2);
+        if (known && (known->kind != TYPE_CLASS || !known->declared)) { known = NULL; }
+        if (known) {
+          sema_expr(s, n->as.call.args.items[0]);
+          n->as.call.callee->stype = known;
+          n->is_cast = 1;
+          return known;
+        }
+      }
       if (n->as.call.callee->type == NODE_IDENT &&
           string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_load")) {
         if (n->as.call.args.count) { sema_expr(s, n->as.call.args.items[0]); }
         return s->elem_type ? s->elem_type : &t_unknown;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__object_to_string") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_names"))) {
+        for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
+        return &t_string;
+      }
+      if (n->as.call.callee->type == NODE_IDENT &&
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_get") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_set"))) {
+        for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
+        return string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_get") ? &t_any : &t_void;
+      }
+      if (n->as.call.callee->type == NODE_IDENT &&
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__retain_t") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__release_t"))) {
+        Type *at = n->as.call.args.count ? sema_expr(s, n->as.call.args.items[0]) : &t_unknown;
+        return string_equal_cstr(n->as.call.callee->as.ident.name, "__retain_t") ? at : &t_void;
+      }
+      if (n->as.call.callee->type == NODE_IDENT &&
           string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_store")) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_void;
       }
+      s->in_callee = n->as.call.callee->type == NODE_IDENT || n->as.call.callee->type == NODE_MEMBER;
       t = sema_expr(s, n->as.call.callee);
+      s->in_callee = 0;
       for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
       if (n->as.call.callee->type == NODE_IDENT) {
         Symbol *sym = lookup(s, n->as.call.callee->as.ident.name);
@@ -1124,6 +1500,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         validate_call(s, n, &n->as.call.args, decl);
         if (t != &t_unknown) { return t; }
       }
+      if (!decl && (t->kind == TYPE_FUNCTION || t->kind == TYPE_ANY)) { return &t_any; }
       return t;
     }
     case NODE_NEW: {
@@ -1137,28 +1514,40 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       }
       for (i = 0; i < n->as.new_.args.count; i++) { sema_expr(s, n->as.new_.args.items[i]); }
       ctor = t && t->kind == TYPE_CLASS ? class_find_method(t, t->name) : NULL;
-      if (ctor) { validate_call(s, n, &n->as.new_.args, ctor->decl); }
+      if (ctor && !string_equal_cstr(t->name, "Array")) { validate_call(s, n, &n->as.new_.args, ctor->decl); }
       return t->kind == TYPE_CLASS ? t : &t_object;
     }
     case NODE_UNARY:
       sema_expr(s, n->as.unary.operand);
       if (n->as.unary.op == TOK_NOT) { return &t_bool; }
       if (n->as.unary.op == TOK_TYPEOF) { return &t_string; }
+      if (n->as.unary.op == TOK_DELETE) { return &t_bool; }
       return &t_number;
     case NODE_UPDATE:
       return sema_expr(s, n->as.unary.operand);
     case NODE_BINARY: {
       Type *l = sema_expr(s, n->as.binary.left);
       Type *r = sema_expr(s, n->as.binary.right);
+      if ((n->as.binary.op == TOK_AS || n->as.binary.op == TOK_IS ||
+           n->as.binary.op == TOK_INSTANCEOF) && n->as.binary.right->type == NODE_IDENT) {
+        r = type_ref(s, n->as.binary.right->as.ident.name);
+        n->as.binary.right->stype = r;
+      }
       if (n->as.binary.op == TOK_AS) { return r; }
       if (is_compare(n->as.binary.op)) { return &t_bool; }
       if (n->as.binary.op == TOK_ADD && (l == &t_string || r == &t_string)) { return &t_string; }
       return &t_number;
     }
-    case NODE_LOGICAL:
-      sema_expr(s, n->as.binary.left);
-      sema_expr(s, n->as.binary.right);
-      return &t_bool;
+    case NODE_LOGICAL: {
+      /* a && b and a || b yield one of their operands, as in AS3. */
+      Type *l = sema_expr(s, n->as.binary.left);
+      Type *r = sema_expr(s, n->as.binary.right);
+      if (l == r) { return l; }
+      if (types_numeric(l) && types_numeric(r)) { return &t_number; }
+      if (l->kind == TYPE_NULL) { return r; }
+      if (r->kind == TYPE_NULL) { return l; }
+      return &t_any;
+    }
     case NODE_ASSIGN: {
       Type *target = sema_expr(s, n->as.assign.target);
       Type *value = sema_expr(s, n->as.assign.value);
@@ -1170,11 +1559,23 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     }
     case NODE_COND:
       sema_expr(s, n->as.cond.cond);
-      sema_expr(s, n->as.cond.then_);
-      return sema_expr(s, n->as.cond.else_);
+      {
+        Type *t = sema_expr(s, n->as.cond.then_);
+        Type *e = sema_expr(s, n->as.cond.else_);
+        if (e->kind == TYPE_NULL) { return t; }
+        if (t->kind == TYPE_NULL) { return e; }
+        if (t != e && types_numeric(t) && types_numeric(e)) { return &t_number; }
+        if (t->kind == TYPE_ANY && types_numeric(e)) { return &t_number; }
+        if (e->kind == TYPE_ANY && types_numeric(t)) { return &t_number; }
+        if (t->kind == TYPE_ANY || e->kind == TYPE_ANY) { return &t_any; }
+        return e;
+      }
     case NODE_SEQ:
-      for (i = 0; i < n->as.seq.items.count; i++) { sema_expr(s, n->as.seq.items.items[i]); }
-      return n->as.seq.items.count ? &t_unknown : &t_unknown;
+      {
+        Type *last = &t_unknown;
+        for (i = 0; i < n->as.seq.items.count; i++) { last = sema_expr(s, n->as.seq.items.items[i]); }
+        return last;
+      }
     case NODE_PROPERTY:
       return sema_expr(s, n->as.property.value);
     default:
@@ -1187,9 +1588,14 @@ static void sema_structure(Sema *s, Node *n) {
   if (!n) { return; }
   switch (n->type) {
     case NODE_PROGRAM:
-      for (i = 0; i < n->as.program.body.count; i++) { sema_structure(s, n->as.program.body.items[i]); }
+      for (i = 0; i < n->as.program.body.count; i++) {
+        s->in_lib = n->as.program.body.items[i]->is_lib;
+        enter_package(s, NULL);
+        sema_structure(s, n->as.program.body.items[i]);
+      }
       break;
     case NODE_PACKAGE:
+      enter_package(s, n);
       sema_structure(s, n->as.package.body);
       break;
     case NODE_BLOCK:
@@ -1203,7 +1609,7 @@ static void sema_structure(Sema *s, Node *n) {
       Node *body;
       NodeList *list;
       if (!is_iface && n->as.class_.tparams.count > 0) { break; }
-      ct = type_ref(s, is_iface ? n->as.interface_.name : n->as.class_.name);
+      ct = type_decl(s, is_iface ? n->as.interface_.name : n->as.class_.name);
       n->stype = ct;
       ci = ct->info;
       ci->is_interface = is_iface;
@@ -1236,6 +1642,7 @@ static void sema_structure(Sema *s, Node *n) {
               Field *fld;
               d->stype = ft;
               fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
+              fld->init = d->as.vardecl.init;
               if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
                 Node *iv = d->as.vardecl.init;
                 if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
@@ -1247,9 +1654,59 @@ static void sema_structure(Sema *s, Node *n) {
               type_ref(s, m->as.function.rettype), m, m->as.function.flags);
           }
         }
+        if (!is_iface) { add_dynamic_bag(s, ci, n->as.class_.flags); }
       }
       break;
     }
+    default:
+      break;
+  }
+}
+
+/* First pass: every class gets its type, and every generic class is registered as a template. */
+static void sema_predeclare_types(Sema *s, Node *n) {
+  int i;
+  if (!n) { return; }
+  switch (n->type) {
+    case NODE_PROGRAM:
+      for (i = 0; i < n->as.program.body.count; i++) {
+        s->in_lib = n->as.program.body.items[i]->is_lib;
+        enter_package(s, NULL);
+        sema_predeclare_types(s, n->as.program.body.items[i]);
+      }
+      break;
+    case NODE_PACKAGE:
+      enter_package(s, n);
+      sema_predeclare_types(s, n->as.package.body);
+      break;
+    case NODE_BLOCK:
+      for (i = 0; i < n->as.block.stmts.count; i++) { sema_predeclare_types(s, n->as.block.stmts.items[i]); }
+      break;
+    case NODE_CLASS:
+      if (n->as.class_.tparams.count > 0) {
+        if (s->ntemplates == s->ctem) {
+          int cap = s->ctem ? s->ctem * 2 : 8;
+          Node **items = arena_alloc(s->arena, sizeof(Node*) * (size_t) cap, ARENA_ALIGN);
+          Node **pk = arena_alloc(s->arena, sizeof(Node*) * (size_t) cap, ARENA_ALIGN);
+          if (s->ntemplates) {
+            memcpy(items, s->templates, sizeof(Node*) * (size_t) s->ntemplates);
+            memcpy(pk, s->tmpl_pkg, sizeof(Node*) * (size_t) s->ntemplates);
+          }
+          s->templates = items;
+          s->tmpl_pkg = pk;
+          s->ctem = cap;
+        }
+        n->is_lib = s->in_lib;
+        s->templates[s->ntemplates] = n;
+        s->tmpl_pkg[s->ntemplates] = s->cur_pkgnode;
+        s->ntemplates++;
+      } else {
+        type_decl(s, n->as.class_.name);
+      }
+      break;
+    case NODE_INTERFACE:
+      type_decl(s, n->as.interface_.name);
+      break;
     default:
       break;
   }
@@ -1260,9 +1717,14 @@ static void sema_predeclare(Sema *s, Node *n) {
   if (!n) { return; }
   switch (n->type) {
     case NODE_PROGRAM:
-      for (i = 0; i < n->as.program.body.count; i++) { sema_predeclare(s, n->as.program.body.items[i]); }
+      for (i = 0; i < n->as.program.body.count; i++) {
+        s->in_lib = n->as.program.body.items[i]->is_lib;
+        enter_package(s, NULL);
+        sema_predeclare(s, n->as.program.body.items[i]);
+      }
       break;
     case NODE_PACKAGE:
+      enter_package(s, n);
       sema_predeclare(s, n->as.package.body);
       break;
     case NODE_BLOCK:
@@ -1291,10 +1753,23 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
   sema_inst_list.items = NULL;
   scope_push(&s, 1);
   declare_builtins(&s);
+  sema_predeclare_types(&s, root);
   sema_predeclare(&s, root);
   sema_structure(&s, root);
+  s.in_decl = 1;
+  {
+    /* generic instances named while the classes were still being laid out */
+    int pi;
+    for (pi = 0; pi < s.npending; pi++) {
+      PendingInst pend = s.pending[pi];
+      instantiate_generic(&s, pend.t, pend.tmpl, pend.pkg, pend.arg);
+    }
+    s.npending = 0;
+  }
   if (root->type == NODE_PROGRAM) {
     for (i = 0; i < root->as.program.body.count; i++) {
+      s.in_lib = root->as.program.body.items[i]->is_lib;
+      enter_package(&s, NULL);
       sema_decl(&s, root->as.program.body.items[i]);
     }
   }
@@ -1307,6 +1782,16 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
         t->info->vtable_base = base;
         base += s.nslots;
       }
+    }
+  }
+  /* Types that were named but never declared (a missing import, a Flash class, a typo). */
+  for (i = 0; i < s.type_count; i++) {
+    Type *t = s.types[i];
+    if (t->kind == TYPE_CLASS && !t->declared) {
+      char hint[160];
+      fprintf(stderr, "%s:%d: error: undefined type '%s'%s\n", filename, t->line, t->name.c_str,
+        import_hint(&s, t->name, hint, sizeof hint));
+      s.errors++;
     }
   }
   return s.errors;

@@ -42,6 +42,7 @@ typedef struct CGLocal {
   int index;
   unsigned char wtype;
   int is_ref;
+  int is_cell;
   Type *type;
 } CGLocal;
 
@@ -65,6 +66,44 @@ typedef struct CGGroup {
   int is_default;
 } CGGroup;
 
+typedef struct CGCap {
+  String name;
+  unsigned char wtype;
+  int is_ref;
+  Type *type;
+} CGCap;
+
+/* A function value: either the body of a function expression (fn) or a
+** thunk that adapts a declared function/method (target) to the closure ABI. */
+typedef struct CGClosure {
+  Node *fn;
+  int wasm_index;
+  Type *self;
+  int has_this;
+  CGCap *caps;
+  int ncaps;
+  Node *target;
+  Type *target_owner;
+  int target_fi;
+} CGClosure;
+
+typedef struct CGStatic {
+  Type *owner;
+  Field *field;
+} CGStatic;
+
+/* A package-level variable or constant. */
+typedef struct CGGlobalVar {
+  String name;
+  Field *field;
+} CGGlobalVar;
+
+typedef struct CGPatch {
+  int func;
+  int offset;
+  int id;
+} CGPatch;
+
 typedef struct Codegen {
   Arena *arena;
   const char *filename;
@@ -82,6 +121,10 @@ typedef struct Codegen {
   int import_box_f64;
   int import_box_ref;
   int import_box_tag;
+  int import_truthy;
+  int import_value_equal;
+  int import_str_eq;
+  int import_strcmp;
   int import_unbox_f64;
   int import_unbox_ref;
   CGLocal *locals;
@@ -102,6 +145,8 @@ typedef struct Codegen {
   int scratch_f;
   int vtmp;
   int vtmp2;
+  int fmod_a;
+  int fmod_b;
   int obj_tmp;
   int rel_tmp;
   int exc_global;
@@ -111,20 +156,49 @@ typedef struct Codegen {
   int nfinally;
   int cur_has_result;
   int cur_is_main;
+  int cur_is_closure;
   unsigned char cur_ret_wtype;
   int labels[256];
   int nlabels;
   int brk[64];
+  String brk_name[64];
   int nbrk;
   int cont[64];
+  String cont_name[64];
   int ncont;
+  String pending_label;
   int data_next;
   WasmFunc *cur;
+  int cur_fidx;
   int errors;
+  CGClosure *closures;
+  int nclosures;
+  int cclosures;
+  int ndone_closures;
+  CGPatch *patches;
+  int npatches;
+  int cpatches;
+  int uniform_sig;
+  int cell_tmp_i;
+  int cell_tmp_f;
+  int clo_tmp;
+  int env_tmp;
+  CGStatic *statics;
+  int nstatics;
+  int cstatics;
+  CGGlobalVar *gvars;
+  int ngvars;
+  int cgvars;
+  int init_statics;
+  int tostring_fn;
+  int reflect_get_fn;
+  int reflect_set_fn;
+  int reflect_names_fn;
 } Codegen;
 
 static int cg_stmt(Codegen *cg, Node *n);
 static unsigned char cg_expr(Codegen *cg, Node *n);
+static int types_numeric_kind(Type *t) { return t->kind == TYPE_INT || t->kind == TYPE_UINT || t->kind == TYPE_NUMBER; }
 static void cg_release_locals(Codegen *cg, int from);
 static int cg_func_index(Codegen *cg, Type *owner, String name);
 static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int is_lib);
@@ -143,6 +217,12 @@ static void cg_switch_emit(Codegen *cg, CGGroup *g, int n, int i, int disc, unsi
 
 static void cg_error(Codegen *cg, Node *n, const char *msg) {
   fprintf(stderr, "%s:%d: error: %s\n", cg->filename, n ? n->line : 0, msg);
+  cg->errors++;
+}
+
+/* Error that names the identifier involved. */
+static void cg_error_name(Codegen *cg, Node *n, const char *what, String name) {
+  fprintf(stderr, "%s:%d: error: %s '%.*s'\n", cg->filename, n ? n->line : 0, what, (int) name.size, name.c_str);
   cg->errors++;
 }
 
@@ -237,6 +317,7 @@ static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_re
   cg->locals[cg->nlocals].index = index;
   cg->locals[cg->nlocals].wtype = wtype;
   cg->locals[cg->nlocals].is_ref = is_ref;
+  cg->locals[cg->nlocals].is_cell = 0;
   cg->locals[cg->nlocals].type = type;
   cg->nlocals++;
   return index;
@@ -268,6 +349,12 @@ static void cg_collect(Codegen *cg, Node *n) {
       cg_collect(cg, n->as.if_.then_);
       cg_collect(cg, n->as.if_.else_);
       break;
+    case NODE_LABEL: cg_collect(cg, n->as.label.target); break;
+    case NODE_FUNCTION:
+      if (n->is_closure && n->as.function.name.size) {
+        cg_add_local(cg, n->as.function.name, WASM_I32, 1, &t_func);
+      }
+      break;
     case NODE_WHILE: cg_collect(cg, n->as.while_.body); break;
     case NODE_DO:    cg_collect(cg, n->as.do_.body); break;
     case NODE_FOR:
@@ -285,7 +372,7 @@ static void cg_collect(Codegen *cg, Node *n) {
         for (k = 0; k < n->as.try_.catches.count; k++) {
           Node *c = n->as.try_.catches.items[k];
           Type *ct = (Type*) c->stype;
-          cg_add_local(cg, c->as.catch_.name, wasm_type_of(ct), is_ref_type(ct), ct);
+          c->as.catch_.slot = cg_add_local(cg, c->as.catch_.name, wasm_type_of(ct), is_ref_type(ct), ct);
           cg_collect(cg, c->as.catch_.body);
         }
       }
@@ -298,6 +385,27 @@ static void cg_collect(Codegen *cg, Node *n) {
 
 static void cg_op(Codegen *cg, unsigned char op) {
   wasm_buf_u8(&cg->cur->code, op);
+}
+
+static void cg_push_brk(Codegen *cg, int idx) {
+  cg->brk_name[cg->nbrk] = cg->pending_label;
+  cg->brk[cg->nbrk++] = idx;
+}
+
+static void cg_push_cont(Codegen *cg, int idx) {
+  cg->cont_name[cg->ncont] = cg->pending_label;
+  cg->cont[cg->ncont++] = idx;
+  cg->pending_label.size = 0;
+  cg->pending_label.c_str = NULL;
+}
+
+static int cg_find_jump(int *targets, String *names, int n, String label) {
+  int i;
+  if (label.size == 0) { return n > 0 ? targets[n - 1] : -1; }
+  for (i = n - 1; i >= 0; i--) {
+    if (string_equal(names[i], label)) { return targets[i]; }
+  }
+  return -1;
 }
 
 static void cg_block_begin(Codegen *cg, int is_loop) {
@@ -339,13 +447,27 @@ static void cg_gget(Codegen *cg, int idx) {
   wasm_buf_leb(&cg->cur->code, (uint32_t) idx);
 }
 
+static void cg_get(Codegen *cg, int index);
+static void cg_set(Codegen *cg, int index);
 static void cg_exc_check(Codegen *cg);
 static void cg_emit_finally_from(Codegen *cg, int from);
+static void cg_run_finally(Codegen *cg, Node *block);
 static void cg_catch_match(Codegen *cg, Type *type);
 
 static void cg_exc_return(Codegen *cg) {
   if (cg->ncatch > 0) { cg_br(cg, cg->catch_stack[cg->ncatch - 1]); }
-  else if (cg->cur_is_main) { cg_op(cg, 0x00); }
+  else if (cg->cur_is_main) {
+    int rf = cg_func_index(cg, NULL, GetStr("__reportUncaught"));
+    if (rf >= 0) {
+      cg_gget(cg, cg->exc_global);
+      cg_set(cg, cg->vtmp);
+      cg_i32(cg, 0);
+      cg_gset(cg, cg->exc_global);
+      cg_get(cg, cg->vtmp);
+      cg_call(cg, rf);
+    }
+    cg_op(cg, 0x00);
+  }
   else {
     if (cg->cur_has_result) {
       if (cg->cur_ret_wtype == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); }
@@ -359,6 +481,29 @@ static void cg_exc_check(Codegen *cg) {
   cg_if_begin(cg);
   cg_exc_return(cg);
   cg_block_end(cg);
+}
+
+static int cg_func_index(Codegen *cg, Type *owner, String name);
+
+/* Stack: ref -> ref. Throws a TypeError (via cherry.__nullRef) when it is 0. */
+static void cg_null_check(Codegen *cg) {
+  int fi = cg_func_index(cg, NULL, GetStr("__nullRef"));
+  if (fi < 0) { return; }
+  cg_op(cg, 0x22);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->vtmp);
+  cg_op(cg, 0x45);
+  cg_if_begin(cg);
+  cg_op(cg, 0x10);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) fi);
+  cg_exc_check(cg);
+  cg_block_end(cg);
+  cg_op(cg, 0x20);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->vtmp);
+}
+
+static int cg_needs_null_check(Node *obj) {
+  return obj && obj->type != NODE_THIS && obj->type != NODE_SUPER && obj->type != NODE_NEW &&
+         obj->type != NODE_STRING;
 }
 
 static void cg_get(Codegen *cg, int index) {
@@ -386,11 +531,37 @@ static void cg_f64(Codegen *cg, double value) {
   wasm_buf_f64(&cg->cur->code, value);
 }
 
+static void cg_coerce_cond(Codegen *cg, unsigned char wt, Node *e);
 static void cg_coerce_bool(Codegen *cg, unsigned char wt) {
   if (wt == WASM_F64) {
     cg_f64(cg, 0.0);
     cg_op(cg, 0x62);
   }
+}
+
+/* Condition coercion: untyped (*) values go through their boxed truthiness. */
+static void cg_coerce_cond(Codegen *cg, unsigned char wt, Node *e) {
+  Type *t = e ? (Type*) e->stype : NULL;
+  if (t && t->kind == TYPE_ANY) { cg_call(cg, cg->import_truthy); return; }
+  if (t && t->kind == TYPE_STRING) {
+    /* a string is true when it is not null and not empty */
+    cg_tee(cg, cg->vtmp);
+    cg_op(cg, 0x45);
+    cg->labels[cg->nlabels++] = 0;
+    cg_op(cg, 0x04);
+    cg_op(cg, WASM_I32);
+    cg_i32(cg, 0);
+    cg_op(cg, 0x05);
+    cg_get(cg, cg->vtmp);
+    cg_op(cg, 0x2D);
+    cg_op(cg, 0);
+    cg_op(cg, 0);
+    cg_i32(cg, 0);
+    cg_op(cg, 0x47);
+    cg_block_end(cg);
+    return;
+  }
+  cg_coerce_bool(cg, wt);
 }
 
 static void cg_convert(Codegen *cg, unsigned char from, unsigned char to) {
@@ -399,6 +570,38 @@ static void cg_convert(Codegen *cg, unsigned char from, unsigned char to) {
   else if (from == WASM_F64 && to == WASM_I32) { cg_op(cg, 0xAA); }
 }
 
+
+/* f64 -> i32 with ToInt32 semantics: truncate, wrap modulo 2^32, NaN -> 0. */
+static void cg_toint32(Codegen *cg) {
+  cg_op(cg, 0xFC);
+  cg_op(cg, 0x06);
+  cg_op(cg, 0xA7);
+}
+
+/* f64 holding an int/uint: wrap to the 32-bit range and back to f64. */
+static void cg_wrap_int(Codegen *cg, int is_uint) {
+  cg_toint32(cg);
+  cg_op(cg, is_uint ? 0xB8 : 0xB7);
+}
+
+/* Number % Number as a - b * trunc(a / b); stack: a b -> result. */
+static void cg_fmod(Codegen *cg) {
+  cg_set(cg, cg->fmod_b);
+  cg_set(cg, cg->fmod_a);
+  cg_get(cg, cg->fmod_a);
+  cg_get(cg, cg->fmod_a);
+  cg_get(cg, cg->fmod_b);
+  cg_op(cg, 0xA3);
+  cg_op(cg, 0x9D);
+  cg_get(cg, cg->fmod_b);
+  cg_op(cg, 0xA2);
+  cg_op(cg, 0xA1);
+}
+
+static int cg_is_bitop(TokenType op) {
+  return op == TOK_AND || op == TOK_OR || op == TOK_XOR ||
+         op == TOK_SHL || op == TOK_SHR || op == TOK_USHR;
+}
 
 static unsigned char cg_box(Codegen *cg, Type *from) {
   switch (from ? from->kind : TYPE_ANY) {
@@ -433,7 +636,10 @@ static unsigned char cg_unbox(Codegen *cg, Type *to) {
     case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER:
       cg_call(cg, cg->import_unbox_f64);
       return WASM_F64;
-    case TYPE_STRING: case TYPE_CLASS: case TYPE_OBJECT:
+    case TYPE_STRING:
+      cg_call(cg, cg->import_str_of_box);
+      return WASM_I32;
+    case TYPE_CLASS: case TYPE_OBJECT:
     case TYPE_ARRAY: case TYPE_FUNCTION:
       cg_call(cg, cg->import_unbox_ref);
       return WASM_I32;
@@ -454,6 +660,10 @@ static unsigned char cg_coerce_to(Codegen *cg, Type *from, Type *to) {
   }
   if (from && from->kind == TYPE_ANY) { return cg_unbox(cg, to); }
   cg_convert(cg, wasm_type_of(from), wasm_type_of(to));
+  if (from && wasm_type_of(from) == WASM_F64 &&
+      (to->kind == TYPE_INT || to->kind == TYPE_UINT)) {
+    cg_wrap_int(cg, to->kind == TYPE_UINT);
+  }
   return wasm_type_of(to);
 }
 
@@ -524,6 +734,25 @@ static TokenType cg_compound_op(TokenType t) {
   }
 }
 
+static unsigned char cg_arith_op(TokenType op, unsigned char wt);
+
+/* Emits a binary arithmetic/bitwise operator; stack holds both operands as `wt`. */
+static void cg_binop(Codegen *cg, TokenType op, unsigned char wt) {
+  if (wt == WASM_F64) {
+    if (op == TOK_MOD) { cg_fmod(cg); return; }
+    if (cg_is_bitop(op)) {
+      cg_set(cg, cg->fmod_b);
+      cg_toint32(cg);
+      cg_get(cg, cg->fmod_b);
+      cg_toint32(cg);
+      cg_op(cg, cg_arith_op(op, WASM_I32));
+      cg_op(cg, op == TOK_USHR ? 0xB8 : 0xB7);
+      return;
+    }
+  }
+  cg_op(cg, cg_arith_op(op, wt));
+}
+
 static unsigned char cg_arith_op(TokenType op, unsigned char wt) {
   if (wt == WASM_F64) {
     if (op == TOK_ADD) { return 0xA0; }
@@ -535,6 +764,7 @@ static unsigned char cg_arith_op(TokenType op, unsigned char wt) {
   if (op == TOK_SUB) { return 0x6B; }
   if (op == TOK_MUL) { return 0x6C; }
   if (op == TOK_DIV) { return 0x6D; }
+  if (op == TOK_MOD) { return 0x6F; }
   if (op == TOK_AND) { return 0x71; }
   if (op == TOK_OR)  { return 0x72; }
   if (op == TOK_XOR) { return 0x73; }
@@ -543,16 +773,38 @@ static unsigned char cg_arith_op(TokenType op, unsigned char wt) {
   return 0x76;
 }
 
+/* Converts the value on the stack (static type t) to a String for concatenation. */
+static void cg_to_string(Codegen *cg, Type *t, unsigned char wt) {
+  if (t && t->kind == TYPE_STRING) { return; }
+  if (wt == WASM_F64) { cg_call(cg, cg->import_numstr); return; }
+  if (t && t->kind == TYPE_BOOL) {
+    cg_set(cg, cg->vtmp);
+    cg_i32(cg, cg_string(cg, GetStr("true")));
+    cg_i32(cg, cg_string(cg, GetStr("false")));
+    cg_get(cg, cg->vtmp);
+    cg_op(cg, 0x1B);
+    return;
+  }
+  cg_call(cg, cg->tostring_fn);
+}
+
 static unsigned char cg_combine(Codegen *cg, Type *target, Type *vtype, TokenType bop,
     unsigned char wt, int compound) {
   if (!compound) { return cg_coerce_to(cg, vtype, target); }
   if (target && target->kind == TYPE_STRING && bop == TOK_ADD) {
-    if (wt == WASM_F64) { cg_call(cg, cg->import_numstr); }
+    cg_to_string(cg, vtype, wt);
     cg_call(cg, cg->import_concat);
     return WASM_I32;
   }
+  if (vtype && vtype->kind == TYPE_ANY) {
+    cg_call(cg, cg->import_unbox_f64);
+    wt = WASM_F64;
+  }
   cg_convert(cg, wt, wasm_type_of(target));
-  cg_op(cg, cg_arith_op(bop, wasm_type_of(target)));
+  cg_binop(cg, bop, wasm_type_of(target));
+  if (target && (target->kind == TYPE_INT || target->kind == TYPE_UINT)) {
+    cg_wrap_int(cg, target->kind == TYPE_UINT);
+  }
   return wasm_type_of(target);
 }
 
@@ -584,6 +836,551 @@ static void cg_is_check(Codegen *cg, Type *ct) {
   if (first) { cg_i32(cg, 0); }
 }
 
+/* Locals captured by a closure live in heap cells; the local holds the cell pointer. */
+static void cg_local_get(Codegen *cg, CGLocal *l) {
+  cg_get(cg, l->index);
+  if (!l->is_cell) { return; }
+  if (l->wtype == WASM_F64) { cg_load(cg, 0x2B, 0, 3); }
+  else { cg_load(cg, 0x28, 0, 2); }
+}
+
+static void cg_local_set(Codegen *cg, CGLocal *l) {
+  int tmp;
+  if (!l->is_cell) { cg_set(cg, l->index); return; }
+  tmp = l->wtype == WASM_F64 ? cg->cell_tmp_f : cg->cell_tmp_i;
+  cg_set(cg, tmp);
+  cg_get(cg, l->index);
+  cg_get(cg, tmp);
+  if (l->wtype == WASM_F64) { cg_store(cg, 0x39, 0, 3); }
+  else { cg_store(cg, 0x36, 0, 2); }
+}
+
+static void cg_local_tee(Codegen *cg, CGLocal *l) {
+  if (!l->is_cell) { cg_tee(cg, l->index); return; }
+  cg_local_set(cg, l);
+  cg_local_get(cg, l);
+}
+
+
+/* Closures
+** A function value is a heap object { header[12], table index, env, this }.
+** Every function value is called through one ABI: (closure, argc, a0..a5) -> *,
+** with boxed arguments and a boxed result. Locals captured by an inner
+** function live in heap cells; the closure env is the array of cell pointers. */
+
+#define CG_CLOSURE_ARGS 10
+#define CG_CLOSURE_CLASS_ID 0x3FFFFFF0
+
+typedef struct NameSet {
+  String *items;
+  int count;
+  int cap;
+} NameSet;
+
+static int nameset_has(NameSet *s, String name) {
+  int i;
+  for (i = 0; i < s->count; i++) {
+    if (string_equal(s->items[i], name)) { return 1; }
+  }
+  return 0;
+}
+
+static void nameset_add(NameSet *s, String name) {
+  if (nameset_has(s, name)) { return; }
+  if (s->count == s->cap) {
+    s->cap = s->cap ? s->cap * 2 : 8;
+    s->items = realloc(s->items, sizeof(String) * (size_t) s->cap);
+  }
+  s->items[s->count++] = name;
+}
+
+static int cb_declared(Node *n, void *ud) {
+  switch (n->type) {
+    case NODE_VARDECL: nameset_add(ud, n->as.vardecl.name); return 0;
+    case NODE_CATCH:   nameset_add(ud, n->as.catch_.name); return 0;
+    case NODE_FUNCTION:
+      if (n->as.function.name.size) { nameset_add(ud, n->as.function.name); }
+      return 1;
+    default: return 0;
+  }
+}
+
+static int cb_idents(Node *n, void *ud) {
+  if (n->type == NODE_IDENT) { nameset_add(ud, n->as.ident.name); }
+  return 0;
+}
+
+/* Names used by `fn` (nested functions included) that it does not declare. */
+static void cg_free_names(Node *fn, NameSet *out) {
+  NameSet decl = {0}, used = {0};
+  int i;
+  for (i = 0; i < fn->as.function.params.count; i++) {
+    nameset_add(&decl, fn->as.function.params.items[i]->as.param.name);
+    ast_walk(fn->as.function.params.items[i], cb_idents, &used);
+  }
+  ast_walk(fn->as.function.body, cb_declared, &decl);
+  ast_walk(fn->as.function.body, cb_idents, &used);
+  for (i = 0; i < used.count; i++) {
+    if (!nameset_has(&decl, used.items[i])) { nameset_add(out, used.items[i]); }
+  }
+  free(decl.items);
+  free(used.items);
+}
+
+/* Moves a local into a heap cell (zero or the current value as contents). */
+static void cg_cellify(Codegen *cg, CGLocal *l) {
+  int cell;
+  if (l->is_cell) { return; }
+  cell = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+  cg_i32(cg, 8);
+  cg_call(cg, cg->import_alloc);
+  cg_set(cg, cell);
+  cg_get(cg, cell);
+  cg_get(cg, l->index);
+  if (l->wtype == WASM_F64) { cg_store(cg, 0x39, 0, 3); }
+  else { cg_store(cg, 0x36, 0, 2); }
+  l->index = cell;
+  l->is_cell = 1;
+}
+
+static int cb_mark(Node *n, void *ud) {
+  Codegen *cg = ud;
+  NameSet free_names = {0};
+  int i, j;
+  if (n->type != NODE_FUNCTION) { return 0; }
+  cg_free_names(n, &free_names);
+  for (i = 0; i < free_names.count; i++) {
+    if (string_equal_cstr(free_names.items[i], "this")) { continue; }
+    for (j = 0; j < cg->nlocals; j++) {
+      if (string_equal(cg->locals[j].name, free_names.items[i])) { cg_cellify(cg, &cg->locals[j]); }
+    }
+  }
+  free(free_names.items);
+  return 1;
+}
+
+static int cb_hoist(Node *n, void *ud);
+
+static int cg_ret_is_void(Node *fn);
+
+static int cg_add_closure(Codegen *cg) {
+  int id;
+  if (cg->nclosures == cg->cclosures) {
+    cg->cclosures = cg->cclosures ? cg->cclosures * 2 : 8;
+    cg->closures = realloc(cg->closures, sizeof(CGClosure) * (size_t) cg->cclosures);
+  }
+  id = cg->nclosures++;
+  memset(&cg->closures[id], 0, sizeof(CGClosure));
+  wasm_add_func(&cg->wasm, cg->uniform_sig, NULL);
+  {
+    char nm[32];
+    snprintf(nm, sizeof nm, "closure#%d", id);
+    cg->wasm.funcs[cg->wasm.nfuncs - 1].dbg_name = string_from_cstr(nm).c_str;
+  }
+  cg->cur = &cg->wasm.funcs[cg->cur_fidx];
+  cg->closures[id].wasm_index = cg->wasm.nimports + cg->wasm.nfuncs - 1;
+  return id;
+}
+
+/* i32.const of the closure's table slot, patched once the table is laid out. */
+static void cg_emit_table_index(Codegen *cg, int id) {
+  static const unsigned char pad[5] = { 0x80, 0x80, 0x80, 0x80, 0x00 };
+  if (cg->npatches == cg->cpatches) {
+    cg->cpatches = cg->cpatches ? cg->cpatches * 2 : 16;
+    cg->patches = realloc(cg->patches, sizeof(CGPatch) * (size_t) cg->cpatches);
+  }
+  cg_op(cg, 0x41);
+  cg->patches[cg->npatches].func = cg->cur_fidx;
+  cg->patches[cg->npatches].offset = (int) cg->cur->code.len;
+  cg->patches[cg->npatches].id = id;
+  cg->npatches++;
+  wasm_buf_bytes(&cg->cur->code, pad, 5);
+}
+
+static void cg_apply_patches(Codegen *cg, int base) {
+  int i;
+  for (i = 0; i < cg->npatches; i++) {
+    unsigned v = (unsigned) (base + cg->patches[i].id);
+    unsigned char *at = cg->wasm.funcs[cg->patches[i].func].code.p + cg->patches[i].offset;
+    at[0] = (unsigned char) ((v & 0x7F) | 0x80);
+    at[1] = (unsigned char) (((v >> 7) & 0x7F) | 0x80);
+    at[2] = (unsigned char) (((v >> 14) & 0x7F) | 0x80);
+    at[3] = (unsigned char) (((v >> 21) & 0x7F) | 0x80);
+    at[4] = (unsigned char) ((v >> 28) & 0x0F);
+  }
+}
+
+/* Pushes a new function value. `outer` are the cell-pointer locals captured
+** (one per cap); this_local is a local holding the bound `this`, or -1. */
+static void cg_emit_closure_object(Codegen *cg, int id, const int *outer, int this_local) {
+  CGClosure *c = &cg->closures[id];
+  int k;
+  cg_i32(cg, 24);
+  cg_call(cg, cg->import_alloc);
+  cg_set(cg, cg->clo_tmp);
+  cg_get(cg, cg->clo_tmp);
+  cg_i32(cg, CG_CLOSURE_CLASS_ID);
+  cg_store(cg, 0x36, 4, 2);
+  cg_get(cg, cg->clo_tmp);
+  cg_emit_table_index(cg, id);
+  cg_store(cg, 0x36, 12, 2);
+  if (c->ncaps > 0) {
+    cg_i32(cg, 4 * c->ncaps);
+    cg_call(cg, cg->import_alloc);
+    cg_set(cg, cg->env_tmp);
+    for (k = 0; k < c->ncaps; k++) {
+      cg_get(cg, cg->env_tmp);
+      cg_get(cg, outer[k]);
+      cg_store(cg, 0x36, 4 * k, 2);
+    }
+    cg_get(cg, cg->clo_tmp);
+    cg_get(cg, cg->env_tmp);
+    cg_store(cg, 0x36, 16, 2);
+  }
+  if (this_local >= 0) {
+    cg_get(cg, cg->clo_tmp);
+    cg_get(cg, this_local);
+    cg_retain(cg);
+    cg_store(cg, 0x36, 20, 2);
+  }
+  cg_get(cg, cg->clo_tmp);
+}
+
+static unsigned char cg_closure_from_fn(Codegen *cg, Node *fn) {
+  NameSet free_names = {0};
+  int outer[64];
+  int id, i, n = 0;
+  CGLocal *self_this = cg_local(cg, GetStr("this"));
+  CGCap *caps = NULL;
+  cg_free_names(fn, &free_names);
+  for (i = 0; i < free_names.count && n < 64; i++) {
+    CGLocal *l = cg_local(cg, free_names.items[i]);
+    if (!l || string_equal_cstr(free_names.items[i], "this")) { continue; }
+    if (!l->is_cell) { cg_error(cg, fn, "captured variable is not boxed"); continue; }
+    caps = realloc(caps, sizeof(CGCap) * (size_t) (n + 1));
+    caps[n].name = l->name;
+    caps[n].wtype = l->wtype;
+    caps[n].is_ref = l->is_ref;
+    caps[n].type = l->type;
+    outer[n++] = l->index;
+  }
+  free(free_names.items);
+  id = cg_add_closure(cg);
+  cg->closures[id].fn = fn;
+  cg->closures[id].self = cg->self;
+  cg->closures[id].has_this = self_this != NULL;
+  cg->closures[id].caps = caps;
+  cg->closures[id].ncaps = n;
+  cg_emit_closure_object(cg, id, outer, self_this ? self_this->index : -1);
+  return WASM_I32;
+}
+
+/* Function value for a declared function/method; this_local binds `this`. */
+static unsigned char cg_thunk_value(Codegen *cg, int fi, Type *owner, Node *decl, int this_local) {
+  int id = -1, i;
+  for (i = 0; i < cg->nclosures; i++) {
+    if (cg->closures[i].target == decl && cg->closures[i].target_fi == fi) { id = i; break; }
+  }
+  if (id < 0) {
+    id = cg_add_closure(cg);
+    cg->closures[id].target = decl;
+    cg->closures[id].target_owner = owner;
+    cg->closures[id].target_fi = fi;
+  }
+  cg_emit_closure_object(cg, id, NULL, this_local);
+  return WASM_I32;
+}
+
+/* Pushes parameter i of `p`, read from the boxed closure arguments. */
+static void cg_arg_value(Codegen *cg, Node *p, int i) {
+  Type *pt = (Type*) p->stype;
+  unsigned char wt = wasm_type_of(pt);
+  if (p->as.param.rest) {
+    /* ...rest: the arguments from position i on, as an Array */
+    int k;
+    int rf = cg_func_index(cg, NULL, GetStr("__rest"));
+    cg_f64(cg, i);
+    cg_get(cg, 1);
+    cg_convert(cg, WASM_I32, WASM_F64);
+    for (k = 0; k < CG_CLOSURE_ARGS; k++) { cg_get(cg, 2 + k); }
+    cg_call(cg, rf);
+    return;
+  }
+  if (i < CG_CLOSURE_ARGS) {
+    cg_get(cg, 1);
+    cg_i32(cg, i);
+    cg_op(cg, 0x4A);
+    cg->labels[cg->nlabels++] = 0;
+    cg_op(cg, 0x04);
+    cg_op(cg, wt);
+    cg_get(cg, 2 + i);
+    if (pt) { cg_coerce_to(cg, &t_any, pt); }
+    cg_op(cg, 0x05);
+  }
+  if (p->as.param.value) {
+    unsigned char vw = cg_expr(cg, p->as.param.value);
+    if (pt && p->as.param.value->stype) { cg_coerce_to(cg, (Type*) p->as.param.value->stype, pt); }
+    else { cg_convert(cg, vw, wt); }
+  } else if (wt == WASM_F64) {
+    cg_f64(cg, 0);
+  } else {
+    cg_i32(cg, 0);
+  }
+  if (i < CG_CLOSURE_ARGS) { cg_block_end(cg); }
+}
+
+static void cg_begin_function(Codegen *cg, int wasm_index, int nparams);
+
+static void cg_closure_body(Codegen *cg, int id) {
+  CGClosure c = cg->closures[id];
+  int i, first_local;
+  cg_begin_function(cg, c.wasm_index, 2 + CG_CLOSURE_ARGS);
+  cg->self = c.self;
+  cg->cur_has_result = 1;
+  cg->cur_ret_wtype = WASM_I32;
+  cg->cur_ret = &t_any;
+  cg->cur_is_closure = 1;
+  if (c.target) {
+    Node *d = c.target;
+    int has_this = c.target_owner && !(d->as.function.flags & MOD_STATIC);
+    if (has_this) { cg_get(cg, 0); cg_load(cg, 0x28, 20, 2); }
+    for (i = 0; i < d->as.function.params.count; i++) { cg_arg_value(cg, d->as.function.params.items[i], i); }
+    cg_call(cg, c.target_fi);
+    cg_exc_check(cg);
+    if (cg_ret_is_void(d)) { cg_i32(cg, 0); }
+    else { cg_coerce_to(cg, (Type*) d->stype, &t_any); }
+    cg_op(cg, 0x0F);
+    cg->cur_is_closure = 0;
+    return;
+  }
+  if (c.has_this) {
+    int t = cg_add_local(cg, GetStr("this"), WASM_I32, 0, NULL);
+    cg_get(cg, 0);
+    cg_load(cg, 0x28, 20, 2);
+    cg_set(cg, t);
+  }
+  if (c.ncaps > 0) {
+    int env = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+    cg_get(cg, 0);
+    cg_load(cg, 0x28, 16, 2);
+    cg_set(cg, env);
+    for (i = 0; i < c.ncaps; i++) {
+      /* the wasm local holds the cell pointer (i32); the variable itself has the captured type */
+      int li = cg_add_local(cg, c.caps[i].name, WASM_I32, c.caps[i].is_ref, c.caps[i].type);
+      cg_get(cg, env);
+      cg_load(cg, 0x28, 4 * i, 2);
+      cg_set(cg, li);
+      cg->locals[cg->nlocals - 1].wtype = c.caps[i].wtype;
+      cg->locals[cg->nlocals - 1].is_cell = 1;
+    }
+  }
+  for (i = 0; i < c.fn->as.function.params.count; i++) {
+    Node *p = c.fn->as.function.params.items[i];
+    Type *pt = (Type*) p->stype;
+    int li = cg_add_local(cg, p->as.param.name, wasm_type_of(pt), 0, pt);
+    cg_arg_value(cg, p, i);
+    cg_set(cg, li);
+  }
+  first_local = cg->nparams + cg->cur->nlocals;
+  cg_collect(cg, c.fn->as.function.body);
+  ast_walk(c.fn->as.function.body, cb_mark, cg);
+  ast_walk(c.fn->as.function.body, cb_hoist, cg);
+  cg_stmt(cg, c.fn->as.function.body);
+  cg_release_locals(cg, first_local);
+  cg_i32(cg, 0);
+  cg_op(cg, 0x0F);
+  cg->cur_is_closure = 0;
+}
+
+static int cb_hoist(Node *n, void *ud) {
+  Codegen *cg = ud;
+  if (n->type != NODE_FUNCTION) { return 0; }
+  if (n->is_closure && n->as.function.name.size) {
+    CGLocal *l = cg_local(cg, n->as.function.name);
+    if (l) {
+      cg_closure_from_fn(cg, n);
+      cg_retain(cg);
+      cg_local_set(cg, l);
+    }
+  }
+  return 1;
+}
+
+/* Does this call go through a function value instead of a declared function? */
+static int cg_is_closure_call(Codegen *cg, Node *n) {
+  Node *callee = n->as.call.callee;
+  switch (callee->type) {
+    case NODE_IDENT: {
+      CGLocal *l = cg_local(cg, callee->as.ident.name);
+      Field *f;
+      if (l) { return l->type && (l->type->kind == TYPE_FUNCTION || l->type->kind == TYPE_ANY); }
+      if (!cg->self) { return 0; }
+      if (class_find_method(cg->self, callee->as.ident.name)) { return 0; }
+      f = class_find_field(cg->self, callee->as.ident.name);
+      return f && f->type && (f->type->kind == TYPE_FUNCTION || f->type->kind == TYPE_ANY);
+    }
+    case NODE_MEMBER: {
+      Type *ot = (Type*) callee->as.member.obj->stype;
+      Field *f;
+      if (callee->as.member.obj->type == NODE_SUPER || !ot) { return 0; }
+      if ((ot->kind == TYPE_FUNCTION || ot->kind == TYPE_ANY) && string_equal_cstr(callee->as.member.name, "call")) { return 1; }
+      if (ot->kind == TYPE_STRING) { return 0; }
+      if (ot->kind == TYPE_ANY) {
+        /* a method of some class, or else a function stored in a property */
+        int k;
+        for (k = 0; k < cg->nfuncs; k++) {
+          Type *o = cg->funcs[k].owner;
+          if (o && o->info && !o->info->is_interface && string_equal(cg->funcs[k].name, callee->as.member.name)) { return 0; }
+        }
+        return 1;
+      }
+      if (class_find_method(ot, callee->as.member.name)) { return 0; }
+      f = class_find_field(ot, callee->as.member.name);
+      if (f) { return f->type && (f->type->kind == TYPE_FUNCTION || f->type->kind == TYPE_ANY); }
+      /* Object / dynamic class: a function stored in a property */
+      if (string_equal_cstr(callee->as.member.name, "hasOwnProperty") || string_equal_cstr(callee->as.member.name, "toString")) { return 0; }
+      if (ot->kind == TYPE_CLASS && (class_find_method(ot, GetStr("__getKey")) || class_find_field(ot, GetStr("__dyn")))) { return 1; }
+      return 0;
+    }
+    case NODE_SUPER: case NODE_THIS:
+      return 0;
+    default:
+      return 1;
+  }
+}
+
+static unsigned char cg_closure_call(Codegen *cg, Node *n) {
+  Node *callee = n->as.call.callee;
+  int argc = n->as.call.args.count;
+  int skip = 0;
+  if (callee->type == NODE_MEMBER && callee->as.member.obj->stype &&
+      (((Type*) callee->as.member.obj->stype)->kind == TYPE_FUNCTION ||
+       ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) &&
+      string_equal_cstr(callee->as.member.name, "call")) {
+    /* f.call(thisArg, a, b): the closure keeps its own `this`. */
+    callee = callee->as.member.obj;
+    skip = argc > 0 ? 1 : 0;
+    argc -= skip;
+  }
+  int tl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+  int i;
+  if (argc > CG_CLOSURE_ARGS) {
+    cg_error(cg, n, "too many arguments for a function value");
+    cg_i32(cg, 0);
+    return WASM_I32;
+  }
+  cg_expr(cg, callee);
+  cg_null_check(cg);
+  cg_tee(cg, tl);
+  cg_i32(cg, argc);
+  for (i = 0; i < CG_CLOSURE_ARGS; i++) {
+    if (i < argc) {
+      Node *a = n->as.call.args.items[i + skip];
+      Type *at = (Type*) a->stype;
+      cg_expr(cg, a);
+      if (at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
+    } else {
+      cg_i32(cg, 0);
+    }
+  }
+  cg_get(cg, tl);
+  cg_load(cg, 0x28, 12, 2);
+  cg_op(cg, 0x11);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->uniform_sig);
+  wasm_buf_leb(&cg->cur->code, 0);
+  cg_exc_check(cg);
+  return WASM_I32;
+}
+
+/* Primitive `is` test: pushes an i32. Returns 0 when `ct` is not a primitive. */
+static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
+  Type *lt = (Type*) left->stype;
+  int want_tag;
+  if (!ct) { return 0; }
+  if (ct->kind == TYPE_FUNCTION) {
+    cg_expr(cg, left);
+    if (lt && lt->kind == TYPE_ANY) {
+      cg_call(cg, cg->import_unbox_ref);
+    }
+    cg_set(cg, cg->vtmp2);
+    cg_get(cg, cg->vtmp2);
+    cg_i32(cg, 0);
+    cg_op(cg, 0x47);
+    cg_if_begin(cg);
+    cg->cur->code.p[cg->cur->code.len - 1] = WASM_I32;
+    cg_get(cg, cg->vtmp2);
+    cg_load(cg, 0x28, 4, 2);
+    cg_i32(cg, CG_CLOSURE_CLASS_ID);
+    cg_op(cg, 0x46);
+    cg_op(cg, 0x05);
+    cg_i32(cg, 0);
+    cg_block_end(cg);
+    return 1;
+  }
+  switch (ct->kind) {
+    case TYPE_STRING: want_tag = 2; break;
+    case TYPE_NUMBER: case TYPE_INT: case TYPE_UINT: want_tag = 0; break;
+    case TYPE_BOOL: want_tag = 1; break;
+    default: return 0;
+  }
+  if (lt && lt->kind == TYPE_ANY) {
+    cg_expr(cg, left);
+    cg_call(cg, cg->import_box_tag);
+    cg_f64(cg, (double) want_tag);
+    cg_op(cg, 0x61);
+    return 1;
+  }
+  cg_expr(cg, left);
+  cg_op(cg, 0x1A);
+  if (!lt) { cg_i32(cg, 0); return 1; }
+  switch (ct->kind) {
+    case TYPE_STRING: cg_i32(cg, lt->kind == TYPE_STRING); break;
+    case TYPE_BOOL: cg_i32(cg, lt->kind == TYPE_BOOL); break;
+    case TYPE_NUMBER:
+      cg_i32(cg, lt->kind == TYPE_NUMBER || lt->kind == TYPE_INT || lt->kind == TYPE_UINT);
+      break;
+    case TYPE_INT: case TYPE_UINT:
+      cg_i32(cg, lt->kind == TYPE_INT || lt->kind == TYPE_UINT);
+      break;
+    default: cg_i32(cg, 0); break;
+  }
+  return 1;
+}
+
+/* Calls an instance getter/setter through the vtable of the object in recv_local;
+** `this` and the arguments are already on the stack. */
+static void cg_accessor_vcall(Codegen *cg, Method *m, int recv_local) {
+  unsigned char params[16];
+  int np = 1, i, ti;
+  int has_result = 0;
+  unsigned char result = 0;
+  if ((m->flags & MOD_STATIC) || m->slot < 0 || !m->decl) { cg_call(cg, m->func_index); return; }
+  params[0] = WASM_I32;
+  for (i = 0; i < m->decl->as.function.params.count && np < 16; i++) {
+    params[np++] = wasm_type_from_name(m->decl->as.function.params.items[i]->as.param.type);
+  }
+  if (m->decl->as.function.rettype.size && !string_equal_cstr(m->decl->as.function.rettype, "void")) {
+    has_result = 1;
+    result = wasm_type_from_name(m->decl->as.function.rettype);
+  }
+  ti = cg_sig(cg, params, np, has_result, result);
+  cg_get(cg, recv_local);
+  cg_load(cg, 0x28, 8, 2);
+  cg_i32(cg, m->slot);
+  cg_op(cg, 0x6A);
+  cg_op(cg, 0x11);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) ti);
+  wasm_buf_leb(&cg->cur->code, 0);
+}
+
+static Field* cg_find_gvar(Codegen *cg, String name) {
+  int i;
+  for (i = cg->ngvars - 1; i >= 0; i--) {
+    if (string_equal(cg->gvars[i].name, name)) { return cg->gvars[i].field; }
+  }
+  return NULL;
+}
+
 static unsigned char cg_expr(Codegen *cg, Node *n) {
   if (!n) { return WASM_I32; }
   switch (n->type) {
@@ -609,7 +1406,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     case NODE_IDENT: {
       CGLocal *l = cg_local(cg, n->as.ident.name);
       if (l) {
-        cg_get(cg, l->index);
+        cg_local_get(cg, l);
         return l->wtype;
       }
       if (cg->self) {
@@ -633,7 +1430,43 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return wasm_type_of(f->type);
         }
       }
-      cg_error(cg, n, "use of unresolved identifier in codegen");
+      {
+        Field *gv = cg_find_gvar(cg, n->as.ident.name);
+        if (gv) {
+          if (gv->has_const) {
+            if (wasm_type_of(gv->type) == WASM_F64) { cg_f64(cg, gv->const_value); }
+            else { cg_i32(cg, (int) gv->const_value); }
+          } else {
+            cg_op(cg, 0x23);
+            wasm_buf_leb(&cg->cur->code, (uint32_t) gv->global_index);
+          }
+          return wasm_type_of(gv->type);
+        }
+      }
+      if (string_equal_cstr(n->as.ident.name, "undefined")) { cg_i32(cg, 0); return WASM_I32; }
+      if (string_equal_cstr(n->as.ident.name, "NaN")) { cg_f64(cg, 0.0 / 0.0); return WASM_F64; }
+      if (string_equal_cstr(n->as.ident.name, "Infinity")) { cg_f64(cg, 1.0 / 0.0); return WASM_F64; }
+      if (cg->self) {
+        Method *g = class_find_accessor(cg->self, n->as.ident.name, MOD_GET);
+        if (g && g->func_index >= 0) {
+          CGLocal *t = cg_local(cg, GetStr("this"));
+          if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
+          if (t && !(g->flags & MOD_STATIC)) { cg_accessor_vcall(cg, g, t->index); return wasm_type_of(g->type); }
+          return cg_call_typed(cg, g->func_index, g->type);
+        }
+      }
+      {
+        Method *fm = cg->self ? class_find_method(cg->self, n->as.ident.name) : NULL;
+        int ffi = fm ? cg_func_index(cg, cg->self, n->as.ident.name)
+                     : cg_func_index(cg, NULL, n->as.ident.name);
+        Node *fd = ffi >= 0 ? cg_func_decl(cg, ffi) : NULL;
+        if (fd) {
+          CGLocal *tl = cg_local(cg, GetStr("this"));
+          int bound = fm && !(fm->flags & MOD_STATIC) && tl;
+          return cg_thunk_value(cg, ffi, fm ? cg->self : NULL, fd, bound ? tl->index : -1);
+        }
+      }
+      cg_error_name(cg, n, "undefined identifier", n->as.ident.name);
       cg_i32(cg, 0);
       return WASM_I32;
     }
@@ -645,6 +1478,21 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       if (target->type == NODE_MEMBER && cg_is_class_ref(cg, target->as.member.obj)) {
         Type *ot = (Type*) target->as.member.obj->stype;
         Field *sf = class_find_field(ot, target->as.member.name);
+        Method *ss = class_find_accessor(ot, target->as.member.name, MOD_SET);
+        if (!sf && ss && (ss->flags & MOD_STATIC) && ss->func_index >= 0) {
+          Type *pt = (Type*) ss->decl->as.function.params.items[0]->stype;
+          int tmp = wasm_type_of(pt) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+          if (compound) {
+            Method *sg = class_find_accessor(ot, target->as.member.name, MOD_GET);
+            if (sg && sg->func_index >= 0) { cg_call_typed(cg, sg->func_index, sg->type); }
+          }
+          wt = cg_expr(cg, n->as.assign.value);
+          cg_combine(cg, pt, (Type*) n->as.assign.value->stype, bop, wt, compound);
+          cg_tee(cg, tmp);
+          cg_call(cg, ss->func_index);
+          cg_get(cg, tmp);
+          return wasm_type_of(pt);
+        }
         if (sf && sf->global_index >= 0) {
           int tmp = wasm_type_of(sf->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
           if (compound) {
@@ -665,15 +1513,15 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         CGLocal *l = cg_local(cg, target->as.ident.name);
         if (l) {
           Type *lt = (Type*) target->stype;
-          if (compound) { cg_get(cg, l->index); }
+          if (compound) { cg_local_get(cg, l); }
           wt = cg_expr(cg, n->as.assign.value);
           cg_combine(cg, lt, (Type*) n->as.assign.value->stype, bop, wt, compound);
           if (is_ref_type(lt)) {
-            cg_get(cg, l->index);
-            cg_release_value(cg, lt);
             cg_retain(cg);
+            cg_local_get(cg, l);
+            cg_release_value(cg, lt);
           }
-          cg_tee(cg, l->index);
+          cg_local_tee(cg, l);
           return l->wtype;
         }
         if (cg->self) {
@@ -701,12 +1549,12 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             if (!compound && is_ref_type(f->type)) {
               cg_expr(cg, n->as.assign.value);
               cg_set(cg, cg->vtmp2);
+            cg_get(cg, cg->vtmp2);
+            cg_call(cg, cg->import_retain);
+            cg_op(cg, 0x1A);
             cg_get(cg, cg->obj_tmp);
             cg_field_load(cg, f->type, 12 + f->offset);
             cg_release_value(cg, f->type);
-            cg_get(cg, cg->vtmp2);
-            cg_call(cg, cg->import_retain);
-              cg_op(cg, 0x1A);
               cg_get(cg, cg->obj_tmp);
               cg_get(cg, cg->vtmp2);
               cg_field_store(cg, f->type, 12 + f->offset);
@@ -724,9 +1572,87 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             return wasm_type_of(f->type);
           }
         }
+        {
+          Field *gv = cg_find_gvar(cg, target->as.ident.name);
+          if (gv && !gv->has_const) {
+            int tmp = wasm_type_of(gv->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+            if (compound) { cg_op(cg, 0x23); wasm_buf_leb(&cg->cur->code, (uint32_t) gv->global_index); }
+            wt = cg_expr(cg, n->as.assign.value);
+            cg_combine(cg, gv->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
+            cg_set(cg, tmp);
+            if (is_ref_type(gv->type)) {
+              cg_get(cg, tmp);
+              cg_retain(cg);
+              cg_op(cg, 0x1A);
+            }
+            cg_get(cg, tmp);
+            cg_op(cg, 0x24);
+            wasm_buf_leb(&cg->cur->code, (uint32_t) gv->global_index);
+            cg_get(cg, tmp);
+            return wasm_type_of(gv->type);
+          }
+        }
+        if (cg->self) {
+          Method *st = class_find_accessor(cg->self, target->as.ident.name, MOD_SET);
+          Method *gt = compound ? class_find_accessor(cg->self, target->as.ident.name, MOD_GET) : NULL;
+          if (st && st->func_index >= 0 && (!compound || (gt && gt->func_index >= 0))) {
+            Type *pt = (Type*) st->decl->as.function.params.items[0]->stype;
+            CGLocal *t = cg_local(cg, GetStr("this"));
+            int tmp = wasm_type_of(pt) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+            if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
+            if (compound) {
+              if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
+              if (t) { cg_accessor_vcall(cg, gt, t->index); } else { cg_call_typed(cg, gt->func_index, gt->type); }
+            }
+            wt = cg_expr(cg, n->as.assign.value);
+            cg_combine(cg, pt, (Type*) n->as.assign.value->stype, bop, wt, compound);
+            cg_tee(cg, tmp);
+            if (t) { cg_accessor_vcall(cg, st, t->index); } else { cg_call(cg, st->func_index); }
+            cg_get(cg, tmp);
+            return wasm_type_of(pt);
+          }
+        }
         cg_error(cg, n, "assignment to unresolved identifier");
         cg_i32(cg, 0);
         return WASM_I32;
+      }
+      if (target->type == NODE_MEMBER && target->as.member.obj->stype && !compound &&
+          (((Type*) target->as.member.obj->stype)->kind == TYPE_ANY ||
+           (((Type*) target->as.member.obj->stype)->kind == TYPE_CLASS &&
+            !class_find_field((Type*) target->as.member.obj->stype, target->as.member.name) &&
+            !class_find_accessor((Type*) target->as.member.obj->stype, target->as.member.name, MOD_SET) &&
+            class_find_field((Type*) target->as.member.obj->stype, GetStr("__dyn"))))) {
+        /* Property write on an untyped value: by name at run time. */
+        int di = cg_func_index(cg, NULL, GetStr("__dynSet"));
+        Type *vt = (Type*) n->as.assign.value->stype;
+        int vl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+        cg_expr(cg, target->as.member.obj);
+        cg_i32(cg, cg_string(cg, target->as.member.name));
+        cg_i32(cg, 2);
+        cg_call(cg, cg->import_box_ref);
+        cg_expr(cg, n->as.assign.value);
+        if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
+        cg_tee(cg, vl);
+        cg_call(cg, di);
+        cg_exc_check(cg);
+        cg_get(cg, vl);
+        return WASM_I32;
+      }
+      if (target->type == NODE_MEMBER && !compound && target->as.member.obj->stype &&
+          ((Type*) target->as.member.obj->stype)->kind == TYPE_CLASS &&
+          string_equal_cstr(((Type*) target->as.member.obj->stype)->name, "Array") &&
+          string_equal_cstr(target->as.member.name, "length")) {
+        /* array.length = n resizes (new slots are null) */
+        Type *at = (Type*) target->as.member.obj->stype;
+        int rz = cg_func_index(cg, at, GetStr("__resize"));
+        int vl = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+        cg_expr(cg, target->as.member.obj);
+        wt = cg_expr(cg, n->as.assign.value);
+        cg_convert(cg, wt, WASM_F64);
+        cg_tee(cg, vl);
+        cg_call(cg, rz);
+        cg_get(cg, vl);
+        return WASM_F64;
       }
       if (target->type == NODE_MEMBER) {
         Type *ot = (Type*) target->as.member.obj->stype;
@@ -737,12 +1663,34 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           if (s && s->func_index >= 0) {
             tmp = wasm_type_of(s->decl->as.function.params.items[0]->stype) == WASM_F64
               ? cg->scratch_f : cg->scratch2;
-            wt = cg_expr(cg, n->as.assign.value);
-            cg_set(cg, tmp);
-            cg_expr(cg, target->as.member.obj);
-            cg_get(cg, tmp);
-            cg_call(cg, s->func_index);
-            cg_get(cg, tmp);
+            if (compound) {
+              Method *g = class_find_accessor(ot, target->as.member.name, MOD_GET);
+              if (g && g->func_index >= 0) {
+                Type *pt = (Type*) s->decl->as.function.params.items[0]->stype;
+                int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+                cg_expr(cg, target->as.member.obj);
+                cg_set(cg, recv);
+                cg_get(cg, recv);
+                cg_get(cg, recv);
+                cg_accessor_vcall(cg, g, recv);
+                wt = cg_expr(cg, n->as.assign.value);
+                cg_combine(cg, pt, (Type*) n->as.assign.value->stype, bop, wt, 1);
+                cg_tee(cg, tmp);
+                cg_accessor_vcall(cg, s, recv);
+                cg_get(cg, tmp);
+                return wasm_type_of(pt);
+              }
+            }
+            {
+              int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+              wt = cg_expr(cg, n->as.assign.value);
+              cg_set(cg, tmp);
+              cg_expr(cg, target->as.member.obj);
+              cg_tee(cg, recv);
+              cg_get(cg, tmp);
+              cg_accessor_vcall(cg, s, recv);
+              cg_get(cg, tmp);
+            }
             return wt;
           }
           {
@@ -764,7 +1712,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
               return WASM_I32;
             }
           }
-          cg_error(cg, n, "assignment to unknown field");
+          cg_error_name(cg, n, "cannot assign to unknown property", target->as.member.name);
           cg_i32(cg, 0);
           return WASM_I32;
         }
@@ -773,12 +1721,12 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           cg_set(cg, cg->obj_tmp);
           cg_expr(cg, n->as.assign.value);
           cg_set(cg, cg->scratch2);
-          cg_get(cg, cg->obj_tmp);
-          cg_field_load(cg, f->type, 12 + f->offset);
-          cg_release_value(cg, f->type);
           cg_get(cg, cg->scratch2);
           cg_call(cg, cg->import_retain);
           cg_op(cg, 0x1A);
+          cg_get(cg, cg->obj_tmp);
+          cg_field_load(cg, f->type, 12 + f->offset);
+          cg_release_value(cg, f->type);
           cg_get(cg, cg->obj_tmp);
           cg_get(cg, cg->scratch2);
           cg_field_store(cg, f->type, 12 + f->offset);
@@ -803,7 +1751,54 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         Method *sm = class_find_method(ot, GetStr("__set"));
         int fi = cg_func_index(cg, ot, GetStr("__set"));
         int tmp;
+        if (ot && ot->kind == TYPE_ANY && !compound) {
+          int di = cg_func_index(cg, NULL, GetStr("__dynSet"));
+          Type *it = (Type*) target->as.index.index->stype;
+          Type *vt = (Type*) n->as.assign.value->stype;
+          int vl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          cg_expr(cg, target->as.index.obj);
+          cg_expr(cg, target->as.index.index);
+          if (it && it->kind != TYPE_ANY) { cg_coerce_to(cg, it, &t_any); }
+          cg_expr(cg, n->as.assign.value);
+          if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
+          cg_tee(cg, vl);
+          cg_call(cg, di);
+          cg_exc_check(cg);
+          cg_get(cg, vl);
+          return WASM_I32;
+        }
         if (fi < 0) { cg_error(cg, n, "index assignment requires a set method"); cg_i32(cg, 0); return WASM_I32; }
+        if (compound) {
+          Method *gm = class_find_method(ot, GetStr("__get"));
+          int gi = cg_func_index(cg, ot, GetStr("__get"));
+          if (gm && gi >= 0 && sm && sm->decl->as.function.params.count > 1) {
+            Type *ipt = (Type*) sm->decl->as.function.params.items[0]->stype;
+            Type *vpt = (Type*) sm->decl->as.function.params.items[1]->stype;
+            Type *eff = (gm->type && gm->type->kind == TYPE_ANY) ? &t_number : gm->type;
+            unsigned char iw = wasm_type_of(ipt);
+            int otmp = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+            int itmp = wasm_add_local(cg->cur, iw) + cg->nparams;
+            int vtmp = wasm_add_local(cg->cur, wasm_type_of(eff)) + cg->nparams;
+            cg_expr(cg, target->as.index.obj);
+            cg_set(cg, otmp);
+            cg_expr(cg, target->as.index.index);
+            cg_coerce_to(cg, (Type*) target->as.index.index->stype, ipt);
+            cg_set(cg, itmp);
+            cg_get(cg, otmp);
+            cg_get(cg, itmp);
+            cg_get(cg, otmp);
+            cg_get(cg, itmp);
+            cg_call_typed(cg, gi, gm->type);
+            if (gm->type && gm->type->kind == TYPE_ANY) { cg_call(cg, cg->import_unbox_f64); }
+            wt = cg_expr(cg, n->as.assign.value);
+            cg_combine(cg, eff, (Type*) n->as.assign.value->stype, bop, wt, 1);
+            cg_tee(cg, vtmp);
+            cg_coerce_to(cg, eff, vpt);
+            cg_call(cg, fi);
+            cg_get(cg, vtmp);
+            return wasm_type_of(eff);
+          }
+        }
         cg_expr(cg, target->as.index.obj);
         cg_expr(cg, target->as.index.index);
         if (sm && sm->decl->as.function.params.count > 0) {
@@ -831,13 +1826,59 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       unsigned char rt = wasm_type_of((Type*) n->as.binary.right->stype);
       if (n->as.binary.op == TOK_IS || n->as.binary.op == TOK_INSTANCEOF) {
         Type *ct = (Type*) n->as.binary.right->stype;
+        if (cg_is_primitive(cg, n->as.binary.left, ct)) { return WASM_I32; }
         cg_expr(cg, n->as.binary.left);
         cg_set(cg, cg->vtmp2);
         cg_is_check(cg, ct);
+        if (n->as.binary.left->stype && ((Type*) n->as.binary.left->stype)->kind == TYPE_ANY) {
+          /* An untyped value may hold a box or null instead of an object. */
+          cg_get(cg, cg->vtmp2);
+          cg_load(cg, 0x28, 0, 2);
+          cg_i32(cg, 0x424f5831);
+          cg_op(cg, 0x47);
+          cg_get(cg, cg->vtmp2);
+          cg_i32(cg, 0);
+          cg_op(cg, 0x47);
+          cg_op(cg, 0x71);
+          cg_op(cg, 0x71);
+        }
+        return WASM_I32;
+      }
+      if (n->as.binary.op == TOK_IN) {
+        int ii = cg_func_index(cg, NULL, GetStr("__dynIn"));
+        Type *kt = (Type*) n->as.binary.left->stype;
+        Type *ct2 = (Type*) n->as.binary.right->stype;
+        cg_expr(cg, n->as.binary.right);
+        if (ct2 && ct2->kind != TYPE_ANY) { cg_coerce_to(cg, ct2, &t_any); }
+        cg_expr(cg, n->as.binary.left);
+        if (kt && kt->kind != TYPE_ANY) { cg_coerce_to(cg, kt, &t_any); }
+        cg_call(cg, ii);
+        cg_exc_check(cg);
         return WASM_I32;
       }
       if (n->as.binary.op == TOK_AS) {
         Type *ct = (Type*) n->as.binary.right->stype;
+        Type *lt0 = (Type*) n->as.binary.left->stype;
+        if (ct && ct->kind == TYPE_STRING && lt0) {
+          if (lt0->kind == TYPE_STRING) { return cg_expr(cg, n->as.binary.left); }
+          if (lt0->kind == TYPE_ANY) {
+            cg_expr(cg, n->as.binary.left);
+            cg_set(cg, cg->vtmp2);
+            cg_get(cg, cg->vtmp2);
+            cg_call(cg, cg->import_unbox_ref);
+            cg_i32(cg, 0);
+            cg_get(cg, cg->vtmp2);
+            cg_call(cg, cg->import_box_tag);
+            cg_f64(cg, 2);
+            cg_op(cg, 0x61);
+            cg_op(cg, 0x1B);
+            return WASM_I32;
+          }
+        }
+        if (ct && (ct->kind == TYPE_NUMBER || ct->kind == TYPE_INT || ct->kind == TYPE_UINT ||
+            ct->kind == TYPE_BOOL) && lt0 && lt0->kind == ct->kind) {
+          return cg_expr(cg, n->as.binary.left);
+        }
         cg_expr(cg, n->as.binary.left);
         cg_set(cg, cg->vtmp2);
         cg_get(cg, cg->vtmp2);
@@ -855,59 +1896,266 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           Type *ltp = (Type*) n->as.binary.left->stype;
           Type *rtp = (Type*) n->as.binary.right->stype;
           cg_expr(cg, n->as.binary.left);
-          if (ltp && ltp->kind == TYPE_ANY) { cg_call(cg, cg->import_str_of_box); }
-          else if (lt == WASM_F64) { cg_call(cg, cg->import_numstr); }
+          cg_to_string(cg, ltp, lt);
           cg_expr(cg, n->as.binary.right);
-          if (rtp && rtp->kind == TYPE_ANY) { cg_call(cg, cg->import_str_of_box); }
-          else if (rt == WASM_F64) { cg_call(cg, cg->import_numstr); }
+          cg_to_string(cg, rtp, rt);
         }
         cg_call(cg, cg->import_concat);
         return WASM_I32;
       }
-      cg_expr(cg, n->as.binary.left);
-      {
-        Type *t = (Type*) n->as.binary.left->stype;
-        if (t && t->kind == TYPE_ANY) { cg_call(cg, cg->import_unbox_f64); lt = WASM_F64; wt = WASM_F64; }
+      if ((n->as.binary.op == TOK_EQ || n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SEQ ||
+           n->as.binary.op == TOK_SNE) && (n->as.binary.left->type == NODE_NULL || n->as.binary.right->type == NODE_NULL)) {
+        Node *other = n->as.binary.left->type == NODE_NULL ? n->as.binary.right : n->as.binary.left;
+        Type *ot = (Type*) other->stype;
+        if (ot && ot->kind == TYPE_ANY) {
+          cg_expr(cg, other);
+          cg_i32(cg, 0);
+          cg_call(cg, cg->import_value_equal);
+          if (n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SNE) { cg_op(cg, 0x45); }
+          return WASM_I32;
+        }
       }
-      cg_convert(cg, lt, wt);
-      cg_expr(cg, n->as.binary.right);
-      {
-        Type *t = (Type*) n->as.binary.right->stype;
-        if (t && t->kind == TYPE_ANY) { cg_call(cg, cg->import_unbox_f64); rt = WASM_F64; wt = WASM_F64; }
+      if (cg_is_cmp(n->as.binary.op) && n->as.binary.left->stype && n->as.binary.right->stype &&
+          ((Type*) n->as.binary.left->stype)->kind == TYPE_STRING &&
+          ((Type*) n->as.binary.right->stype)->kind == TYPE_STRING) {
+        TokenType sop = n->as.binary.op;
+        cg_expr(cg, n->as.binary.left);
+        cg_expr(cg, n->as.binary.right);
+        if (sop == TOK_EQ || sop == TOK_SEQ || sop == TOK_NE || sop == TOK_SNE) {
+          cg_call(cg, cg->import_str_eq);
+          if (sop == TOK_NE || sop == TOK_SNE) { cg_op(cg, 0x45); }
+        } else {
+          cg_call(cg, cg->import_strcmp);
+          cg_i32(cg, 0);
+          cg_op(cg, cg_cmp_op(sop, WASM_I32));
+        }
+        return WASM_I32;
       }
-      cg_convert(cg, rt, wt);
+      if (n->as.binary.op == TOK_SEQ || n->as.binary.op == TOK_SNE) {
+        Type *a = (Type*) n->as.binary.left->stype;
+        Type *b = (Type*) n->as.binary.right->stype;
+        int ka = a ? (types_numeric_kind(a) ? 1 : (a->kind == TYPE_STRING ? 2 : (a->kind == TYPE_BOOL ? 3 : 0))) : 0;
+        int kb = b ? (types_numeric_kind(b) ? 1 : (b->kind == TYPE_STRING ? 2 : (b->kind == TYPE_BOOL ? 3 : 0))) : 0;
+        if (ka && kb && ka != kb) {
+          /* === between different primitive types is false (!== is true) */
+          cg_expr(cg, n->as.binary.left);
+          cg_op(cg, 0x1A);
+          cg_expr(cg, n->as.binary.right);
+          cg_op(cg, 0x1A);
+          cg_i32(cg, n->as.binary.op == TOK_SNE ? 1 : 0);
+          return WASM_I32;
+        }
+      }
+      {
+        /* Arithmetic and comparison work on numbers: untyped values are unboxed and strings parsed. */
+        Type *lty = (Type*) n->as.binary.left->stype;
+        Type *rty = (Type*) n->as.binary.right->stype;
+        int lany = lty && lty->kind == TYPE_ANY, rany = rty && rty->kind == TYPE_ANY;
+        int lstr = lty && lty->kind == TYPE_STRING, rstr = rty && rty->kind == TYPE_STRING;
+        if (lany || rany || lstr || rstr) { wt = WASM_F64; }
+        cg_expr(cg, n->as.binary.left);
+        if (lany) { cg_call(cg, cg->import_unbox_f64); lt = WASM_F64; }
+        else if (lstr) { cg_call(cg, cg_func_index(cg, NULL, GetStr("parseFloat"))); lt = WASM_F64; }
+        cg_convert(cg, lt, wt);
+        cg_expr(cg, n->as.binary.right);
+        if (rany) { cg_call(cg, cg->import_unbox_f64); rt = WASM_F64; }
+        else if (rstr) { cg_call(cg, cg_func_index(cg, NULL, GetStr("parseFloat"))); rt = WASM_F64; }
+        cg_convert(cg, rt, wt);
+      }
       if (cg_is_cmp(n->as.binary.op)) {
         cg_op(cg, cg_cmp_op(n->as.binary.op, wt));
         return WASM_I32;
       }
-      cg_op(cg, cg_arith_op(n->as.binary.op, wt));
+      cg_binop(cg, n->as.binary.op, wt);
       return wt;
     }
+    case NODE_SEQ: {
+      int k;
+      unsigned char w = WASM_I32;
+      for (k = 0; k < n->as.seq.items.count; k++) {
+        w = cg_expr(cg, n->as.seq.items.items[k]);
+        if (k + 1 < n->as.seq.items.count) { cg_op(cg, 0x1A); }
+      }
+      return w;
+    }
+    case NODE_FUNCTION:
+      return cg_closure_from_fn(cg, n);
+    case NODE_UPDATE: {
+      Node one, asg;
+      unsigned char wt;
+      int inc = n->as.unary.op == TOK_INC;
+      memset(&one, 0, sizeof one);
+      memset(&asg, 0, sizeof asg);
+      one.type = NODE_NUMBER;
+      one.line = n->line;
+      one.as.number.value = 1;
+      one.stype = &t_number;
+      asg.type = NODE_ASSIGN;
+      asg.line = n->line;
+      asg.stype = n->as.unary.operand->stype;
+      asg.as.assign.op = inc ? TOK_ADD_ASSIGN : TOK_SUB_ASSIGN;
+      asg.as.assign.target = n->as.unary.operand;
+      asg.as.assign.value = &one;
+      wt = cg_expr(cg, &asg);
+      if (!n->as.unary.prefix) {
+        cg_convert(cg, wt, WASM_F64);
+        cg_f64(cg, 1);
+        cg_op(cg, inc ? 0xA1 : 0xA0);
+        return WASM_F64;
+      }
+      return wt;
+    }
+    case NODE_COND: {
+      Type *tt = (Type*) n->as.cond.then_->stype;
+      Type *et = (Type*) n->as.cond.else_->stype;
+      Type *rt = (Type*) n->stype;
+      unsigned char tw;
+      unsigned char bw;
+      if (!rt) { rt = et; }
+      tw = wasm_type_of(rt);
+      bw = cg_expr(cg, n->as.cond.cond);
+      cg_coerce_cond(cg, bw, n->as.cond.cond);
+      cg->labels[cg->nlabels++] = 0;
+      cg_op(cg, 0x04);
+      cg_op(cg, tw);
+      bw = cg_expr(cg, n->as.cond.then_);
+      if (tt && rt) { cg_coerce_to(cg, tt, rt); } else { cg_convert(cg, bw, tw); }
+      cg_op(cg, 0x05);
+      bw = cg_expr(cg, n->as.cond.else_);
+      if (et && rt) { cg_coerce_to(cg, et, rt); } else { cg_convert(cg, bw, tw); }
+      cg_block_end(cg);
+      return tw;
+    }
     case NODE_LOGICAL: {
-      unsigned char lt = cg_expr(cg, n->as.binary.left);
-      unsigned char rt;
-      cg_coerce_bool(cg, lt);
-      rt = cg_expr(cg, n->as.binary.right);
-      cg_coerce_bool(cg, rt);
-      cg_op(cg, n->as.binary.op == TOK_LAND ? 0x71 : 0x72);
-      return WASM_I32;
+      Type *res = (Type*) n->stype;
+      Type *lt = (Type*) n->as.binary.left->stype;
+      Type *rt = (Type*) n->as.binary.right->stype;
+      unsigned char rw;
+      int tmp;
+      unsigned char w;
+      if (!res) { res = &t_bool; }
+      rw = wasm_type_of(res);
+      tmp = wasm_add_local(cg->cur, rw) + cg->nparams;
+      w = cg_expr(cg, n->as.binary.left);
+      if (lt) { cg_coerce_to(cg, lt, res); } else { cg_convert(cg, w, rw); }
+      cg_tee(cg, tmp);
+      if (res->kind == TYPE_ANY) { cg_call(cg, cg->import_truthy); }
+      else if (rw == WASM_F64) { cg_f64(cg, 0.0); cg_op(cg, 0x62); }
+      cg->labels[cg->nlabels++] = 0;
+      cg_op(cg, 0x04);
+      cg_op(cg, rw);
+      if (n->as.binary.op == TOK_LAND) {
+        w = cg_expr(cg, n->as.binary.right);
+        if (rt) { cg_coerce_to(cg, rt, res); } else { cg_convert(cg, w, rw); }
+        cg_op(cg, 0x05);
+        cg_get(cg, tmp);
+      } else {
+        cg_get(cg, tmp);
+        cg_op(cg, 0x05);
+        w = cg_expr(cg, n->as.binary.right);
+        if (rt) { cg_coerce_to(cg, rt, res); } else { cg_convert(cg, w, rw); }
+      }
+      cg_block_end(cg);
+      return rw;
     }
     case NODE_UNARY: {
-      unsigned char wt = cg_expr(cg, n->as.unary.operand);
+      unsigned char wt;
+      if (n->as.unary.op == TOK_DELETE) {
+        Node *op = n->as.unary.operand;
+        int di = cg_func_index(cg, NULL, GetStr("__dynDelete"));
+        if (op->type == NODE_MEMBER || op->type == NODE_INDEX) {
+          Node *obj = op->type == NODE_MEMBER ? op->as.member.obj : op->as.index.obj;
+          Type *ot = (Type*) obj->stype;
+          cg_expr(cg, obj);
+          if (ot && ot->kind != TYPE_ANY) { cg_coerce_to(cg, ot, &t_any); }
+          if (op->type == NODE_MEMBER) {
+            cg_i32(cg, cg_string(cg, op->as.member.name));
+            cg_i32(cg, 2);
+            cg_call(cg, cg->import_box_ref);
+          } else {
+            Type *kt = (Type*) op->as.index.index->stype;
+            cg_expr(cg, op->as.index.index);
+            if (kt && kt->kind != TYPE_ANY) { cg_coerce_to(cg, kt, &t_any); }
+          }
+          cg_call(cg, di);
+          cg_exc_check(cg);
+          return WASM_I32;
+        }
+        cg_expr(cg, op);
+        cg_op(cg, 0x1A);
+        cg_i32(cg, 1);
+        return WASM_I32;
+      }
+      wt = cg_expr(cg, n->as.unary.operand);
+      if (n->as.unary.op == TOK_SUB || n->as.unary.op == TOK_ADD || n->as.unary.op == TOK_BNOT) {
+        Type *ut = (Type*) n->as.unary.operand->stype;
+        if (ut && ut->kind == TYPE_STRING) { cg_call(cg, cg_func_index(cg, NULL, GetStr("parseFloat"))); wt = WASM_F64; }
+        else if (ut && ut->kind == TYPE_ANY) { cg_call(cg, cg->import_unbox_f64); wt = WASM_F64; }
+        else { cg_convert(cg, wt, WASM_F64); wt = WASM_F64; }
+      }
+      if (n->as.unary.op == TOK_TYPEOF) {
+        Type *ot = (Type*) n->as.unary.operand->stype;
+        const char *name = "object";
+        if (ot && ot->kind == TYPE_ANY) {
+          cg_call(cg, cg->import_box_tag);
+          cg_set(cg, cg->fmod_a);
+          cg_i32(cg, cg_string(cg, GetStr("object")));
+          cg_i32(cg, cg_string(cg, GetStr("number")));
+          cg_get(cg, cg->fmod_a); cg_f64(cg, 0); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          cg_i32(cg, cg_string(cg, GetStr("boolean")));
+          cg_get(cg, cg->fmod_a); cg_f64(cg, 1); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          cg_i32(cg, cg_string(cg, GetStr("string")));
+          cg_get(cg, cg->fmod_a); cg_f64(cg, 2); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          return WASM_I32;
+        }
+        cg_op(cg, 0x1A);
+        if (ot) {
+          switch (ot->kind) {
+            case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER: name = "number"; break;
+            case TYPE_STRING: name = "string"; break;
+            case TYPE_BOOL: name = "boolean"; break;
+            case TYPE_FUNCTION: name = "function"; break;
+            case TYPE_VOID: name = "undefined"; break;
+            default: break;
+          }
+        }
+        cg_i32(cg, cg_string(cg, string_from_cstr(name)));
+        return WASM_I32;
+      }
       if (n->as.unary.op == TOK_SUB) { cg_op(cg, 0x9A); return WASM_F64; }
-      if (n->as.unary.op == TOK_NOT) { cg_coerce_bool(cg, wt); cg_op(cg, 0x45); return WASM_I32; }
+      if (n->as.unary.op == TOK_BNOT) {
+        cg_convert(cg, wt, WASM_F64);
+        cg_toint32(cg);
+        cg_i32(cg, -1);
+        cg_op(cg, 0x73);
+        cg_op(cg, 0xB7);
+        return WASM_F64;
+      }
+      if (n->as.unary.op == TOK_NOT) { cg_coerce_cond(cg, wt, n->as.unary.operand); cg_op(cg, 0x45); return WASM_I32; }
       return wt;
     }
     case NODE_CALL: {
       Node *callee = n->as.call.callee;
+      if (cg_is_closure_call(cg, n)) { return cg_closure_call(cg, n); }
       if (callee->type == NODE_IDENT && n->as.call.args.count == 1) {
         Node *a0 = n->as.call.args.items[0];
         Type *at = (Type*) a0->stype;
         if (string_equal_cstr(callee->as.ident.name, "String")) {
           unsigned char wt = cg_expr(cg, a0);
-          (void) wt;
-          if (!(at && at->kind == TYPE_ANY)) { cg_box(cg, at); }
-          cg_call(cg, cg->import_str_of_box);
+          if (at && at->kind == TYPE_STRING) {
+            /* String(s) of a null string is "null" */
+            cg_tee(cg, cg->vtmp);
+            cg_op(cg, 0x45);
+            cg->labels[cg->nlabels++] = 0;
+            cg_op(cg, 0x04);
+            cg_op(cg, WASM_I32);
+            cg_i32(cg, cg_string(cg, GetStr("null")));
+            cg_op(cg, 0x05);
+            cg_get(cg, cg->vtmp);
+            cg_block_end(cg);
+          } else {
+            cg_to_string(cg, at, wt);
+          }
           return WASM_I32;
         }
         if (string_equal_cstr(callee->as.ident.name, "Number")) {
@@ -925,27 +2173,42 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             string_equal_cstr(callee->as.ident.name, "uint")) {
           unsigned char wt = cg_expr(cg, a0);
           if (at && at->kind == TYPE_STRING) {
-            cg_f64(cg, 10);
+            cg_f64(cg, 0);
             cg_call(cg, cg_func_index(cg, NULL, GetStr("parseInt")));
           } else if (at && at->kind == TYPE_ANY) {
             cg_call(cg, cg->import_unbox_f64);
           } else {
             cg_convert(cg, wt, WASM_F64);
           }
+          cg_wrap_int(cg, string_equal_cstr(callee->as.ident.name, "uint"));
           return WASM_F64;
         }
         if (string_equal_cstr(callee->as.ident.name, "Boolean")) {
           unsigned char wt = cg_expr(cg, a0);
-          cg_coerce_bool(cg, wt);
+          cg_coerce_cond(cg, wt, a0);
           return WASM_I32;
+        }
+      }
+      if (callee->type == NODE_MEMBER && callee->as.member.obj->type == NODE_IDENT &&
+          string_equal_cstr(callee->as.member.obj->as.ident.name, "String") &&
+          !cg_local(cg, callee->as.member.obj->as.ident.name)) {
+        char buf[128];
+        int sfi;
+        snprintf(buf, sizeof(buf), "String_%.100s", callee->as.member.name.c_str);
+        sfi = cg_func_index(cg, NULL, string_from_parts(buf, strlen(buf)));
+        if (sfi >= 0) {
+          cg_emit_args(cg, &n->as.call.args, cg_func_decl(cg, sfi));
+          return cg_call_typed(cg, sfi, (Type*) n->stype);
         }
       }
       if (callee->type == NODE_MEMBER) {
         Type *ot = (Type*) callee->as.member.obj->stype;
-        if (ot && ot->kind == TYPE_STRING) {
+        if (ot && (ot->kind == TYPE_STRING || ot->kind == TYPE_INT || ot->kind == TYPE_UINT ||
+                   ot->kind == TYPE_NUMBER)) {
           char buf[128];
           int fi;
-          snprintf(buf, sizeof(buf), "str_%.100s", callee->as.member.name.c_str);
+          snprintf(buf, sizeof(buf), "%s_%.100s", ot->kind == TYPE_STRING ? "str" : "num",
+            callee->as.member.name.c_str);
           fi = cg_func_index(cg, NULL, string_from_parts(buf, strlen(buf)));
           if (fi >= 0) {
             Node *d = cg_func_decl(cg, fi);
@@ -966,6 +2229,53 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             return cg_call_typed(cg, fi, d ? (Type*) d->stype : NULL);
           }
         }
+      }
+      if (n->is_cast && callee->type == NODE_IDENT) {
+        /* Type(value): the value as that class (unboxing an untyped value). */
+        Type *to = (Type*) callee->stype;
+        Node *a0 = n->as.call.args.items[0];
+        Type *at = (Type*) a0->stype;
+        cg_expr(cg, a0);
+        if (at && at->kind == TYPE_ANY) { cg_unbox(cg, to); }
+        return WASM_I32;
+      }
+      if (callee->type == NODE_IDENT && (string_equal_cstr(callee->as.ident.name, "__reflect_get") ||
+          string_equal_cstr(callee->as.ident.name, "__reflect_set") ||
+          string_equal_cstr(callee->as.ident.name, "__reflect_names"))) {
+        int which = string_equal_cstr(callee->as.ident.name, "__reflect_get") ? 0
+          : (string_equal_cstr(callee->as.ident.name, "__reflect_set") ? 1 : 2);
+        int ai;
+        for (ai = 0; ai < n->as.call.args.count; ai++) {
+          Node *a = n->as.call.args.items[ai];
+          Type *at = (Type*) a->stype;
+          cg_expr(cg, a);
+          if (ai == 0 && at && at->kind != TYPE_ANY && !is_ref_type(at)) { cg_coerce_to(cg, at, &t_any); }
+          if (ai == 2 && at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
+        }
+        cg_call(cg, which == 0 ? cg->reflect_get_fn : (which == 1 ? cg->reflect_set_fn : cg->reflect_names_fn));
+        if (which == 1) { cg_i32(cg, 0); }
+        return WASM_I32;
+      }
+      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__object_to_string")) {
+        Type *at = (Type*) n->as.call.args.items[0]->stype;
+        cg_expr(cg, n->as.call.args.items[0]);
+        if (at && at->kind != TYPE_ANY && !is_ref_type(at)) { cg_coerce_to(cg, at, &t_any); }
+        cg_call(cg, cg->tostring_fn);
+        return WASM_I32;
+      }
+      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__retain_t")) {
+        Type *at = (Type*) n->as.call.args.items[0]->stype;
+        unsigned char wt = cg_expr(cg, n->as.call.args.items[0]);
+        if (is_ref_type(at)) { cg_retain(cg); }
+        return wt;
+      }
+      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__release_t")) {
+        Type *at = (Type*) n->as.call.args.items[0]->stype;
+        cg_expr(cg, n->as.call.args.items[0]);
+        if (is_ref_type(at)) { cg_release_value(cg, at); }
+        else { cg_op(cg, 0x1A); }
+        cg_i32(cg, 0);
+        return WASM_I32;
       }
       if (callee->type == NODE_IDENT &&
           string_equal_cstr(callee->as.ident.name, "__cell_load")) {
@@ -1001,10 +2311,87 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         cg_i32(cg, 0);
         return WASM_I32;
       }
+      if (callee->type == NODE_MEMBER && callee->as.member.obj->stype &&
+          (((Type*) callee->as.member.obj->stype)->kind == TYPE_FUNCTION ||
+           ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) &&
+          string_equal_cstr(callee->as.member.name, "apply")) {
+        int ai = cg_func_index(cg, NULL, GetStr("__apply"));
+        cg_expr(cg, callee->as.member.obj);
+        if (n->as.call.args.count > 1) {
+          Node *arr = n->as.call.args.items[1];
+          Type *at = (Type*) arr->stype;
+          cg_expr(cg, arr);
+          if (at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
+        } else {
+          cg_i32(cg, 0);
+        }
+        cg_call(cg, ai);
+        cg_exc_check(cg);
+        return WASM_I32;
+      }
+      if (callee->type == NODE_MEMBER && n->as.call.args.count == 1 &&
+          string_equal_cstr(callee->as.member.name, "hasOwnProperty") &&
+          callee->as.member.obj->type != NODE_SUPER &&
+          !(callee->as.member.obj->stype && class_find_method((Type*) callee->as.member.obj->stype, callee->as.member.name))) {
+        Type *ot = (Type*) callee->as.member.obj->stype;
+        Node *a0 = n->as.call.args.items[0];
+        Type *at = (Type*) a0->stype;
+        int hi = cg_func_index(cg, NULL, GetStr("__hasOwn"));
+        cg_expr(cg, callee->as.member.obj);
+        if (ot && ot->kind != TYPE_ANY && !is_ref_type(ot)) { cg_coerce_to(cg, ot, &t_any); }
+        cg_expr(cg, a0);
+        if (at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
+        cg_call(cg, hi);
+        cg_exc_check(cg);
+        return WASM_I32;
+      }
+      if (callee->type == NODE_MEMBER && n->as.call.args.count == 0 &&
+          string_equal_cstr(callee->as.member.name, "toString") &&
+          callee->as.member.obj->type != NODE_SUPER) {
+        Type *ot = (Type*) callee->as.member.obj->stype;
+        if (!ot || !class_find_method(ot, GetStr("toString"))) {
+          int si = cg_func_index(cg, NULL, GetStr("__str"));
+          cg_expr(cg, callee->as.member.obj);
+          if (ot && ot->kind != TYPE_ANY) { cg_coerce_to(cg, ot, &t_any); }
+          cg_call(cg, si);
+          return WASM_I32;
+        }
+      }
+      if (callee->type == NODE_MEMBER && callee->as.member.obj->stype &&
+          ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) {
+        /* Method of an untyped value: dispatched through the vtable slot of that name. */
+        Method *any = NULL;
+        int k;
+        for (k = 0; k < cg->nfuncs && !any; k++) {
+          Type *o = cg->funcs[k].owner;
+          if (o && o->info && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) &&
+              string_equal(cg->funcs[k].name, callee->as.member.name) && !o->info->is_interface) {
+            any = class_find_method(o, callee->as.member.name);
+          }
+        }
+        if (any) {
+          unsigned char r = cg_dyn_call(cg, callee->as.member.obj, &n->as.call.args, any);
+          if (!cg_ret_is_void(any->decl) && any->type) { cg_coerce_to(cg, any->type, &t_any); }
+          return r == WASM_F64 ? WASM_I32 : r;
+        }
+      }
       if (callee->type == NODE_MEMBER) {
         Node *obj = callee->as.member.obj;
         Type *ot = (Type*) obj->stype;
         Method *m = class_find_method(ot, callee->as.member.name);
+        if (m && ot && n->as.call.args.count == 2 && string_equal_cstr(ot->name, "Math") &&
+            (string_equal_cstr(callee->as.member.name, "max") || string_equal_cstr(callee->as.member.name, "min"))) {
+          int fi2 = cg_func_index(cg, ot, string_from_cstr(string_equal_cstr(callee->as.member.name, "max") ? "__max2" : "__min2"));
+          if (fi2 >= 0) {
+            cg_emit_args(cg, &n->as.call.args, cg_func_decl(cg, fi2));
+            return cg_call_typed(cg, fi2, m->type);
+          }
+        }
+        if (m && ot && n->as.call.args.count == 1 && string_equal_cstr(ot->name, "Array") &&
+            string_equal_cstr(callee->as.member.name, "push")) {
+          Method *fast = class_find_method(ot, GetStr("__push"));
+          if (fast) { m = fast; }
+        }
         if (m && (m->flags & MOD_STATIC) && cg_is_class_ref(cg, obj)) {
           int fi = cg_func_index(cg, ot, callee->as.member.name);
           cg_emit_args(cg, &n->as.call.args, m->decl);
@@ -1034,7 +2421,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             return cg_call_typed(cg, fi, m ? m->type : NULL);
           }
         }
-        cg_error(cg, n, "call to unknown method");
+        cg_error_name(cg, n, "unknown method", n->as.call.callee->type == NODE_MEMBER ? n->as.call.callee->as.member.name : GetStr("?"));
         cg_i32(cg, 0);
         return WASM_I32;
       }
@@ -1067,13 +2454,26 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return cg_call_typed(cg, fi, (Type*) n->stype);
         }
       }
-      cg_error(cg, n, "call to unknown function");
+      cg_error_name(cg, n, "unknown function", callee->type == NODE_IDENT ? callee->as.ident.name : GetStr("?"));
       cg_i32(cg, 0);
       return WASM_I32;
     }
     case NODE_MEMBER: {
       Type *ot = (Type*) n->as.member.obj->stype;
       Field *f;
+      if (cg_is_class_ref(cg, n->as.member.obj)) {
+        Method *sg = class_find_accessor(ot, n->as.member.name, MOD_GET);
+        if (sg && (sg->flags & MOD_STATIC) && sg->func_index >= 0) {
+          return cg_call_typed(cg, sg->func_index, sg->type);
+        }
+      }
+      if (n->as.member.obj->type == NODE_IDENT && !cg_local(cg, n->as.member.obj->as.ident.name)) {
+        double cv;
+        if (builtin_const(n->as.member.obj->as.ident.name, n->as.member.name, &cv)) {
+          cg_f64(cg, cv);
+          return WASM_F64;
+        }
+      }
       if (cg_is_class_ref(cg, n->as.member.obj)) {
         Field *sf = class_find_field(ot, n->as.member.name);
         if (sf && sf->has_const) {
@@ -1087,6 +2487,22 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return wasm_type_of(sf->type);
         }
       }
+      if (ot && ot->info && ot->info->is_interface) {
+        Method *ga = class_find_accessor(ot, n->as.member.name, MOD_GET);
+        if (ga) {
+          NodeList none = {0};
+          return cg_dyn_call(cg, n->as.member.obj, &none, ga);
+        }
+      }
+      if (ot && ot->kind == TYPE_ANY) {
+        /* Property of an untyped value: looked up by name at run time. */
+        int di = cg_func_index(cg, NULL, GetStr("__dynMember"));
+        cg_expr(cg, n->as.member.obj);
+        cg_i32(cg, cg_string(cg, n->as.member.name));
+        cg_call(cg, di);
+        cg_exc_check(cg);
+        return WASM_I32;
+      }
       cg_expr(cg, n->as.member.obj);
       f = class_find_field(ot, n->as.member.name);
       if (ot && ot->kind == TYPE_STRING && string_equal_cstr(n->as.member.name, "length")) {
@@ -1095,14 +2511,35 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         return WASM_F64;
       }
       if (f) {
+        if (cg_needs_null_check(n->as.member.obj)) { cg_null_check(cg); }
         cg_field_load(cg, f->type, 12 + f->offset);
         return wasm_type_of(f->type);
       }
       {
         Method *g = class_find_accessor(ot, n->as.member.name, MOD_GET);
         if (g && g->func_index >= 0) {
-          return cg_call_typed(cg, g->func_index, g->type);
+          int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          cg_tee(cg, recv);
+          cg_accessor_vcall(cg, g, recv);
+          return wasm_type_of(g->type);
         }
+      }
+      {
+        Method *mm = ot ? class_find_method(ot, n->as.member.name) : NULL;
+        int mfi = mm ? cg_func_index(cg, mm->owner, mm->name) : -1;
+        if (mfi >= 0 && mm->decl && !(mm->flags & MOD_STATIC)) {
+          int tl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          cg_set(cg, tl);
+          return cg_thunk_value(cg, mfi, mm->owner, mm->decl, tl);
+        }
+      }
+      if (ot && ot->kind == TYPE_CLASS && class_find_field(ot, GetStr("__dyn"))) {
+        /* dynamic class: a name it does not declare lives in the property bag */
+        int di = cg_func_index(cg, NULL, GetStr("__dynMember"));
+        cg_i32(cg, cg_string(cg, n->as.member.name));
+        cg_call(cg, di);
+        cg_exc_check(cg);
+        return WASM_I32;
       }
       {
         Method *gk = class_find_method(ot, GetStr("__getKey"));
@@ -1112,13 +2549,23 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return cg_call_typed(cg, fi, gk->type);
         }
       }
-      cg_error(cg, n, "unknown member");
+      cg_error_name(cg, n, "unknown member", n->as.member.name);
       cg_i32(cg, 0);
       return WASM_I32;
     }
     case NODE_INDEX: {
       Type *ot = (Type*) n->as.index.obj->stype;
       int fi = cg_func_index(cg, ot, GetStr("__get"));
+      if (ot && ot->kind == TYPE_ANY) {
+        int di = cg_func_index(cg, NULL, GetStr("__dynGet"));
+        Type *it = (Type*) n->as.index.index->stype;
+        cg_expr(cg, n->as.index.obj);
+        cg_expr(cg, n->as.index.index);
+        if (it && it->kind != TYPE_ANY) { cg_coerce_to(cg, it, &t_any); }
+        cg_call(cg, di);
+        cg_exc_check(cg);
+        return WASM_I32;
+      }
       if (fi < 0) { cg_error(cg, n, "indexing requires a get method"); cg_i32(cg, 0); return WASM_I32; }
       cg_expr(cg, n->as.index.obj);
       cg_expr(cg, n->as.index.index);
@@ -1136,21 +2583,22 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       ClassInfo *ci = ct ? ct->info : NULL;
       Method *sm;
       int ctor, setk, i;
+      int ol = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
       if (!ci) { cg_error(cg, n, "object type"); cg_i32(cg, 0); return WASM_I32; }
       ctor = cg_func_index(cg, ct, ct->name);
       sm = class_find_method(ct, GetStr("__setKey"));
       setk = cg_func_index(cg, ct, GetStr("__setKey"));
       cg_i32(cg, 12 + ci->size);
       cg_call(cg, cg->import_alloc);
-      cg_tee(cg, cg->scratch);
+      cg_tee(cg, ol);
       cg_i32(cg, 0); cg_store(cg, 0x36, 0, 2);
-      cg_get(cg, cg->scratch); cg_i32(cg, ci->id); cg_store(cg, 0x36, 4, 2);
-      cg_get(cg, cg->scratch); cg_i32(cg, ci->vtable_base); cg_store(cg, 0x36, 8, 2);
-      if (ctor >= 0) { cg_get(cg, cg->scratch); cg_call(cg, ctor); }
+      cg_get(cg, ol); cg_i32(cg, ci->id); cg_store(cg, 0x36, 4, 2);
+      cg_get(cg, ol); cg_i32(cg, ci->vtable_base); cg_store(cg, 0x36, 8, 2);
+      if (ctor >= 0) { cg_get(cg, ol); cg_call(cg, ctor); }
       for (i = 0; i < n->as.object.props.count; i++) {
         Node *pr = n->as.object.props.items[i];
         Node *val = pr->as.property.value;
-        cg_get(cg, cg->scratch);
+        cg_get(cg, ol);
         cg_i32(cg, cg_string(cg, pr->as.property.key));
         cg_expr(cg, val);
         if (sm && sm->decl->as.function.params.count > 1) {
@@ -1158,7 +2606,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         }
         if (setk >= 0) { cg_call(cg, setk); }
       }
-      cg_get(cg, cg->scratch);
+      cg_get(cg, ol);
       return WASM_I32;
     }
     case NODE_ARRAY: {
@@ -1166,27 +2614,34 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       ClassInfo *ci = ct ? ct->info : NULL;
       Method *pm;
       int ctor, pushm, i;
+      int arr = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
       if (!ci) { cg_error(cg, n, "array type"); cg_i32(cg, 0); return WASM_I32; }
       ctor = cg_func_index(cg, ct, ct->name);
-      pm = class_find_method(ct, GetStr("push"));
-      pushm = cg_func_index(cg, ct, GetStr("push"));
+      pm = class_find_method(ct, GetStr("__push"));
+      if (!pm) { pm = class_find_method(ct, GetStr("push")); }
+      pushm = pm ? cg_func_index(cg, ct, pm->name) : -1;
       cg_i32(cg, 12 + ci->size);
       cg_call(cg, cg->import_alloc);
-      cg_tee(cg, cg->scratch);
+      cg_tee(cg, arr);
       cg_i32(cg, 0); cg_store(cg, 0x36, 0, 2);
-      cg_get(cg, cg->scratch); cg_i32(cg, ci->id); cg_store(cg, 0x36, 4, 2);
-      cg_get(cg, cg->scratch); cg_i32(cg, ci->vtable_base); cg_store(cg, 0x36, 8, 2);
-      if (ctor >= 0) { cg_get(cg, cg->scratch); cg_call(cg, ctor); }
+      cg_get(cg, arr); cg_i32(cg, ci->id); cg_store(cg, 0x36, 4, 2);
+      cg_get(cg, arr); cg_i32(cg, ci->vtable_base); cg_store(cg, 0x36, 8, 2);
+      if (ctor >= 0) {
+        NodeList none = {0};
+        cg_get(cg, arr);
+        cg_emit_args(cg, &none, cg_func_decl(cg, ctor));
+        cg_call(cg, ctor);
+      }
       for (i = 0; i < n->as.array.items.count; i++) {
         Node *it = n->as.array.items.items[i];
-        cg_get(cg, cg->scratch);
+        cg_get(cg, arr);
         cg_expr(cg, it);
         if (pm && pm->decl->as.function.params.count) {
           cg_coerce_to(cg, (Type*) it->stype, (Type*) pm->decl->as.function.params.items[0]->stype);
         }
-        if (pushm >= 0) { cg_call(cg, pushm); }
+        if (pushm >= 0) { cg_call(cg, pushm); cg_op(cg, 0x1A); }
       }
-      cg_get(cg, cg->scratch);
+      cg_get(cg, arr);
       return WASM_I32;
     }
     case NODE_NEW: {
@@ -1194,6 +2649,36 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       Type *ct = (Type*) callee->stype;
       ClassInfo *ci = ct ? ct->info : NULL;
       int fi;
+      if (ct && ct->kind == TYPE_CLASS && string_equal_cstr(ct->name, "Array") && n->as.new_.args.count > 0) {
+        /* new Array(n) sizes the array; new Array(a, b, ...) is the literal [a, b, ...]. */
+        Node lit;
+        Node *a0 = n->as.new_.args.items[0];
+        Type *at = (Type*) a0->stype;
+        int numeric = n->as.new_.args.count == 1 && at &&
+          (at->kind == TYPE_INT || at->kind == TYPE_UINT || at->kind == TYPE_NUMBER);
+        memset(&lit, 0, sizeof lit);
+        lit.type = NODE_ARRAY;
+        lit.line = n->line;
+        lit.stype = ct;
+        if (!numeric) {
+          lit.as.array.items = n->as.new_.args;
+          return cg_expr(cg, &lit);
+        } else {
+          int resize = cg_func_index(cg, ct, GetStr("__resize"));
+          int al = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          cg_expr(cg, &lit);
+          cg_set(cg, al);
+          if (resize >= 0) {
+            cg_get(cg, al);
+            cg_expr(cg, a0);
+            cg_convert(cg, wasm_type_of(at), WASM_F64);
+            cg_call(cg, resize);
+          }
+          cg_get(cg, al);
+          return WASM_I32;
+        }
+      }
+      int obj = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
       if (!ci) {
         cg_error(cg, n, "new on non-class type");
         cg_i32(cg, 0);
@@ -1201,13 +2686,13 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       }
       cg_i32(cg, 12 + ci->size);
       cg_call(cg, cg->import_alloc);
-      cg_tee(cg, cg->scratch);
+      cg_tee(cg, obj);
       cg_i32(cg, 0);
       cg_store(cg, 0x36, 0, 2);
-      cg_get(cg, cg->scratch);
+      cg_get(cg, obj);
       cg_i32(cg, ci->id);
       cg_store(cg, 0x36, 4, 2);
-      cg_get(cg, cg->scratch);
+      cg_get(cg, obj);
       cg_i32(cg, ci->vtable_base);
       cg_store(cg, 0x36, 8, 2);
       fi = cg_func_index(cg, ct, ct->name);
@@ -1219,14 +2704,14 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         }
       }
       if (fi < 0) {
-        cg_error(cg, n, "class has no constructor");
+        cg_error_name(cg, n, "class has no constructor:", ct ? ct->name : GetStr("?"));
         cg_i32(cg, 0);
         return WASM_I32;
       }
-      cg_get(cg, cg->scratch);
+      cg_get(cg, obj);
       cg_emit_args(cg, &n->as.new_.args, cg_func_decl(cg, fi));
       cg_call(cg, fi);
-      cg_get(cg, cg->scratch);
+      cg_get(cg, obj);
       return WASM_I32;
     }
     default:
@@ -1283,14 +2768,16 @@ static int cg_stmt(Codegen *cg, Node *n) {
           Type *it = (Type*) d->as.vardecl.init->stype;
           cg_coerce_to(cg, it, dt);
           if (is_ref_type(dt)) {
-            cg_get(cg, l->index);
-            cg_release_value(cg, dt);
             cg_retain(cg);
+            cg_local_get(cg, l);
+            cg_release_value(cg, dt);
           }
-          cg_set(cg, l->index);
+          cg_local_set(cg, l);
         }
       }
       cg_exc_check(cg);
+      return 0;
+    case NODE_FUNCTION:
       return 0;
     case NODE_EXPRSTMT:
       cg_expr(cg, n->as.exprstmt.expr);
@@ -1299,7 +2786,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
       return 0;
     case NODE_IF: {
       unsigned char ct = cg_expr(cg, n->as.if_.cond);
-      cg_coerce_bool(cg, ct);
+      cg_coerce_cond(cg, ct, n->as.if_.cond);
       cg_if_begin(cg);
       cg_stmt(cg, n->as.if_.then_);
       if (n->as.if_.else_) {
@@ -1314,10 +2801,10 @@ static int cg_stmt(Codegen *cg, Node *n) {
       int bidx, lidx;
       cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
       cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
-      cg->brk[cg->nbrk++] = bidx;
-      cg->cont[cg->ncont++] = lidx;
+      cg_push_brk(cg, bidx);
+      cg_push_cont(cg, lidx);
       ct = cg_expr(cg, n->as.while_.cond);
-      cg_coerce_bool(cg, ct);
+      cg_coerce_cond(cg, ct, n->as.while_.cond);
       cg_op(cg, 0x45);
       cg_br_if(cg, bidx);
       cg_stmt(cg, n->as.while_.body);
@@ -1332,11 +2819,11 @@ static int cg_stmt(Codegen *cg, Node *n) {
       int bidx, lidx;
       cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
       cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
-      cg->brk[cg->nbrk++] = bidx;
-      cg->cont[cg->ncont++] = lidx;
+      cg_push_brk(cg, bidx);
+      cg_push_cont(cg, lidx);
       cg_stmt(cg, n->as.do_.body);
       ct = cg_expr(cg, n->as.do_.cond);
-      cg_coerce_bool(cg, ct);
+      cg_coerce_cond(cg, ct, n->as.do_.cond);
       cg_br_if(cg, lidx);
       cg->nbrk--; cg->ncont--;
       cg_block_end(cg);
@@ -1355,13 +2842,13 @@ static int cg_stmt(Codegen *cg, Node *n) {
       cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
       if (n->as.for_.cond) {
         unsigned char ct = cg_expr(cg, n->as.for_.cond);
-        cg_coerce_bool(cg, ct);
+        cg_coerce_cond(cg, ct, n->as.for_.cond);
         cg_op(cg, 0x45);
         cg_br_if(cg, bidx);
       }
       cg_block_begin(cg, 0); cidx = cg->nlabels - 1;
-      cg->brk[cg->nbrk++] = bidx;
-      cg->cont[cg->ncont++] = cidx;
+      cg_push_brk(cg, bidx);
+      cg_push_cont(cg, cidx);
       cg_stmt(cg, n->as.for_.body);
       cg->nbrk--; cg->ncont--;
       cg_block_end(cg);
@@ -1384,6 +2871,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
       }
       cg_emit_finally_from(cg, 0);
       if (ret_slot >= 0) { cg_get(cg, ret_slot); }
+      else if (cg->cur_is_closure) { cg_i32(cg, 0); }
       cg_op(cg, 0x0F);
       return 0;
     }
@@ -1396,25 +2884,39 @@ static int cg_stmt(Codegen *cg, Node *n) {
       if (n->as.forin.decl->type == NODE_VAR && n->as.forin.decl->as.var.decls.count) {
         lv = cg_local(cg, n->as.forin.decl->as.var.decls.items[0]->as.vardecl.name);
       }
-      if (!n->as.forin.each) { cg_error(cg, n, "for-in not supported yet"); return 0; }
+      int it = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+      int ix = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      int nonlist = !(ct && ct->kind == TYPE_CLASS && string_equal_cstr(ct->name, "Array")) &&
+        !(ct && ct->kind == TYPE_CLASS && class_find_method(ct, GetStr("__get")) &&
+          (class_find_field(ct, GetStr("length")) || class_find_accessor(ct, GetStr("length"), MOD_GET)) &&
+          n->as.forin.each);
       cg_expr(cg, iter);
-      cg_set(cg, cg->vtmp);
+      if (nonlist || !n->as.forin.each) {
+        /* for-in walks the keys, for-each the values, of any iterable value. */
+        Type *itype = (Type*) iter->stype;
+        int ki = cg_func_index(cg, NULL, string_from_cstr(n->as.forin.each ? "__values" : "__keys"));
+        if (itype && itype->kind != TYPE_ANY) { cg_coerce_to(cg, itype, &t_any); }
+        cg_call(cg, ki);
+        cg_exc_check(cg);
+        ct = (Type*) cg_func_decl(cg, ki)->stype;
+      }
+      cg_set(cg, it);
       cg_f64(cg, 0.0);
-      cg_set(cg, cg->scratch_f);
+      cg_set(cg, ix);
       geti = cg_func_index(cg, ct, GetStr("__get"));
       cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
       cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
       {
         Field *lf = class_find_field(ct, GetStr("length"));
         if (lf) {
-          cg_get(cg, cg->vtmp);
+          cg_get(cg, it);
           cg_field_load(cg, lf->type, 12 + lf->offset);
           cg_convert(cg, wasm_type_of(lf->type), WASM_F64);
         } else {
           Method *get = class_find_accessor(ct, GetStr("length"), MOD_GET);
           int fi = get ? cg_func_index(cg, get->owner, get->name) : -1;
           if (fi >= 0) {
-            cg_get(cg, cg->vtmp);
+            cg_get(cg, it);
             cg_call_typed(cg, fi, get->type);
             cg_convert(cg, wasm_type_of(get->type), WASM_F64);
           } else {
@@ -1423,15 +2925,15 @@ static int cg_stmt(Codegen *cg, Node *n) {
         }
         cg_set(cg, len_tmp);
       }
-      cg_get(cg, cg->scratch_f);
+      cg_get(cg, ix);
       cg_get(cg, len_tmp);
       cg_op(cg, 0x66);
       cg_br_if(cg, bidx);
       cg_block_begin(cg, 0); cidx = cg->nlabels - 1;
-      cg->brk[cg->nbrk++] = bidx;
-      cg->cont[cg->ncont++] = cidx;
-      cg_get(cg, cg->vtmp);
-      cg_get(cg, cg->scratch_f);
+      cg_push_brk(cg, bidx);
+      cg_push_cont(cg, cidx);
+      cg_get(cg, it);
+      cg_get(cg, ix);
       {
         Method *gm = class_find_method(ct, GetStr("__get"));
         if (geti >= 0) { cg_call_typed(cg, geti, gm ? gm->type : NULL); }
@@ -1439,16 +2941,16 @@ static int cg_stmt(Codegen *cg, Node *n) {
         if (lv) {
           Type *vt = (Type*) n->as.forin.decl->as.var.decls.items[0]->stype;
           cg_coerce_to(cg, gm ? gm->type : NULL, vt);
-          cg_set(cg, lv->index);
+          cg_local_set(cg, lv);
         } else { cg_op(cg, 0x1A); }
       }
       cg_stmt(cg, n->as.forin.body);
       cg->nbrk--; cg->ncont--;
       cg_block_end(cg);
-      cg_get(cg, cg->scratch_f);
+      cg_get(cg, ix);
       cg_f64(cg, 1.0);
       cg_op(cg, 0xA0);
-      cg_set(cg, cg->scratch_f);
+      cg_set(cg, ix);
       cg_br(cg, lidx);
       cg_block_end(cg);
       cg_block_end(cg);
@@ -1456,50 +2958,49 @@ static int cg_stmt(Codegen *cg, Node *n) {
     }
     case NODE_SWITCH: {
       NodeList *cases = &n->as.switch_.cases;
-      unsigned char wt = wasm_type_of((Type*) n->as.switch_.disc->stype);
-      int disc_tmp = (wt == WASM_F64) ? cg->scratch_f : cg->scratch2;
-      CGGroup *groups = NULL;
-      int ng = 0, ccap = 0, i;
-      Node *pending[128];
-      int npending = 0;
-      int bidx;
+      Type *dt = (Type*) n->as.switch_.disc->stype;
+      unsigned char wt = wasm_type_of(dt);
+      int is_str = dt && dt->kind == TYPE_STRING;
+      int disc_tmp;
+      int ncase = cases->count, i, end_idx, default_i = -1;
+      int *idx = malloc(sizeof(int) * (size_t) (ncase + 1));
       cg_expr(cg, n->as.switch_.disc);
+      if (dt && dt->kind == TYPE_ANY) { cg_call(cg, cg->import_unbox_f64); wt = WASM_F64; }
+      disc_tmp = wasm_add_local(cg->cur, wt) + cg->nparams;
       cg_set(cg, disc_tmp);
-      for (i = 0; i < cases->count; i++) {
+      /* One block per case, innermost first: a match branches to its block's end, where the
+      ** case body follows, so a body without `break` falls into the next one. */
+      cg_block_begin(cg, 0); end_idx = cg->nlabels - 1;
+      cg_push_brk(cg, end_idx);
+      for (i = ncase - 1; i >= 0; i--) { cg_block_begin(cg, 0); idx[i] = cg->nlabels - 1; }
+      for (i = 0; i < ncase; i++) {
         Node *c = cases->items[i];
-        if (ng == ccap) { ccap = ccap ? ccap * 2 : 8; groups = realloc(groups, sizeof(CGGroup) * (size_t) ccap); }
-        if (!c->as.case_.test) {
-          groups[ng].tests = NULL; groups[ng].ntests = 0;
-          groups[ng].body = c->as.case_.body; groups[ng].is_default = 1; ng++;
-          npending = 0;
-        } else {
-          pending[npending++] = c->as.case_.test;
-          if (c->as.case_.body.count > 0) {
-            Node **ts = malloc(sizeof(Node*) * (size_t) npending);
-            memcpy(ts, pending, sizeof(Node*) * (size_t) npending);
-            groups[ng].tests = ts; groups[ng].ntests = npending;
-            groups[ng].body = c->as.case_.body; groups[ng].is_default = 0; ng++;
-            npending = 0;
-          }
+        Node *test = c->as.case_.test;
+        unsigned char tw;
+        Type *tt;
+        if (!test) { default_i = i; continue; }
+        tt = (Type*) test->stype;
+        cg_get(cg, disc_tmp);
+        tw = cg_expr(cg, test);
+        if (is_str) { cg_call(cg, cg->import_str_eq); }
+        else {
+          cg_convert(cg, tw, wt);
+          cg_op(cg, wt == WASM_F64 ? 0x61 : 0x46);
+        }
+        (void) tt;
+        cg_br_if(cg, idx[i]);
+      }
+      if (default_i >= 0) { cg_br(cg, idx[default_i]); } else { cg_br(cg, end_idx); }
+      for (i = 0; i < ncase; i++) {
+        int k;
+        cg_block_end(cg);
+        for (k = 0; k < cases->items[i]->as.case_.body.count; k++) {
+          cg_stmt(cg, cases->items[i]->as.case_.body.items[k]);
         }
       }
-      if (npending > 0) {
-        if (ng == ccap) { ccap = ccap ? ccap * 2 : 8; groups = realloc(groups, sizeof(CGGroup) * (size_t) ccap); }
-        {
-          Node **ts = malloc(sizeof(Node*) * (size_t) npending);
-          memcpy(ts, pending, sizeof(Node*) * (size_t) npending);
-          groups[ng].tests = ts; groups[ng].ntests = npending;
-          groups[ng].body.count = 0; groups[ng].body.items = NULL; groups[ng].body.cap = 0;
-          groups[ng].is_default = 0; ng++;
-        }
-      }
-      cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
-      cg->brk[cg->nbrk++] = bidx;
-      cg_switch_emit(cg, groups, ng, 0, disc_tmp, wt);
       cg->nbrk--;
       cg_block_end(cg);
-      for (i = 0; i < ng; i++) { free(groups[i].tests); }
-      free(groups);
+      free(idx);
       return 0;
     }
     case NODE_THROW: {
@@ -1533,17 +3034,35 @@ static int cg_stmt(Codegen *cg, Node *n) {
       if (catches->count > 0) { cg->catch_stack[cg->ncatch++] = hidx; }
       for (i = 0; i < catches->count; i++) {
         Node *c = catches->items[i];
-        CGLocal *cv = cg_local(cg, c->as.catch_.name);
+        CGLocal *cv;
+        {
+          /* every catch clause has its own wasm local; shadow the name with it while its body is generated */
+          Type *ctp = (Type*) c->stype;
+          CGLocal alias;
+          alias.name = c->as.catch_.name;
+          alias.index = c->as.catch_.slot;
+          alias.wtype = wasm_type_of(ctp);
+          alias.is_ref = is_ref_type(ctp);
+          alias.is_cell = 0;
+          alias.type = ctp;
+          if (cg->nlocals == cg->clocals) {
+            cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
+            cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
+          }
+          cg->locals[cg->nlocals++] = alias;
+          cv = &cg->locals[cg->nlocals - 1];
+        }
         cg_catch_match(cg, (Type*) c->stype);
         cg_if_begin(cg);
         cg_gget(cg, cg->exc_global);
         if (cv) {
-          if (cv->type && cv->type->kind != TYPE_ANY) { cg_unbox(cg, cv->type); }
-          cg_set(cg, cv->index);
+          if (c->stype && ((Type*) c->stype)->kind != TYPE_ANY) { cg_unbox(cg, (Type*) c->stype); }
+          cg_local_set(cg, cv);
         } else { cg_op(cg, 0x1A); }
         cg_i32(cg, 0);
         cg_gset(cg, cg->exc_global);
         cg_stmt(cg, c->as.catch_.body);
+        cg->nlocals--;
         cg_op(cg, 0x05);
       }
       for (i = 0; i < catches->count; i++) { cg_block_end(cg); }
@@ -1551,7 +3070,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
       cg_block_end(cg);
       if (has_finally) { cg->nfinally--; }
 
-      if (has_finally) { cg_stmt(cg, n->as.try_.finally_); }
+      if (has_finally) { cg_run_finally(cg, n->as.try_.finally_); }
       cg_exc_check(cg);
       cg_gget(cg, cg->exc_global);
       cg_op(cg, 0x45);
@@ -1561,14 +3080,38 @@ static int cg_stmt(Codegen *cg, Node *n) {
       cg_block_end(cg);
       return 0;
     }
-    case NODE_BREAK:
-      if (cg->nbrk > 0) { cg_br(cg, cg->brk[cg->nbrk - 1]); }
-      else { cg_error(cg, n, "break outside loop"); }
+    case NODE_BREAK: {
+      int t = cg_find_jump(cg->brk, cg->brk_name, cg->nbrk, n->as.jump.label);
+      if (t >= 0) { cg_br(cg, t); }
+      else { cg_error(cg, n, n->as.jump.label.size ? "unknown label in break" : "break outside loop"); }
       return 0;
-    case NODE_CONTINUE:
-      if (cg->ncont > 0) { cg_br(cg, cg->cont[cg->ncont - 1]); }
-      else { cg_error(cg, n, "continue outside loop"); }
+    }
+    case NODE_CONTINUE: {
+      int t = cg_find_jump(cg->cont, cg->cont_name, cg->ncont, n->as.jump.label);
+      if (t >= 0) { cg_br(cg, t); }
+      else { cg_error(cg, n, n->as.jump.label.size ? "unknown label in continue" : "continue outside loop"); }
       return 0;
+    }
+    case NODE_LABEL: {
+      Node *t = n->as.label.target;
+      int is_loop = t && (t->type == NODE_WHILE || t->type == NODE_DO || t->type == NODE_FOR ||
+                          t->type == NODE_FORIN);
+      if (is_loop) {
+        cg->pending_label = n->as.label.name;
+        return cg_stmt(cg, t);
+      } else {
+        int bidx;
+        cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
+        cg->pending_label = n->as.label.name;
+        cg_push_brk(cg, bidx);
+        cg->pending_label.size = 0;
+        cg->pending_label.c_str = NULL;
+        cg_stmt(cg, t);
+        cg->nbrk--;
+        cg_block_end(cg);
+        return 0;
+      }
+    }
     default:
       cg_error(cg, n, "statement not supported yet");
       return 0;
@@ -1601,13 +3144,30 @@ static int cg_ret_is_void(Node *fn) {
     string_equal_cstr(fn->as.function.rettype, "void");
 }
 
+/* A finally block runs with any pending exception set aside, so the calls it
+** makes are not cut short; the exception comes back unless the block threw. */
+static void cg_run_finally(Codegen *cg, Node *block) {
+  int save = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+  cg_gget(cg, cg->exc_global);
+  cg_set(cg, save);
+  cg_i32(cg, 0);
+  cg_gset(cg, cg->exc_global);
+  cg_stmt(cg, block);
+  cg_gget(cg, cg->exc_global);
+  cg_op(cg, 0x45);
+  cg_if_begin(cg);
+  cg_get(cg, save);
+  cg_gset(cg, cg->exc_global);
+  cg_block_end(cg);
+}
+
 static void cg_emit_finally_from(Codegen *cg, int from) {
   int saved = cg->nfinally;
   int i;
   for (i = saved - 1; i >= from; i--) {
     Node *finally_ = cg->finally_stack[i];
     cg->nfinally = i;
-    cg_stmt(cg, finally_);
+    cg_run_finally(cg, finally_);
   }
   cg->nfinally = saved;
 }
@@ -1668,6 +3228,31 @@ static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type) {
 static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl) {
   int i;
   int nparams = decl ? decl->as.function.params.count : 0;
+  int rest = nparams && decl->as.function.params.items[nparams - 1]->as.param.rest;
+  if (rest) {
+    Node *rp = decl->as.function.params.items[nparams - 1];
+    Node lit;
+    nparams--;
+    for (i = 0; i < args->count && i < nparams; i++) {
+      Node *a = args->items[i];
+      Type *pt = (Type*) decl->as.function.params.items[i]->stype;
+      cg_expr(cg, a);
+      if (pt) { cg_coerce_to(cg, (Type*) a->stype, pt); }
+    }
+    for (i = args->count; i < nparams; i++) {
+      Node *p = decl->as.function.params.items[i];
+      if (p->as.param.value) { cg_expr(cg, p->as.param.value); }
+      else if (wasm_type_from_name(p->as.param.type) == WASM_F64) { cg_f64(cg, 0); }
+      else { cg_i32(cg, 0); }
+    }
+    memset(&lit, 0, sizeof lit);
+    lit.type = NODE_ARRAY;
+    lit.line = decl->line;
+    lit.stype = rp->stype;
+    for (i = nparams; i < args->count; i++) { nodelist_push(cg->arena, &lit.as.array.items, args->items[i]); }
+    cg_expr(cg, &lit);
+    return;
+  }
   for (i = 0; i < args->count; i++) {
     Node *a = args->items[i];
     cg_expr(cg, a);
@@ -1701,19 +3286,27 @@ static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method 
     result = wasm_type_from_name(m->decl->as.function.rettype);
   }
   ti = cg_sig(cg, params, np, has_result, result);
-  if (obj) { cg_expr(cg, obj); }
+  if (obj) {
+    cg_expr(cg, obj);
+    if (cg_needs_null_check(obj)) { cg_null_check(cg); }
+  }
   else {
     CGLocal *t = cg_local(cg, GetStr("this"));
     if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
   }
-  cg_tee(cg, cg->vtmp);
-  cg_load(cg, 0x28, 8, 2);
-  cg_i32(cg, m->slot);
-  cg_op(cg, 0x6A);
-  cg_set(cg, cg->vtmp2);
-  cg_get(cg, cg->vtmp);
-  cg_emit_args(cg, args, m->decl);
-  cg_get(cg, cg->vtmp2);
+  {
+    /* Fresh locals: argument expressions may contain virtual calls too. */
+    int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+    int target = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+    cg_tee(cg, recv);
+    cg_load(cg, 0x28, 8, 2);
+    cg_i32(cg, m->slot);
+    cg_op(cg, 0x6A);
+    cg_set(cg, target);
+    cg_get(cg, recv);
+    cg_emit_args(cg, args, m->decl);
+    cg_get(cg, target);
+  }
   cg_op(cg, 0x11);
   wasm_buf_leb(&cg->cur->code, (uint32_t) ti);
   wasm_buf_leb(&cg->cur->code, 0);
@@ -1770,7 +3363,89 @@ static int cg_declare(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   }
   type_idx = cg_sig(cg, params, nparams, has_result, result);
   wasm_add_func(&cg->wasm, type_idx, export_name);
+  {
+    String full = owner ? string_concat(string_concat(owner->name, GetStr(".")), fn->as.function.name) : fn->as.function.name;
+    if (fn->as.function.flags & MOD_GET) { full = string_concat(full, GetStr("#get")); }
+    if (fn->as.function.flags & MOD_SET) { full = string_concat(full, GetStr("#set")); }
+    cg->wasm.funcs[cg->wasm.nfuncs - 1].dbg_name = full.c_str;
+  }
   return cg->wasm.nimports + cg->wasm.nfuncs - 1;
+}
+
+static int cg_is_constructor(Node *fn, Type *owner) {
+  size_t n = fn->as.function.name.size;
+  if (!owner || !n) { return 0; }
+  if (string_equal(fn->as.function.name, owner->name)) { return 1; }
+  /* Generic instances are named "Name.<T>". */
+  return owner->name.size > n + 1 &&
+    memcmp(owner->name.c_str, fn->as.function.name.c_str, n) == 0 &&
+    owner->name.c_str[n] == '.' && owner->name.c_str[n + 1] == '<';
+}
+
+static int cg_has_explicit_super(Node *fn) {
+  Node *body = fn->as.function.body;
+  int i;
+  if (!body || body->type != NODE_BLOCK) { return 0; }
+  for (i = 0; i < body->as.block.stmts.count; i++) {
+    Node *st = body->as.block.stmts.items[i];
+    if (st->type == NODE_EXPRSTMT && st->as.exprstmt.expr->type == NODE_CALL &&
+        st->as.exprstmt.expr->as.call.callee->type == NODE_SUPER) { return 1; }
+  }
+  return 0;
+}
+
+/* Runs the instance variable initializers, then the implicit super(). */
+static void cg_constructor_prologue(Codegen *cg, Node *fn, Type *owner) {
+  ClassInfo *ci = owner->info;
+  int i;
+  if (!ci) { return; }
+  for (i = 0; i < ci->field_count; i++) {
+    Field *f = &ci->fields[i];
+    if ((f->flags & MOD_STATIC) || f->has_const || !f->init) { continue; }
+    cg_get(cg, 0);
+    cg_expr(cg, f->init);
+    cg_coerce_to(cg, (Type*) f->init->stype, f->type);
+    if (is_ref_type(f->type)) { cg_call(cg, cg->import_retain); }
+    cg_field_store(cg, f->type, 12 + f->offset);
+  }
+  if (ci->super && !cg_has_explicit_super(fn)) {
+    int fi = cg_func_index(cg, ci->super, ci->super->name);
+    if (fi >= 0) {
+      NodeList none = {0};
+      cg_get(cg, 0);
+      cg_emit_args(cg, &none, cg_func_decl(cg, fi));
+      cg_call(cg, fi);
+      cg_exc_check(cg);
+    }
+  }
+}
+
+static void cg_begin_function(Codegen *cg, int wasm_index, int nparams) {
+  cg->cur_fidx = wasm_index - cg->wasm.nimports;
+  cg->cur = &cg->wasm.funcs[cg->cur_fidx];
+  cg->nlocals = 0;
+  cg->nparams = nparams;
+  cg->nlabels = 0;
+  cg->nbrk = 0;
+  cg->ncont = 0;
+  cg->pending_label.size = 0;
+  cg->pending_label.c_str = NULL;
+  cg->scratch = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->scratch2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->scratch_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
+  cg->vtmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->vtmp2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->fmod_a = wasm_add_local(cg->cur, WASM_F64) + nparams;
+  cg->fmod_b = wasm_add_local(cg->cur, WASM_F64) + nparams;
+  cg->obj_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->rel_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->cell_tmp_i = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->cell_tmp_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
+  cg->clo_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->env_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->ncatch = 0;
+  cg->nfinally = 0;
+  cg->cur_is_main = cg->main_index == wasm_index;
 }
 
 static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
@@ -1790,26 +3465,11 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     has_result = 1;
     result = wasm_type_from_name(fn->as.function.rettype);
   }
-  cg->cur = &cg->wasm.funcs[wasm_index - cg->wasm.nimports];
-  cg->nlocals = 0;
-  cg->nparams = nparams;
-  cg->nlabels = 0;
-  cg->nbrk = 0;
-  cg->ncont = 0;
+  cg_begin_function(cg, wasm_index, nparams);
   cg->cur_ret = (Type*) fn->stype;
-  cg->scratch = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->scratch2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->scratch_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
-  cg->vtmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->vtmp2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->obj_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->rel_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->ncatch = 0;
-  cg->nfinally = 0;
   cg->cur_has_result = has_result;
-  cg->cur_is_main = cg->main_index == wasm_index;
   cg->cur_ret_wtype = result;
-
+  cg->cur_is_closure = 0;
   if (has_this) {
     if (cg->nlocals == cg->clocals) {
       cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
@@ -1819,6 +3479,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     cg->locals[cg->nlocals].index = 0;
     cg->locals[cg->nlocals].wtype = WASM_I32;
     cg->locals[cg->nlocals].is_ref = 0;
+    cg->locals[cg->nlocals].is_cell = 0;
     cg->locals[cg->nlocals].type = NULL;
     cg->nlocals++;
   }
@@ -1834,11 +3495,16 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     cg->locals[cg->nlocals].index = i + (has_this ? 1 : 0);
     cg->locals[cg->nlocals].wtype = params[i + (has_this ? 1 : 0)];
     cg->locals[cg->nlocals].is_ref = is_ref_type(pt);
+    cg->locals[cg->nlocals].is_cell = 0;
     cg->locals[cg->nlocals].type = pt;
     cg->nlocals++;
   }
 
+  if (cg->cur_is_main && cg->init_statics >= 0) { cg_call(cg, cg->init_statics); }
   cg_collect(cg, fn->as.function.body);
+  ast_walk(fn->as.function.body, cb_mark, cg);
+  ast_walk(fn->as.function.body, cb_hoist, cg);
+  if (has_this && cg_is_constructor(fn, owner)) { cg_constructor_prologue(cg, fn, owner); }
   cg_stmt(cg, fn->as.function.body);
   cg_release_locals(cg, cg->nparams);
   if (has_result) {
@@ -1851,7 +3517,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
 static void cg_release_locals(Codegen *cg, int from) {
   int i;
   for (i = cg->nlocals - 1; i >= 0; i--) {
-    if (!cg->locals[i].is_ref || cg->locals[i].index < from) { continue; }
+    if (!cg->locals[i].is_ref || cg->locals[i].is_cell || cg->locals[i].index < from) { continue; }
     cg_get(cg, cg->locals[i].index);
     cg_release_value(cg, cg->locals[i].type);
   }
@@ -1912,6 +3578,43 @@ static void cg_walk(Codegen *cg, Node *n) {
         }
       }
       break;
+    case NODE_VAR: {
+      for (i = 0; i < n->as.var.decls.count; i++) {
+        Node *d = n->as.var.decls.items[i];
+        Field *f = calloc(1, sizeof(Field));
+        f->name = d->as.vardecl.name;
+        f->type = (Type*) d->stype;
+        f->flags = n->as.var.flags | MOD_STATIC;
+        f->init = d->as.vardecl.init;
+        f->global_index = -1;
+        if ((n->as.var.flags & MOD_CONST) && d->as.vardecl.init && d->as.vardecl.init->type == NODE_NUMBER) {
+          f->has_const = 1;
+          f->const_value = d->as.vardecl.init->as.number.value;
+        } else if ((n->as.var.flags & MOD_CONST) && d->as.vardecl.init && d->as.vardecl.init->type == NODE_BOOL) {
+          f->has_const = 1;
+          f->const_value = d->as.vardecl.init->as.bool_.value ? 1 : 0;
+        } else {
+          f->global_index = wasm_add_global(&cg->wasm, wasm_type_of(f->type));
+          if (f->init) {
+            if (cg->nstatics == cg->cstatics) {
+              cg->cstatics = cg->cstatics ? cg->cstatics * 2 : 8;
+              cg->statics = realloc(cg->statics, sizeof(CGStatic) * (size_t) cg->cstatics);
+            }
+            cg->statics[cg->nstatics].owner = NULL;
+            cg->statics[cg->nstatics].field = f;
+            cg->nstatics++;
+          }
+        }
+        if (cg->ngvars == cg->cgvars) {
+          cg->cgvars = cg->cgvars ? cg->cgvars * 2 : 8;
+          cg->gvars = realloc(cg->gvars, sizeof(CGGlobalVar) * (size_t) cg->cgvars);
+        }
+        cg->gvars[cg->ngvars].name = f->name;
+        cg->gvars[cg->ngvars].field = f;
+        cg->ngvars++;
+      }
+      break;
+    }
     case NODE_CLASS: {
       Type *ct = (Type*) n->stype;
       Node *body;
@@ -1923,6 +3626,15 @@ static void cg_walk(Codegen *cg, Node *n) {
           Field *fd = &ct->info->fields[k];
           if ((fd->flags & MOD_STATIC) && !fd->has_const && fd->global_index < 0) {
             fd->global_index = wasm_add_global(&cg->wasm, wasm_type_of(fd->type));
+            if (fd->init) {
+              if (cg->nstatics == cg->cstatics) {
+                cg->cstatics = cg->cstatics ? cg->cstatics * 2 : 8;
+                cg->statics = realloc(cg->statics, sizeof(CGStatic) * (size_t) cg->cstatics);
+              }
+              cg->statics[cg->nstatics].owner = ct;
+              cg->statics[cg->nstatics].field = fd;
+              cg->nstatics++;
+            }
           }
         }
       }
@@ -1991,8 +3703,19 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     cg.import_box_f64 = wasm_add_import(&cg.wasm, "env", "box_f64", t_boxf);
     cg.import_box_ref = wasm_add_import(&cg.wasm, "env", "box_ref", t_boxr);
     cg.import_box_tag = wasm_add_import(&cg.wasm, "env", "box_tag", cg_sig(&cg, p_i32, 1, 1, WASM_F64));
+    cg.import_truthy = wasm_add_import(&cg.wasm, "env", "value_truthy", cg_sig(&cg, p_i32, 1, 1, WASM_I32));
+    cg.import_value_equal = wasm_add_import(&cg.wasm, "env", "value_equal", t_concat);
+    cg.import_str_eq = wasm_add_import(&cg.wasm, "env", "str_equal", t_concat);
+    cg.import_strcmp = wasm_add_import(&cg.wasm, "env", "strcmp", t_concat);
     cg.import_unbox_f64 = wasm_add_import(&cg.wasm, "env", "unbox_f64", t_unboxf);
     cg.import_unbox_ref = wasm_add_import(&cg.wasm, "env", "unbox_ref", t_unboxr);
+  }
+
+  {
+    unsigned char pu[2 + CG_CLOSURE_ARGS];
+    int pk;
+    for (pk = 0; pk < 2 + CG_CLOSURE_ARGS; pk++) { pu[pk] = WASM_I32; }
+    cg.uniform_sig = cg_sig(&cg, pu, 2 + CG_CLOSURE_ARGS, 1, WASM_I32);
   }
 
   cg_walk(&cg, root);
@@ -2031,14 +3754,48 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
         if (string_equal(f->name, f->owner->name)) { prepass_main = i; break; }
       }
     }
+    int ctor_entry = prepass_main >= 0 && cg.funcs[prepass_main].owner &&
+      !(cg.funcs[prepass_main].decl->as.function.flags & MOD_STATIC) &&
+      cg_is_constructor(cg.funcs[prepass_main].decl, cg.funcs[prepass_main].owner);
+    int entry_wrapper = -1;
     for (i = 0; i < cg.nfuncs; i++) {
       CGFunc *f = &cg.funcs[i];
       const char *exp = NULL;
       if (f->decl->as.function.flags & MOD_NATIVE) { continue; }
-      if (i == prepass_main) { exp = "main"; }
+      if (i == prepass_main && !ctor_entry) { exp = "main"; }
+      if (!f->owner && string_equal_cstr(f->name, "__runTimers")) { exp = "__cherry_timers"; }
       f->index = cg_declare(&cg, f->decl, f->owner, exp);
+      if (f->owner && f->owner->info) {
+        int k;
+        for (k = 0; k < f->owner->info->method_count; k++) {
+          Method *me = &f->owner->info->methods[k];
+          if (me->decl == f->decl) { me->func_index = f->index; }
+        }
+      }
     }
-    cg.main_index = prepass_main >= 0 ? cg.funcs[prepass_main].index : -1;
+    wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
+    cg.tostring_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32_i32, 2, 1, WASM_I32), NULL);
+    cg.reflect_get_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    {
+      unsigned char p3[3] = { WASM_I32, WASM_I32, WASM_I32 };
+      wasm_add_func(&cg.wasm, cg_sig(&cg, p3, 3, 0, 0), NULL);
+      cg.reflect_set_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    }
+    wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
+    cg.reflect_names_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    cg.init_statics = -1;
+    if (cg.nstatics > 0) {
+      wasm_add_func(&cg.wasm, cg_sig(&cg, NULL, 0, 0, 0), NULL);
+      cg.init_statics = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    }
+    if (ctor_entry) {
+      /* The entry point is a constructor: main() creates the instance first. */
+      wasm_add_func(&cg.wasm, cg_sig(&cg, NULL, 0, 0, 0), "main");
+      entry_wrapper = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    }
+    cg.main_index = entry_wrapper >= 0 ? entry_wrapper
+      : (prepass_main >= 0 ? cg.funcs[prepass_main].index : -1);
     for (i = 0; i < cg.nfuncs; i++) {
       CGFunc *f = &cg.funcs[i];
       if (f->decl->as.function.flags & MOD_NATIVE) { continue; }
@@ -2052,6 +3809,218 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
           if (me->decl == f->decl) { me->func_index = f->index; }
         }
       }
+    }
+    if (entry_wrapper >= 0) {
+      CGFunc *f = &cg.funcs[prepass_main];
+      ClassInfo *ci = f->owner->info;
+      int obj;
+      cg_begin_function(&cg, entry_wrapper, 0);
+      cg.cur_ret = NULL;
+      cg.cur_has_result = 0;
+      cg.cur_ret_wtype = 0;
+      cg.cur_is_closure = 0;
+      cg.self = NULL;
+      obj = wasm_add_local(cg.cur, WASM_I32);
+      if (cg.init_statics >= 0) { cg_call(&cg, cg.init_statics); }
+      cg_i32(&cg, 12 + ci->size);
+      cg_call(&cg, cg.import_alloc);
+      cg_tee(&cg, obj);
+      cg_i32(&cg, 0);
+      cg_store(&cg, 0x36, 0, 2);
+      cg_get(&cg, obj);
+      cg_i32(&cg, ci->id);
+      cg_store(&cg, 0x36, 4, 2);
+      cg_get(&cg, obj);
+      cg_i32(&cg, ci->vtable_base);
+      cg_store(&cg, 0x36, 8, 2);
+      cg_get(&cg, obj);
+      {
+        NodeList none = {0};
+        cg_emit_args(&cg, &none, f->decl);
+      }
+      cg_call(&cg, f->index);
+      cg_exc_check(&cg);
+    }
+    {
+      /* Reflection over public instance fields: get/set by name and the list of names. */
+      Type *seen[256];
+      int nseen = 0, k, j, mode;
+      for (mode = 0; mode < 3; mode++) {
+        int fn = mode == 0 ? cg.reflect_get_fn : (mode == 1 ? cg.reflect_set_fn : cg.reflect_names_fn);
+        cg_begin_function(&cg, fn, mode == 0 ? 2 : (mode == 1 ? 3 : 1));
+        cg.cur_ret = NULL;
+        cg.cur_has_result = mode != 1;
+        cg.cur_ret_wtype = WASM_I32;
+        cg.cur_is_closure = 0;
+        nseen = 0;
+        for (k = 0; k < cg.nfuncs && nseen < 256; k++) {
+          Type *o = cg.funcs[k].owner;
+          Type *c;
+          int any = 0;
+          if (!o || !o->info || o->info->is_interface) { continue; }
+          for (j = 0; j < nseen; j++) { if (seen[j] == o) { break; } }
+          if (j < nseen) { continue; }
+          seen[nseen++] = o;
+          for (c = o; c; c = c->info ? c->info->super : NULL) {
+            for (j = 0; j < c->info->field_count; j++) {
+              Field *f = &c->info->fields[j];
+              if ((f->flags & MOD_STATIC) || !(f->flags & MOD_PUBLIC) || f->has_const) { continue; }
+              any = 1;
+            }
+          }
+          if (!any) { continue; }
+          cg_get(&cg, 0);
+          cg_load(&cg, 0x28, 4, 2);
+          cg_i32(&cg, o->info->id);
+          cg_op(&cg, 0x46);
+          cg_if_begin(&cg);
+          if (mode == 2) {
+            String names = GetStr("");
+            Type *cc;
+            int first = 1;
+            for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+              for (j = 0; j < cc->info->field_count; j++) {
+                Field *f = &cc->info->fields[j];
+                if ((f->flags & MOD_STATIC) || !(f->flags & MOD_PUBLIC) || f->has_const) { continue; }
+                if (!first) { names = string_concat(names, GetStr(",")); }
+                names = string_concat(names, f->name);
+                first = 0;
+              }
+            }
+            cg_i32(&cg, cg_string(&cg, names));
+            cg_op(&cg, 0x0F);
+          } else {
+            Type *cc;
+            for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+              for (j = 0; j < cc->info->field_count; j++) {
+                Field *f = &cc->info->fields[j];
+                if ((f->flags & MOD_STATIC) || !(f->flags & MOD_PUBLIC) || f->has_const) { continue; }
+                cg_get(&cg, 1);
+                cg_i32(&cg, cg_string(&cg, f->name));
+                cg_call(&cg, cg.import_str_eq);
+                cg_if_begin(&cg);
+                if (mode == 0) {
+                  cg_get(&cg, 0);
+                  cg_field_load(&cg, f->type, 12 + f->offset);
+                  cg_coerce_to(&cg, f->type, &t_any);
+                  cg_op(&cg, 0x0F);
+                } else {
+                  cg_get(&cg, 0);
+                  cg_get(&cg, 2);
+                  cg_coerce_to(&cg, &t_any, f->type);
+                  if (is_ref_type(f->type)) { cg_call(&cg, cg.import_retain); }
+                  cg_field_store(&cg, f->type, 12 + f->offset);
+                  cg_op(&cg, 0x0F);
+                }
+                cg_block_end(&cg);
+              }
+            }
+          }
+          cg_block_end(&cg);
+        }
+        if (mode == 0) { cg_i32(&cg, 0); cg_op(&cg, 0x0F); }
+        else if (mode == 2) { cg_i32(&cg, cg_string(&cg, GetStr(""))); cg_op(&cg, 0x0F); }
+      }
+    }
+    {
+      /* __object_to_string: boxes print as values, objects through their toString(). */
+      Type *seen[256];
+      int nseen = 0, k, j;
+      cg_begin_function(&cg, cg.tostring_fn, 1);
+      cg.cur_ret = &t_string;
+      cg.cur_has_result = 1;
+      cg.cur_ret_wtype = WASM_I32;
+      cg.cur_is_closure = 0;
+      cg_get(&cg, 0);
+      cg_op(&cg, 0x45);
+      cg_if_begin(&cg);
+      cg_i32(&cg, cg_string(&cg, GetStr("null")));
+      cg_op(&cg, 0x0F);
+      cg_block_end(&cg);
+      cg_get(&cg, 0);
+      cg_load(&cg, 0x28, 0, 2);
+      cg_i32(&cg, 0x424f5831);
+      cg_op(&cg, 0x46);
+      cg_if_begin(&cg);
+      /* a box holding an object (tag 3): continue with the object itself */
+      cg_get(&cg, 0);
+      cg_call(&cg, cg.import_box_tag);
+      cg_f64(&cg, 3);
+      cg_op(&cg, 0x61);
+      cg_if_begin(&cg);
+      cg_get(&cg, 0);
+      cg_call(&cg, cg.import_unbox_ref);
+      cg_set(&cg, 0);
+      cg_get(&cg, 0);
+      cg_op(&cg, 0x45);
+      cg_if_begin(&cg);
+      cg_i32(&cg, cg_string(&cg, GetStr("null")));
+      cg_op(&cg, 0x0F);
+      cg_block_end(&cg);
+      cg_op(&cg, 0x05);
+      cg_get(&cg, 0);
+      cg_call(&cg, cg.import_str_of_box);
+      cg_op(&cg, 0x0F);
+      cg_block_end(&cg);
+      cg_block_end(&cg);
+      for (k = 0; k < cg.nfuncs && nseen < 256; k++) {
+        Type *o = cg.funcs[k].owner;
+        Method *tm;
+        int tfi;
+        if (!o || !o->info || o->info->is_interface) { continue; }
+        for (j = 0; j < nseen; j++) { if (seen[j] == o) { break; } }
+        if (j < nseen) { continue; }
+        seen[nseen++] = o;
+        tm = class_find_method(o, GetStr("toString"));
+        if (!tm || (tm->flags & MOD_STATIC) || tm->decl->as.function.params.count != 0) {
+          /* no toString(): "[object ClassName]" */
+          if (!o->is_lib && strstr(o->name.c_str, ".<") == NULL) {
+            cg_get(&cg, 0);
+            cg_load(&cg, 0x28, 4, 2);
+            cg_i32(&cg, o->info->id);
+            cg_op(&cg, 0x46);
+            cg_if_begin(&cg);
+            cg_i32(&cg, cg_string(&cg, string_concat(string_concat(GetStr("[object "), o->name), GetStr("]"))));
+            cg_op(&cg, 0x0F);
+            cg_block_end(&cg);
+          }
+          continue;
+        }
+        tfi = cg_func_index(&cg, tm->owner, tm->name);
+        if (tfi < 0) { continue; }
+        cg_get(&cg, 0);
+        cg_load(&cg, 0x28, 4, 2);
+        cg_i32(&cg, o->info->id);
+        cg_op(&cg, 0x46);
+        cg_if_begin(&cg);
+        cg_get(&cg, 0);
+        cg_call(&cg, tfi);
+        cg_op(&cg, 0x0F);
+        cg_block_end(&cg);
+      }
+      cg_i32(&cg, cg_string(&cg, GetStr("[object Object]")));
+      cg_op(&cg, 0x0F);
+    }
+    if (cg.init_statics >= 0) {
+      int k;
+      cg_begin_function(&cg, cg.init_statics, 0);
+      cg.cur_ret = NULL;
+      cg.cur_has_result = 0;
+      cg.cur_ret_wtype = 0;
+      cg.cur_is_closure = 0;
+      for (k = 0; k < cg.nstatics; k++) {
+        Field *fd = cg.statics[k].field;
+        cg.self = cg.statics[k].owner;
+        cg_expr(&cg, fd->init);
+        cg_coerce_to(&cg, (Type*) fd->init->stype, fd->type);
+        if (is_ref_type(fd->type)) { cg_call(&cg, cg.import_retain); }
+        cg_op(&cg, 0x24);
+        wasm_buf_leb(&cg.cur->code, (uint32_t) fd->global_index);
+      }
+      cg.self = NULL;
+    }
+    while (cg.ndone_closures < cg.nclosures) {
+      cg_closure_body(&cg, cg.ndone_closures++);
     }
     if (target && target->callback_count) {
       Type *base = NULL;
@@ -2132,11 +4101,16 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       int slot;
       for (slot = 0; slot < o->info->vtable_size; slot++) {
         Method *m = class_find_method_slot(o, slot);
-        int fi = m ? cg_func_index(&cg, m->owner, m->name) : -1;
+        int fi = !m ? -1 : ((m->flags & (MOD_GET | MOD_SET)) ? m->func_index : cg_func_index(&cg, m->owner, m->name));
         wasm_add_elem(&cg.wasm, fi < 0 ? 0 : fi);
       }
     }
     free(classes);
+  }
+  {
+    int base = cg.wasm.nelems, k;
+    for (k = 0; k < cg.nclosures; k++) { wasm_add_elem(&cg.wasm, cg.closures[k].wasm_index); }
+    cg_apply_patches(&cg, base);
   }
 
 

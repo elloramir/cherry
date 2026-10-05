@@ -112,7 +112,8 @@ typedef struct WasmImport {
 typedef struct WasmFunc {
   int type_idx;
   const char *export_name;
-  unsigned char locals[256];
+  const char *dbg_name;
+  unsigned char locals[2048];
   int nlocals;
   WasmBuf code;
 } WasmFunc;
@@ -415,6 +416,33 @@ static void wasm_emit_datas(Wasm *w, WasmBuf *out) {
   wasm_buf_free(&s);
 }
 
+/* Custom "name" section: function names, for debuggers and stack traces. */
+static void wasm_emit_names(Wasm *w, WasmBuf *out) {
+  WasmBuf sub, sec;
+  int i;
+  char fallback[32];
+  memset(&sub, 0, sizeof(sub));
+  memset(&sec, 0, sizeof(sec));
+  wasm_buf_leb(&sub, (uint32_t) (w->nimports + w->nfuncs));
+  for (i = 0; i < w->nimports; i++) {
+    wasm_buf_leb(&sub, (uint32_t) i);
+    wasm_buf_name(&sub, w->imports[i].name, strlen(w->imports[i].name));
+  }
+  for (i = 0; i < w->nfuncs; i++) {
+    const char *nm = w->funcs[i].dbg_name;
+    if (!nm) { snprintf(fallback, sizeof fallback, "f%d", w->nimports + i); nm = fallback; }
+    wasm_buf_leb(&sub, (uint32_t) (w->nimports + i));
+    wasm_buf_name(&sub, nm, strlen(nm));
+  }
+  wasm_buf_name(&sec, "name", 4);
+  wasm_buf_u8(&sec, 1);
+  wasm_buf_leb(&sec, (uint32_t) sub.len);
+  wasm_buf_bytes(&sec, sub.p, sub.len);
+  wasm_section(out, 0, &sec);
+  wasm_buf_free(&sub);
+  wasm_buf_free(&sec);
+}
+
 static unsigned char* wasm_finish(Wasm *w, size_t *out_size) {
   WasmBuf out;
   int i;
@@ -431,6 +459,7 @@ static unsigned char* wasm_finish(Wasm *w, size_t *out_size) {
   wasm_emit_elems(w, &out);
   wasm_emit_code(w, &out);
   wasm_emit_datas(w, &out);
+  wasm_emit_names(w, &out);
 
   for (i = 0; i < w->nfuncs; i++) { wasm_buf_free(&w->funcs[i].code); }
   free(w->types);

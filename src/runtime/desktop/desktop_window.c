@@ -73,7 +73,10 @@ static void window_event(const sapp_event *e) {
   window_call(DESKTOP_CALLBACK_EVENT);
 }
 
+static double desktop_run_timers(void);
+
 static void window_frame(void) {
+  desktop_run_timers();
   sg_pass pass = { .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR } },
                    .swapchain = sglue_swapchain() };
   pass.action.colors[0].clear_value.r = (float) H.clear[0];
