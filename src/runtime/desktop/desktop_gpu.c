@@ -40,16 +40,12 @@ static struct {
   char title[256];
   int width;
   int height;
-  int vsync;
-  double fps;
   double clear[4];
   int do_clear;
-  uint64_t last_time;
-  uint64_t last_frame;
   int keys[512];
   int mouse[8];
   float mx, my;
-} H = { .clear = { 0.1, 0.1, 0.12, 1.0 }, .title = "cherry", .width = 960, .height = 540, .vsync = 1 };
+} H = { .clear = { 0.1, 0.1, 0.12, 1.0 }, .title = "cherry", .width = 960, .height = 540 };
 
 #define rt desktop_runtime
 

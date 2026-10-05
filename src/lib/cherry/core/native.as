@@ -1,6 +1,5 @@
 package cherry {
   native function cherry_print(value:*):void;
-  native function cherry_now():Number;
 
   native function mem_alloc(size:int):int;
   native function mem_load_f64(ptr:int):Number;

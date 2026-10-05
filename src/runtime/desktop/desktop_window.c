@@ -20,7 +20,12 @@
 ** IN THE SOFTWARE.
 */
 
-#include "desktop_target.h"
+enum {
+  DESKTOP_CALLBACK_INIT,
+  DESKTOP_CALLBACK_FRAME,
+  DESKTOP_CALLBACK_EVENT,
+  DESKTOP_CALLBACK_CLOSE
+};
 
 /* Window, input and time natives. */
 
@@ -69,9 +74,6 @@ static void window_event(const sapp_event *e) {
 }
 
 static void window_frame(void) {
-  uint64_t now = stm_now();
-  if (H.fps > 0 && stm_ms(now - H.last_frame) < 1000.0 / H.fps) { return; }
-  H.last_frame = now;
   sg_pass pass = { .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR } },
                    .swapchain = sglue_swapchain() };
   pass.action.colors[0].clear_value.r = (float) H.clear[0];
@@ -95,9 +97,6 @@ static void window_init(void) {
   desc.logger.func = slog_func;
   sg_setup(&desc);
   sgl_setup(&(sgl_desc_t){0});
-  stm_setup();
-  H.last_time = stm_now();
-  H.last_frame = H.last_time;
   window_call(DESKTOP_CALLBACK_INIT);
 }
 
@@ -112,15 +111,11 @@ static const char* win_open(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t 
   m3ApiGetArg(uint32_t, title);
   m3ApiGetArg(double, w);
   m3ApiGetArg(double, h);
-  m3ApiGetArg(uint32_t, vsync);
-  m3ApiGetArg(double, fps);
   (void) runtime; (void) _ctx; (void) _mem;
   H.object = self;
   if (title && title < rt.mem_size) { snprintf(H.title, sizeof H.title, "%s", (char*) (rt.mem + title)); }
   if (w > 0) { H.width = (int) w; }
   if (h > 0) { H.height = (int) h; }
-  H.vsync = vsync != 0;
-  H.fps = fps > 0 ? fps : 0;
   m3ApiSuccess();
 }
 
@@ -143,18 +138,6 @@ static const char* win_height(IM3Runtime runtime, IM3ImportContext _ctx, uint64_
   m3ApiGetArg(uint32_t, self);
   (void) runtime; (void) _ctx; (void) _mem; (void) self;
   m3ApiReturn(H.object && sapp_isvalid() ? (double) sapp_height() : (double) H.height);
-}
-
-static const char* sys_now(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) stm_ms(stm_now()));
-}
-
-static const char* sys_delta(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) stm_ms(stm_laptime(&H.last_time)));
 }
 
 static const char* sys_key_down(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
@@ -185,9 +168,8 @@ static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, u
 
 static void desktop_window_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
-    { "open", "v(iiFFiF)", win_open }, { "close", "v(i)", win_close },
+    { "open", "v(iiFF)", win_open }, { "close", "v(i)", win_close },
     { "width", "F(i)", win_width }, { "height", "F(i)", win_height },
-    { "now", "F()", sys_now }, { "delta", "F()", sys_delta },
     { "isKeyDown", "i(F)", sys_key_down },
     { "x", "F()", sys_mouse_x }, { "y", "F()", sys_mouse_y },
     { "isButtonDown", "i(F)", sys_mouse_button },
@@ -208,8 +190,6 @@ static void desktop_window_run(void) {
   d.cleanup_cb = window_cleanup;
   d.width = H.width;
   d.height = H.height;
-  d.swap_interval = H.vsync ? 1 : 0;
-  d.disable_vsync = H.vsync ? false : true;
   d.window_title = H.title;
   d.logger.func = slog_func;
   sapp_run(&d);

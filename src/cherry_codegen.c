@@ -22,7 +22,17 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "cherry_target.h"
+
+typedef struct Cherry_TargetCallback {
+  const char *method;
+} Cherry_TargetCallback;
+
+typedef struct Cherry_Target {
+  const char *base_class;
+  const char *dispatcher_export;
+  const Cherry_TargetCallback *callbacks;
+  size_t callback_count;
+} Cherry_Target;
 
 #define CG_PAGE_BYTES 0x10000
 #define CG_DATA_BASE  0x100

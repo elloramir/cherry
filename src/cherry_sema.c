@@ -599,7 +599,7 @@ static String name_of(const char *p) {
 
 static void declare_builtins(Sema *s) {
   static const char *names[] = {
-    "trace", "getTimer", "parseInt", "parseFloat", "isNaN",
+    "trace", "parseInt", "parseFloat", "isNaN",
     "setTimeout", "clearTimeout", "setInterval", "clearInterval",
   };
   static const char *objects[] = { "Math", "JSON", "Object", "String", "Number", "Array" };

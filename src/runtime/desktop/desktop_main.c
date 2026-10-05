@@ -31,11 +31,20 @@
 
 #include "../../common/cherry_argparse.c"
 
-#include "desktop_target.c"
-
 #include "desktop_embed.c"
 
 #define CHERRY_PATHMAX 4096
+
+static const Cherry_TargetCallback desktop_callbacks[] = {
+  { "onInit" }, { "onFrame" }, { "onEvent" }, { "onClose" }
+};
+
+static const Cherry_Target desktop_target = {
+  .base_class = "Window",
+  .dispatcher_export = "__cherry_dispatch_callback",
+  .callbacks = desktop_callbacks,
+  .callback_count = sizeof(desktop_callbacks) / sizeof(*desktop_callbacks)
+};
 
 static uint8_t* readfile(const char *path, uint32_t *out_size) {
   FILE *fp = fopen(path, "rb");

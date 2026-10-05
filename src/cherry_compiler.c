@@ -29,7 +29,6 @@
 #include "cherry_sema.c"
 #include "cherry_wasm.c"
 #include "cherry_codegen.c"
-#include "cherry_target.h"
 
 #include <stdio.h>
 #include <stdlib.h>

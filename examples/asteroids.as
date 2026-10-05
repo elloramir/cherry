@@ -4,7 +4,6 @@ package {
   import cherry.graphics.Color;
   import cherry.system.Window;
   import cherry.system.Keyboard;
-  import cherry.system.Time;
 
   public class Ship {
     public var x:Number;
@@ -212,7 +211,7 @@ package {
     }
 
     public function tick():void {
-      var dt:Number = Time.delta() / 1000;
+      var dt:Number = 1.0 / 60.0;
       if (dt > 0.05) { dt = 0.05; }
       update(dt);
       render();

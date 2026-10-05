@@ -28,7 +28,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 #include "wasm3/wasm3.c"
 
@@ -145,12 +144,6 @@ static const char* host_strlen(IM3Runtime runtime, IM3ImportContext _ctx, uint64
   (void) runtime; (void) _ctx; (void) _mem;
   if (ptr && ptr < rt.mem_size) { while (rt.mem[ptr + len]) { len++; } }
   m3ApiReturn(len);
-}
-
-static const char* host_now(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn(((double) clock() * 1000.0 / (double) CLOCKS_PER_SEC));
 }
 
 static const char* host_malloc(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
@@ -706,7 +699,6 @@ static void desktop_core_link(IM3Module mod) {
     { "gc_release", "i(i)",   host_gc_release },
     { "gc_free",    "v(i)",   host_gc_free },
     { "gc_refs",    "i(i)",   host_gc_refs },
-    { "now",        "F()",    host_now },
     { "abort",      "v(iiii)", host_abort },
     { "memcpy",     "i(iii)", host_memcpy },
     { "memset",     "i(iii)", host_memset },
@@ -736,7 +728,6 @@ static void desktop_core_link(IM3Module mod) {
     { "atan2", "F(FF)", host_math_atan2 }, { "min", "F(FF)", host_math_min },
     { "max", "F(FF)", host_math_max },  { "random", "F()", host_math_random },
     { "cherry_print", "v(i)", host_print_box },
-    { "cherry_now", "F()",    host_now },
     { "mem_alloc",    "F(F)",   host_mem_alloc },
     { "mem_load_f64", "F(F)",   host_mem_load_f64 },
     { "mem_store_f64","v(FF)",  host_mem_store_f64 },

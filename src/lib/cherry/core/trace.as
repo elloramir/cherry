@@ -7,7 +7,4 @@ package cherry {
     cherry_print(value);
   }
 
-  public function getTimer():Number {
-    return cherry_now();
-  }
 }
