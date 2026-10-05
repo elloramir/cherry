@@ -181,7 +181,7 @@ Base class of a game: extend it, open a window in the constructor and override t
 #### Window.open
 
 ```as
-public native function open(title:String = "cherry", width:int = 960, height:int = 540):void
+public function open(title:String = "cherry", width:int = 960, height:int = 540):void
 ```
 
 Opens the window.
