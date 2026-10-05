@@ -44,6 +44,8 @@ struct Field {
   int has_const;
   double const_value;
   Node *init;
+  Node *decl;
+  Type *owner;
 };
 
 struct Method {
@@ -149,6 +151,8 @@ typedef struct Sema {
   int nimports;
   Node **tmpl_pkg;
   int in_decl;
+  int in_static;
+  int in_ctor;
   PendingInst *pending;
   int npending;
   int cpending;
@@ -781,6 +785,98 @@ static int types_compat(Type *a, Type *b) {
   return a->kind == b->kind;
 }
 
+static Field* class_find_field(Type *ct, String name);
+static Method* class_find_method(Type *ct, String name);
+static Method* class_find_accessor(Type *ct, String name, int flag);
+
+/* Whether `n` names a class (A in A.member) rather than a variable holding an instance. */
+static int is_class_ref(Sema *s, Node *n) {
+  Symbol *sym;
+  Type *ct;
+  if (n->type != NODE_IDENT) { return 0; }
+  sym = lookup(s, n->as.ident.name);
+  if (sym && (sym->kind == SYM_VAR || sym->kind == SYM_PARAM || sym->kind == SYM_CONST)) { return 0; }
+  if (s->self && (class_find_field(s->self, n->as.ident.name) ||
+      class_find_accessor(s->self, n->as.ident.name, MOD_GET) ||
+      (class_find_method(s->self, n->as.ident.name) && !string_equal(n->as.ident.name, s->self->name)))) { return 0; }
+  ct = resolve_visible(s, n->as.ident.name);
+  return ct && ct->kind == TYPE_CLASS && ct->declared;
+}
+
+static void check_access(Sema *s, Node *at, String name, Type *owner, int flags) {
+  if (!owner) { return; }
+  if ((flags & MOD_PRIVATE) && s->self != owner) {
+    sema_error(s, at, "'%s' is private to class '%s'", name.c_str, owner->name.c_str);
+  } else if ((flags & MOD_PROTECTED) && !(s->self && class_is_a(s->self, owner))) {
+    sema_error(s, at, "'%s' is protected in class '%s'", name.c_str, owner->name.c_str);
+  }
+}
+
+/* A member reached through a class name must be static, through an instance must not be. */
+static void check_static_use(Sema *s, Node *at, String name, int flags, int via_class) {
+  int is_static = (flags & MOD_STATIC) != 0;
+  if (via_class && !is_static) {
+    sema_error(s, at, "'%s' is an instance member and cannot be used through the class", name.c_str);
+  } else if (!via_class && is_static) {
+    sema_error(s, at, "'%s' is static and must be used through the class", name.c_str);
+  }
+}
+
+static Type* value_class(Sema *s, Type *t);
+
+/* Rejects writes to constants, read-only properties and methods. */
+static void check_assignable(Sema *s, Node *t) {
+  if (t->type == NODE_IDENT) {
+    Symbol *sym = lookup(s, t->as.ident.name);
+    if (sym && sym->kind == SYM_CONST && sym->decl && sym->decl->type == NODE_VARDECL && sym->decl->as.vardecl.init) {
+      sema_error(s, t, "cannot assign to the constant '%s'", t->as.ident.name.c_str);
+      return;
+    }
+    if (sym && sym->kind == SYM_FUNC && sym->decl && sym->decl->type == NODE_FUNCTION &&
+        !(sym->decl->as.function.flags & (MOD_GET | MOD_SET)) &&
+        !(s->self && (class_find_field(s->self, t->as.ident.name) || class_find_accessor(s->self, t->as.ident.name, MOD_SET)))) {
+      sema_error(s, t, "cannot assign to the function '%s'", t->as.ident.name.c_str);
+      return;
+    }
+    if (!sym && s->self) {
+      Field *f = class_find_field(s->self, t->as.ident.name);
+      if (f) {
+        if ((f->flags & MOD_CONST) && (f->init || (f->flags & MOD_STATIC) || !s->in_ctor || f->owner != s->self)) {
+          sema_error(s, t, "cannot assign to the constant '%s'", t->as.ident.name.c_str);
+        }
+        return;
+      }
+      if (class_find_accessor(s->self, t->as.ident.name, MOD_SET)) { return; }
+      if (class_find_accessor(s->self, t->as.ident.name, MOD_GET)) {
+        sema_error(s, t, "the property '%s' is read-only", t->as.ident.name.c_str);
+      } else if (class_find_method(s->self, t->as.ident.name)) {
+        sema_error(s, t, "cannot assign to the method '%s'", t->as.ident.name.c_str);
+      }
+    }
+  } else if (t->type == NODE_MEMBER) {
+    Type *o = (Type*) t->as.member.obj->stype;
+    Type *look;
+    Field *f;
+    if (!o || o->kind == TYPE_ANY || o->kind == TYPE_UNKNOWN) { return; }
+    look = value_class(s, o);
+    if (!look) { look = o; }
+    f = class_find_field(o, t->as.member.name);
+    if (f) {
+      int self_ref = t->as.member.obj->type == NODE_THIS;
+      if ((f->flags & MOD_CONST) && (f->init || (f->flags & MOD_STATIC) || !s->in_ctor || !self_ref || f->owner != s->self)) {
+        sema_error(s, t, "cannot assign to the constant '%s'", t->as.member.name.c_str);
+      }
+      return;
+    }
+    if (class_find_accessor(look, t->as.member.name, MOD_SET)) { return; }
+    if (class_find_accessor(look, t->as.member.name, MOD_GET)) {
+      sema_error(s, t, "the property '%s' is read-only", t->as.member.name.c_str);
+    } else if (class_find_method(look, t->as.member.name) && !(o->kind == TYPE_CLASS && o->info && o->info->dynamic)) {
+      sema_error(s, t, "cannot assign to the method '%s'", t->as.member.name.c_str);
+    }
+  }
+}
+
 static void validate_call(Sema *s, Node *at, NodeList *args, Node *decl) {
   NodeList *params;
   int required = 0;
@@ -833,11 +929,27 @@ static void declare_builtins(Sema *s) {
   declare(s, name_of("arguments"), SYM_VAR, &t_array, NULL, 0);
 }
 
+static int cb_has_value_return(Node *n, void *ud) {
+  if (n->type == NODE_FUNCTION) { return 1; }
+  if (n->type == NODE_RETURN && n->as.ret.value) { *(int*) ud = 1; }
+  if (n->type == NODE_THROW) { *(int*) ud = 1; }
+  return 0;
+}
+
 static void sema_function(Sema *s, Node *n) {
   Type *ret = type_ref(s, n->as.function.rettype);
   Type *saved_ret = s->ret;
+  int saved_static = s->in_static;
+  int saved_ctor = s->in_ctor;
   int i;
+  int seen_default = 0;
   n->stype = ret;
+  if (!n->is_closure) {
+    s->in_static = (n->as.function.flags & MOD_STATIC) != 0;
+    s->in_ctor = s->self && !(n->as.function.flags & (MOD_STATIC | MOD_GET | MOD_SET)) && string_equal(n->as.function.name, s->self->name);
+  } else {
+    s->in_ctor = 0;
+  }
   scope_push(s, 1);
   hoist_vars(s, n->as.function.body);
   for (i = 0; i < n->as.function.params.count; i++) {
@@ -850,14 +962,30 @@ static void sema_function(Sema *s, Node *n) {
     }
     Type *pt = p->as.param.rest ? type_ref(s, GetStr("Array")) : type_ref(s, p->as.param.type);
     p->stype = pt;
-    if (p->as.param.value) { sema_expr(s, p->as.param.value); }
+    if (p->as.param.value) {
+      Type *vt = sema_expr(s, p->as.param.value);
+      seen_default = 1;
+      if (p->as.param.type.size && !types_compat(pt, vt)) {
+        sema_error(s, p, "the default value of '%s' is a '%s', not a '%s'", p->as.param.name.c_str, vt->name.c_str, pt->name.c_str);
+      }
+    } else if (seen_default && !p->as.param.rest) {
+      sema_error(s, p, "required parameter '%s' follows an optional one", p->as.param.name.c_str);
+    }
     declare(s, p->as.param.name, SYM_PARAM, pt, p, 0);
   }
   s->ret = ret;
   s->fn_depth++;
   sema_stmt(s, n->as.function.body);
   s->fn_depth--;
+  if (n->as.function.body && !s->in_ctor && ret && ret->kind != TYPE_VOID && ret->kind != TYPE_UNKNOWN &&
+      ret->kind != TYPE_ANY && !(n->as.function.flags & MOD_NATIVE)) {
+    int returns = 0;
+    ast_walk(n->as.function.body, cb_has_value_return, &returns);
+    if (!returns) { sema_error(s, n, "function '%s' does not return a value", n->as.function.name.size ? n->as.function.name.c_str : "(anonymous)"); }
+  }
   s->ret = saved_ret;
+  s->in_static = saved_static;
+  s->in_ctor = saved_ctor;
   scope_pop(s);
 }
 
@@ -966,6 +1094,8 @@ static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int 
   f->has_const = 0;
   f->const_value = 0;
   f->init = NULL;
+  f->decl = NULL;
+  f->owner = ci->type;
   if (flags & MOD_STATIC) { f->offset = -1; return f; }
   f->offset = ci->size;
   ci->size += type_size(t) > 4 ? 8 : 4;
@@ -1051,6 +1181,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
           d->stype = ft;
           fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
           fld->init = d->as.vardecl.init;
+            fld->decl = d;
           if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
             Node *iv = d->as.vardecl.init;
             if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
@@ -1088,7 +1219,8 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
 
 static void sema_decl(Sema *s, Node *n) {
   int i;
-  if (n) { s->cur_line = n->line; }
+  if (!n) { return; }
+  s->cur_line = n->line;
   switch (n->type) {
     case NODE_PACKAGE:
       enter_package(s, n);
@@ -1168,6 +1300,13 @@ static void sema_stmt(Sema *s, Node *n) {
       break;
     case NODE_SWITCH:
       sema_expr(s, n->as.switch_.disc);
+      {
+        int defaults = 0;
+        for (i = 0; i < n->as.switch_.cases.count; i++) {
+          if (!n->as.switch_.cases.items[i]->as.case_.test) { defaults++; }
+        }
+        if (defaults > 1) { sema_error(s, n, "a switch can have only one default"); }
+      }
       for (i = 0; i < n->as.switch_.cases.count; i++) {
         Node *c = n->as.switch_.cases.items[i];
         sema_expr(s, c->as.case_.test);
@@ -1182,11 +1321,15 @@ static void sema_stmt(Sema *s, Node *n) {
     case NODE_RETURN:
       if (n->as.ret.value) {
         Type *t = sema_expr(s, n->as.ret.value);
-        if (s->ret && s->ret->kind != TYPE_VOID && s->ret->kind != TYPE_UNKNOWN &&
-            !types_compat(s->ret, t)) {
+        if (s->in_ctor || (s->ret && s->ret->kind == TYPE_VOID)) {
+          sema_error(s, n, "a function that returns nothing cannot return a value");
+        } else if (s->ret && s->ret->kind != TYPE_UNKNOWN && !types_compat(s->ret, t)) {
           sema_error(s, n, "return type '%s' does not match '%s'",
             t->name.c_str, s->ret->name.c_str);
         }
+      } else if (s->fn_depth > 0 && !s->in_ctor && s->ret && s->ret->kind != TYPE_VOID &&
+          s->ret->kind != TYPE_UNKNOWN && s->ret->kind != TYPE_ANY) {
+        sema_error(s, n, "this function must return a '%s'", s->ret->name.c_str);
       }
       break;
     case NODE_THROW:
@@ -1302,7 +1445,9 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       }
       return ot;
     }
-    case NODE_THIS:  return s->self ? (s->self->value_of ? s->self->value_of : s->self) : &t_object;
+    case NODE_THIS:
+      if (s->in_static && s->self) { sema_error(s, n, "'this' cannot be used in a static method"); }
+      return s->self ? (s->self->value_of ? s->self->value_of : s->self) : &t_object;
     case NODE_SUPER: return s->self ? s->self : &t_object;
     case NODE_IDENT: {
       int in_callee = s->in_callee;
@@ -1314,11 +1459,29 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         if (s->self) {
           Field *f = class_find_field(s->self, n->as.ident.name);
           Method *im;
-          if (f) { return f->type; }
+          if (f) {
+            if (s->in_static && !(f->flags & MOD_STATIC)) {
+              sema_error(s, n, "'%s' is an instance member and cannot be used in a static method", n->as.ident.name.c_str);
+            }
+            check_access(s, n, n->as.ident.name, f->owner, f->flags);
+            return f->type;
+          }
           im = class_find_method(s->self, n->as.ident.name);
-          if (im) { return in_callee ? im->type : &t_func; }
+          if (im) {
+            if (s->in_static && !(im->flags & MOD_STATIC) && !string_equal(im->name, s->self->name)) {
+              sema_error(s, n, "'%s' is an instance member and cannot be used in a static method", n->as.ident.name.c_str);
+            }
+            check_access(s, n, n->as.ident.name, im->owner, im->flags);
+            return in_callee ? im->type : &t_func;
+          }
           im = class_find_accessor(s->self, n->as.ident.name, MOD_GET);
-          if (im) { return im->type; }
+          if (im) {
+            if (s->in_static && !(im->flags & MOD_STATIC)) {
+              sema_error(s, n, "'%s' is an instance member and cannot be used in a static method", n->as.ident.name.c_str);
+            }
+            check_access(s, n, n->as.ident.name, im->owner, im->flags);
+            return im->type;
+          }
         }
         if (string_equal_cstr(n->as.ident.name, "NaN") ||
             string_equal_cstr(n->as.ident.name, "Infinity")) { return &t_number; }
@@ -1333,6 +1496,21 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
             import_hint(s, n->as.ident.name, hint, sizeof hint));
         }
         return &t_unknown;
+      }
+      if (s->self && s->in_static) {
+        int member = 0;
+        int mflags = sym->flags;
+        if (sym->kind == SYM_VAR && sym->decl) {
+          Field *cf = class_find_field(s->self, n->as.ident.name);
+          if (cf && (cf->decl == sym->decl || sym->decl->type == NODE_BLOCK)) { member = 1; mflags = cf->flags; }
+        }
+        else if (sym->kind == SYM_FUNC && sym->decl && sym->decl->type == NODE_FUNCTION) {
+          Method *cm = class_find_method(s->self, n->as.ident.name);
+          member = cm && cm->decl == sym->decl && !string_equal(n->as.ident.name, s->self->name);
+        }
+        if (member && !(mflags & MOD_STATIC)) {
+          sema_error(s, n, "'%s' is an instance member and cannot be used in a static method", n->as.ident.name.c_str);
+        }
       }
       if (sym->kind == SYM_FUNC && s->self) {
         Method *g = class_find_accessor(s->self, n->as.ident.name, MOD_GET);
@@ -1353,6 +1531,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return &t_func;
     case NODE_MEMBER: {
       int in_callee = s->in_callee;
+      int via_class;
       Type *o, *look;
       Field *f;
       s->in_callee = 0;
@@ -1381,15 +1560,30 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           (string_equal_cstr(n->as.member.name, "call") || string_equal_cstr(n->as.member.name, "apply"))) {
         return &t_any;
       }
+      via_class = is_class_ref(s, n->as.member.obj);
       f = class_find_field(o, n->as.member.name);
-      if (f) { return f->type; }
+      if (f) {
+        check_static_use(s, n, n->as.member.name, f->flags, via_class);
+        check_access(s, n, n->as.member.name, f->owner, f->flags);
+        return f->type;
+      }
       {
         Method *g = class_find_accessor(look, n->as.member.name, MOD_GET);
-        if (g) { return g->type; }
+        if (g) {
+          check_static_use(s, n, n->as.member.name, g->flags, via_class);
+          check_access(s, n, n->as.member.name, g->owner, g->flags);
+          return g->type;
+        }
       }
       {
         Method *m = class_find_method(look, n->as.member.name);
-        if (m) { return in_callee ? m->type : &t_func; }
+        if (m) {
+          if (!(look->kind == TYPE_CLASS && m->owner == g_object_type)) {
+            check_static_use(s, n, n->as.member.name, m->flags, via_class);
+          }
+          check_access(s, n, n->as.member.name, m->owner, m->flags);
+          return in_callee ? m->type : &t_func;
+        }
       }
       if (n->as.member.obj->type == NODE_THIS || n->as.member.obj->type == NODE_SUPER) {
         Field *self = s->self ? class_find_field(s->self, n->as.member.name) : NULL;
@@ -1504,8 +1698,11 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (n->as.unary.op == TOK_TYPEOF) { return &t_string; }
       if (n->as.unary.op == TOK_DELETE) { return &t_bool; }
       return &t_number;
-    case NODE_UPDATE:
-      return sema_expr(s, n->as.unary.operand);
+    case NODE_UPDATE: {
+      Type *ot = sema_expr(s, n->as.unary.operand);
+      check_assignable(s, n->as.unary.operand);
+      return ot;
+    }
     case NODE_BINARY: {
       Type *l = sema_expr(s, n->as.binary.left);
       Type *r = sema_expr(s, n->as.binary.right);
@@ -1532,6 +1729,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_ASSIGN: {
       Type *target = sema_expr(s, n->as.assign.target);
       Type *value = sema_expr(s, n->as.assign.value);
+      check_assignable(s, n->as.assign.target);
       if (n->as.assign.op == TOK_ASSIGN && !types_compat(target, value)) {
         sema_error(s, n, "cannot assign '%s' to '%s'",
           value->name.c_str, target->name.c_str);
@@ -1633,6 +1831,7 @@ static void structure_class(Sema *s, Node *n) {
             d->stype = ft;
             fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
             fld->init = d->as.vardecl.init;
+            fld->decl = d;
             if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
               Node *iv = d->as.vardecl.init;
               if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
@@ -1850,9 +2049,27 @@ static void validate_members(Sema *s, Type *ct) {
       }
       sema_error(s, b->decl, "duplicate definition of '%s' in class '%s'", a->name.c_str, ct->name.c_str);
     }
-    if (((a->flags & MOD_STATIC) != 0) != 0) {
+    if (!a->decl) { continue; }
+    if (is_constructor_of(ct, a) && (a->flags & (MOD_PRIVATE | MOD_PROTECTED | MOD_INTERNAL)) && !(a->flags & (MOD_GET | MOD_SET))) {
+      sema_error(s, a->decl, "a constructor can only be declared public");
+    }
+    if (a->flags & MOD_GET) {
+      if (a->decl->as.function.params.count != 0) { sema_error(s, a->decl, "the getter '%s' cannot take parameters", a->name.c_str); }
+      if (type_ref(s, a->decl->as.function.rettype)->kind == TYPE_VOID) { sema_error(s, a->decl, "the getter '%s' must return a value", a->name.c_str); }
+    }
+    if (a->flags & MOD_SET) {
+      Type *rt = type_ref(s, a->decl->as.function.rettype);
+      if (a->decl->as.function.params.count != 1) { sema_error(s, a->decl, "the setter '%s' takes exactly one parameter", a->name.c_str); }
+      if (a->decl->as.function.rettype.size && rt->kind != TYPE_VOID) { sema_error(s, a->decl, "the setter '%s' must return void", a->name.c_str); }
+    }
+    if (a->flags & MOD_GET) {
       for (j = 0; j < ci->method_count; j++) {
-        (void) j;
+        Method *b = &ci->methods[j];
+        if ((b->flags & MOD_SET) && string_equal(a->name, b->name) && b->decl && b->decl->as.function.params.count == 1 &&
+            a->decl->as.function.params.count == 0 &&
+            !signature_type_ok(type_ref(s, a->decl->as.function.rettype), param_type_of(s, b->decl, 0), 0)) {
+          sema_error(s, b->decl, "the setter '%s' does not take the type the getter returns", a->name.c_str);
+        }
       }
     }
   }
