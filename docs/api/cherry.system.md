@@ -210,6 +210,14 @@ public native function height():int
 
 Client height in pixels.
 
+#### Window.deltaTime
+
+```as
+public native function deltaTime():Number
+```
+
+Seconds the last frame took; scale movement by it so speed does not depend on the refresh rate.
+
 #### Window.onInit
 
 ```as
