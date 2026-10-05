@@ -1,0 +1,24 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+// Adapted from avmplus test/acceptance/as3/Definitions/Packages/PackageName256.as
+
+package a0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345
+{
+
+  public var a:String = "I have a really long name";
+
+}
+
+package {
+  import cherry.test.Assert;
+  import a0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345.*;
+  import cherry.test.Assert;
+
+  public class Main {
+    public function Main() {
+      Assert.eq( "PackageName is 256 characters", 1, 1 );
+      Assert.eq("Import package with 256 characters", "I have a really long name", a);
+    }
+  }
+}

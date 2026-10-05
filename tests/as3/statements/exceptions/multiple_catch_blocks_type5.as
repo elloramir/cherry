@@ -1,0 +1,38 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/MultipleCatchBlocksType5.as
+
+package {
+  import cherry.test.Assert;
+  import cherry.test.Assert;
+
+  var thisError:*;
+
+  public class Main {
+    public function Main() {
+      thisError = "no error";
+      try {
+        throw new TypeError();
+      } catch(e:ReferenceError){
+        thisError="This is Reference Error";
+      }catch(e1:ArgumentError){
+        thisError="This is Argument Error";
+      }catch(e2:URIError){
+        thisError="This is URI Error";
+      }catch(e3:EvalError){
+        thisError="This is Eval Error";
+      }catch(e4:TypeError){
+        thisError="This is Type Error";
+      }catch(e5:RangeError){
+        thisError="This is Range Error";
+      }catch(e6:SecurityError){
+        thisError="This is Security Error!!!";
+      }catch(e7:Error){
+        thisError = "This is an error";
+      }finally{
+        Assert.eq( "Testing try block with throw statement", "This is Type Error"        ,thisError);
+      }
+    }
+  }
+}

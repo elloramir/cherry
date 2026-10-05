@@ -1,0 +1,45 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+// Adapted from avmplus test/acceptance/as3/Types/Uint/UintType.as
+
+package {
+  import cherry.test.Assert;
+  import cherry.test.Assert;
+
+  function getTestCases():* {
+    var array = new Array();
+    var item = 0;
+
+    var i:uint = 3;
+    var result:*;
+    try{
+      result = typeof i;
+    } catch (e) {
+      result = "exception thrown";
+    } finally {
+      array[item++] = Assert.eq( "typeof i:int",        "number",        result );
+    }
+    return ( array );
+  }
+  function test():* {
+    for ( tc = 0; tc < testcases.length; tc++ ) {
+      testcases[tc].passed = writeTestCaseResult(
+        testcases[tc].expect,
+        testcases[tc].actual,
+        testcases[tc].description +" = "+ testcases[tc].actual );
+
+      testcases[tc].reason += ( testcases[tc].passed ) ? "" : "delete should not be allowed "
+    }
+    stopTest();
+    return ( testcases );
+  }
+
+  var testcases:*;
+
+  public class Main {
+    public function Main() {
+      testcases = getTestCases();
+    }
+  }
+}
