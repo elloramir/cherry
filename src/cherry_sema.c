@@ -877,6 +877,48 @@ static void check_assignable(Sema *s, Node *t) {
   }
 }
 
+/* The constructor a class declares itself (its method named like the class, without the generic arguments). */
+static Method* find_constructor(Type *t) {
+  ClassInfo *ci = t ? t->info : NULL;
+  const char *dot;
+  size_t len;
+  int i;
+  if (!ci) { return NULL; }
+  dot = strstr(t->name.c_str, ".<");
+  len = dot ? (size_t) (dot - t->name.c_str) : t->name.size;
+  for (i = 0; i < ci->method_count; i++) {
+    Method *m = &ci->methods[i];
+    if (m->name.size == len && memcmp(m->name.c_str, t->name.c_str, len) == 0 && !(m->flags & (MOD_GET | MOD_SET | MOD_STATIC))) { return m; }
+  }
+  return NULL;
+}
+
+/* push(...args) and friends: when the class has a one-parameter __push, every argument must fit it. */
+static void check_rest_siblings(Sema *s, Node *call, Type *cls, Method *m) {
+  NodeList *ps;
+  Method *fast;
+  String name;
+  int i;
+  if (!m->decl || m->decl->type != NODE_FUNCTION) { return; }
+  ps = &m->decl->as.function.params;
+  if (!ps->count || !ps->items[ps->count - 1]->as.param.rest || ps->count != 1) { return; }
+  name = string_concat(GetStr("__"), m->name);
+  fast = class_find_method(cls, name);
+  if (!fast || !fast->decl || fast->decl->as.function.params.count != 1) { return; }
+  for (i = 0; i < call->as.call.args.count; i++) {
+    Type *want = (Type*) fast->decl->as.function.params.items[0]->stype;
+    Type *got = (Type*) call->as.call.args.items[i]->stype;
+    if (!want) {
+      String tn = fast->decl->as.function.params.items[0]->as.param.type;
+      Type *known = tn.size ? builtin_type(tn) : NULL;
+      want = known;
+    }
+    if (want && got && !types_compat(want, got)) {
+      sema_error(s, call->as.call.args.items[i], "argument %d: expected '%s', got '%s'", i + 1, want->name.c_str, got->name.c_str);
+    }
+  }
+}
+
 static void validate_call(Sema *s, Node *at, NodeList *args, Node *decl) {
   NodeList *params;
   int required = 0;
@@ -1226,11 +1268,36 @@ static void sema_decl(Sema *s, Node *n) {
       enter_package(s, n);
       if (n->as.package.body && n->as.package.body->type == NODE_BLOCK) {
         for (i = 0; i < n->as.package.body->as.block.stmts.count; i++) {
-          sema_decl(s, n->as.package.body->as.block.stmts.items[i]);
+          Node *st = n->as.package.body->as.block.stmts.items[i];
+          if (!s->in_lib && st->type != NODE_IMPORT && st->type != NODE_CLASS && st->type != NODE_INTERFACE &&
+              st->type != NODE_FUNCTION && st->type != NODE_VAR) {
+            sema_error(s, st, "only definitions can appear directly in a package");
+          }
+          sema_decl(s, st);
         }
       }
       break;
     case NODE_IMPORT:
+      if (!s->in_lib) {
+        String name = n->as.import.name;
+        int dot = -1, k;
+        for (k = 0; k < (int) name.size; k++) { if (name.c_str[k] == '.') { dot = k; } }
+        if (dot > 0 && !(name.c_str[name.size - 1] == '*')) {
+          String pkg = string_from_parts(name.c_str, (size_t) dot);
+          String cls = string_from_parts(name.c_str + dot + 1, name.size - (size_t) dot - 1);
+          Type *it = find_exact(s, pkg, cls);
+          int tmpl = 0, ti;
+          for (ti = 0; ti < s->ntemplates; ti++) {
+            Node *pk = s->tmpl_pkg[ti];
+            if (string_equal(s->templates[ti]->as.class_.name, cls) &&
+                (pk ? string_equal(pk->as.package.name, pkg) : pkg.size == 0)) { tmpl = 1; }
+          }
+          if (!tmpl && (!it || !it->declared)) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
+        } else if (dot < 0) {
+          Type *it = find_exact(s, string_from_cstr(""), name);
+          if (!it || !it->declared) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
+        }
+      }
       break;
     case NODE_CLASS:
       sema_class(s, n, 0);
@@ -1590,6 +1657,9 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         if (self) { return self->type; }
       }
       if (o->kind == TYPE_ANY) { return &t_any; }
+      if (n->as.member.obj->type == NODE_SUPER && !(o->kind == TYPE_CLASS && o->info && o->info->dynamic)) {
+        sema_error(s, n, "the superclass has no member '%s'", n->as.member.name.c_str);
+      }
       if (o->kind == TYPE_CLASS && o->info && o->info->dynamic) { return &t_any; }
       return &t_unknown;
     }
@@ -1624,7 +1694,11 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         Type *known = resolve_visible(s, cn2);
         if (known && (known->kind != TYPE_CLASS || !known->declared)) { known = NULL; }
         if (known) {
-          sema_expr(s, n->as.call.args.items[0]);
+          Type *at = sema_expr(s, n->as.call.args.items[0]);
+          if (at && at->kind == TYPE_CLASS && at->info && known->info && !at->info->is_interface && !known->info->is_interface &&
+              at != g_object_type && known != g_object_type && !class_is_a(at, known) && !class_is_a(known, at)) {
+            sema_error(s, n, "cannot convert '%s' to the unrelated type '%s'", at->name.c_str, known->name.c_str);
+          }
           n->as.call.callee->stype = known;
           n->is_cast = 1;
           return known;
@@ -1665,11 +1739,18 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (n->as.call.callee->type == NODE_IDENT) {
         Symbol *sym = lookup(s, n->as.call.callee->as.ident.name);
         if (sym && sym->kind == SYM_FUNC) { decl = sym->decl; }
+      } else if (n->as.call.callee->type == NODE_SUPER) {
+        Type *sup = s->self ? s->self->info->super : NULL;
+        Method *cm = sup && sup->info ? find_constructor(sup) : NULL;
+        if (cm && cm->owner == sup) { decl = cm->decl; }
       } else if (n->as.call.callee->type == NODE_MEMBER) {
         Type *ot = (Type*) n->as.call.callee->as.member.obj->stype;
         Type *vc = ot ? value_class(s, ot) : NULL;
         Method *m = class_find_method(vc ? vc : ot, n->as.call.callee->as.member.name);
-        if (m) { decl = m->decl; }
+        if (m) {
+          decl = m->decl;
+          check_rest_siblings(s, n, vc ? vc : ot, m);
+        }
       }
       if (decl) {
         validate_call(s, n, &n->as.call.args, decl);
@@ -1688,7 +1769,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         t = sema_expr(s, n->as.new_.callee);
       }
       for (i = 0; i < n->as.new_.args.count; i++) { sema_expr(s, n->as.new_.args.items[i]); }
-      ctor = t && t->kind == TYPE_CLASS ? class_find_method(t, t->name) : NULL;
+      ctor = t && t->kind == TYPE_CLASS ? find_constructor(t) : NULL;
       if (ctor && !string_equal_cstr(t->name, "Array")) { validate_call(s, n, &n->as.new_.args, ctor->decl); }
       return t->kind == TYPE_CLASS ? t : &t_object;
     }
@@ -1706,6 +1787,12 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_BINARY: {
       Type *l = sema_expr(s, n->as.binary.left);
       Type *r = sema_expr(s, n->as.binary.right);
+      if (n->as.binary.op == TOK_AS || n->as.binary.op == TOK_IS || n->as.binary.op == TOK_INSTANCEOF) {
+        NodeType rt = n->as.binary.right->type;
+        if (rt == NODE_NUMBER || rt == NODE_STRING || rt == NODE_BOOL || rt == NODE_NULL || rt == NODE_ARRAY || rt == NODE_OBJECT) {
+          sema_error(s, n, "the right side of '%s' must be a type", n->as.binary.op == TOK_AS ? "as" : (n->as.binary.op == TOK_IS ? "is" : "instanceof"));
+        }
+      }
       if ((n->as.binary.op == TOK_AS || n->as.binary.op == TOK_IS ||
            n->as.binary.op == TOK_INSTANCEOF) && n->as.binary.right->type == NODE_IDENT) {
         r = type_ref(s, n->as.binary.right->as.ident.name);
@@ -2204,6 +2291,34 @@ static void break_cycles(Sema *s) {
   }
 }
 
+static int cb_super_call(Node *n, void *ud) {
+  if (n->type == NODE_FUNCTION) { return 1; }
+  if (n->type == NODE_CALL && n->as.call.callee->type == NODE_SUPER) { *(int*) ud = 1; }
+  return 0;
+}
+
+/* A base class whose constructor needs arguments must be called with them by the subclass constructor. */
+static void check_base_constructor(Sema *s, Type *ct) {
+  Type *sup = ct->info->super;
+  Method *bc, *mc;
+  NodeList *ps;
+  int i, required = 0, called = 0;
+  if (!sup || sup == g_object_type || !sup->info) { return; }
+  bc = find_constructor(sup);
+  if (!bc || !bc->decl || bc->owner != sup) { return; }
+  ps = &bc->decl->as.function.params;
+  for (i = 0; i < ps->count; i++) {
+    if (!ps->items[i]->as.param.value && !ps->items[i]->as.param.rest) { required++; }
+  }
+  if (!required) { return; }
+  mc = find_constructor(ct);
+  if (!mc || !mc->decl || mc->owner != ct) { return; }
+  ast_walk(mc->decl->as.function.body, cb_super_call, &called);
+  if (!called) {
+    sema_error(s, mc->decl, "the constructor of '%s' needs arguments: call super(...) in the constructor of '%s'", sup->name.c_str, ct->name.c_str);
+  }
+}
+
 static void validate_classes(Sema *s) {
   int i;
   break_cycles(s);
@@ -2218,6 +2333,7 @@ static void validate_classes(Sema *s) {
     validate_members(s, ct);
     if (ci->is_interface) { continue; }
     validate_overrides(s, ct);
+    check_base_constructor(s, ct);
     for (c = ct; c && c->info; c = c->info->super) {
       for (k = 0; k < c->info->iface_count; k++) { check_implements(s, ct, c->info->ifaces[k]); }
     }

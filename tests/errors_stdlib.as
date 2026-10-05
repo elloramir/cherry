@@ -21,7 +21,6 @@
 */
 
 package {
-  import cherry.collections.Vector;
   public class Main {
     public function Main():void {
       var v:Vector.<int> = new Vector.<int>();
