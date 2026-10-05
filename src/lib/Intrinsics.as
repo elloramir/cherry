@@ -23,7 +23,6 @@
 package {
   native function cherry_print(value:*):void;
 
-  native function mem_alloc(size:int):int;
   native function mem_load_f64(ptr:int):Number;
   native function mem_store_f64(ptr:int, value:Number):void;
   native function mem_load_i32(ptr:int):int;
@@ -33,8 +32,14 @@ package {
   native function mem_load_u8(ptr:int):int;
   native function mem_store_u8(ptr:int, value:int):void;
   native function mem_copy(dst:int, src:int, n:int):void;
+  native function mem_fill(dst:int, value:int, n:int):void;
+  native function mem_pages():int;
+  native function mem_grow(pages:int):int;
+  native function num_format(mode:int, v:Number, digits:Number, buf:int):int;
   native function __str_addr(s:String):int;
   native function __addr_str(addr:int):String;
+  native function __any_addr(v:*):int;
+  native function __addr_any(addr:int):*;
   native function box_tag(v:*):Number;
   native function value_equal(a:*, b:*):Boolean;
   native function value_hash(v:*):int;
@@ -43,7 +48,6 @@ package {
   native function cherry_eprint(value:*):void;
   native function date_now():Number;
   native function date_tzEast(utcMs:Number):Number;
-  native function __release(v:Object):Boolean;
-  native function ref_free(v:Object):void;
-  native function mem_free(ptr:int):void;
+  native function __release(v:*):Boolean;
+  native function ref_free(v:*):void;
 }

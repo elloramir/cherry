@@ -1077,7 +1077,7 @@ instantiated; it gives the methods of `(12).toString()` and the constants `Numbe
 #### Number.toFixed
 
 ```as
-public native function toFixed(digits:Number = 0):String
+public function toFixed(digits:Number = 0):String
 ```
 
 The number with `digits` digits after the decimal point.
@@ -1085,7 +1085,7 @@ The number with `digits` digits after the decimal point.
 #### Number.toPrecision
 
 ```as
-public native function toPrecision(digits:Number = 1):String
+public function toPrecision(digits:Number = 1):String
 ```
 
 The number with `digits` significant digits.
@@ -1093,7 +1093,7 @@ The number with `digits` significant digits.
 #### Number.toExponential
 
 ```as
-public native function toExponential(digits:Number = 6):String
+public function toExponential(digits:Number = 6):String
 ```
 
 The number in exponent notation with `digits` digits after the point.
@@ -1288,7 +1288,7 @@ cannot be instantiated; it gives the methods that `"text".method()` calls and th
 #### String.length
 
 ```as
-public native function get length():int
+public function get length():int
 ```
 
 Number of characters (bytes: strings are UTF-8).
@@ -1296,7 +1296,7 @@ Number of characters (bytes: strings are UTF-8).
 #### String.charAt
 
 ```as
-public native function charAt(index:int = 0):String
+public function charAt(index:int = 0):String
 ```
 
 The character at `index` as a string, or "" when out of range.
@@ -1304,7 +1304,7 @@ The character at `index` as a string, or "" when out of range.
 #### String.charCodeAt
 
 ```as
-public native function charCodeAt(index:int = 0):int
+public function charCodeAt(index:int = 0):int
 ```
 
 The code of the character at `index`.
@@ -1312,7 +1312,7 @@ The code of the character at `index`.
 #### String.substr
 
 ```as
-public native function substr(start:int = 0, len:int = 2147483647):String
+public function substr(start:int = 0, len:int = 2147483647):String
 ```
 
 Substring of `len` characters starting at `start`.
@@ -1320,7 +1320,7 @@ Substring of `len` characters starting at `start`.
 #### String.substring
 
 ```as
-public native function substring(start:int = 0, end:int = 2147483647):String
+public function substring(start:int = 0, end:int = 2147483647):String
 ```
 
 Substring from `start` up to (not including) `end`.
@@ -1328,7 +1328,7 @@ Substring from `start` up to (not including) `end`.
 #### String.toUpperCase
 
 ```as
-public native function toUpperCase():String
+public function toUpperCase():String
 ```
 
 Upper-case copy.
@@ -1336,7 +1336,7 @@ Upper-case copy.
 #### String.toLowerCase
 
 ```as
-public native function toLowerCase():String
+public function toLowerCase():String
 ```
 
 Lower-case copy.
@@ -1344,7 +1344,7 @@ Lower-case copy.
 #### String.trim
 
 ```as
-public native function trim():String
+public function trim():String
 ```
 
 Copy without leading and trailing white space.
@@ -1352,7 +1352,7 @@ Copy without leading and trailing white space.
 #### String.fromCode
 
 ```as
-public static native function fromCode(code:Number):String
+public static function fromCode(code:Number):String
 ```
 
 The one-character string for a character code.
@@ -1360,7 +1360,7 @@ The one-character string for a character code.
 #### String.fromByte
 
 ```as
-public static native function fromByte(code:Number):String
+public static function fromByte(code:Number):String
 ```
 
 A string holding the single raw byte `code` (for decoding UTF-8 byte by byte).

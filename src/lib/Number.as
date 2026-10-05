@@ -38,13 +38,13 @@ package {
     public static const NEGATIVE_INFINITY:Number = -1 / 0;
 
     /** The number with `digits` digits after the decimal point. */
-    public native function toFixed(digits:Number = 0):String;
+    public function toFixed(digits:Number = 0):String { return numFormat(1, this, digits); }
 
     /** The number with `digits` significant digits. */
-    public native function toPrecision(digits:Number = 1):String;
+    public function toPrecision(digits:Number = 1):String { return numFormat(2, this, digits); }
 
     /** The number in exponent notation with `digits` digits after the point. */
-    public native function toExponential(digits:Number = 6):String;
+    public function toExponential(digits:Number = 6):String { return numFormat(3, this, digits); }
 
     /** Text in the given radix (2 to 36); the fraction is dropped for radixes other than 10. */
     public function toString(radix:Number = 10):String {

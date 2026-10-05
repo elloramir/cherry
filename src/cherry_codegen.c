@@ -35,7 +35,7 @@ typedef struct Cherry_Target {
 } Cherry_Target;
 
 #define CG_PAGE_BYTES 0x10000
-#define CG_DATA_BASE  0x100
+#define CG_DATA_BASE  0x200
 
 typedef struct CGLocal {
   String name;
@@ -698,13 +698,15 @@ typedef enum {
   INTR_ABS, INTR_SQRT, INTR_FLOOR, INTR_CEIL, INTR_ROUND, INTR_MIN, INTR_MAX,
   INTR_LOAD_F64, INTR_STORE_F64, INTR_LOAD_I32, INTR_STORE_I32, INTR_LOAD_PTR, INTR_STORE_PTR,
   INTR_LOAD_U8, INTR_STORE_U8, INTR_COPY, INTR_STR_ADDR, INTR_ADDR_STR,
+  INTR_FILL, INTR_PAGES, INTR_GROW, INTR_ANY_ADDR, INTR_ADDR_ANY,
   INTR_COUNT
 } Intrinsic;
 
 static const char *const intrinsic_names[INTR_COUNT] = {
   "abs", "sqrt", "floor", "ceil", "round", "__min", "__max",
   "mem_load_f64", "mem_store_f64", "mem_load_i32", "mem_store_i32", "mem_load_ptr", "mem_store_ptr",
-  "mem_load_u8", "mem_store_u8", "mem_copy", "__str_addr", "__addr_str"
+  "mem_load_u8", "mem_store_u8", "mem_copy", "__str_addr", "__addr_str",
+  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any"
 };
 
 static int cg_intrinsic_id(String name) {
@@ -773,13 +775,94 @@ static void cg_intrinsic(Codegen *cg, Intrinsic id) {
       cg_op(cg, 0x00);
       break;
     }
-    case INTR_STR_ADDR: cg_op(cg, 0xB8); break;
+    case INTR_FILL: {
+      int tn = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      int tv = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      cg_set(cg, tn);
+      cg_set(cg, tv);
+      cg_toint32(cg);
+      cg_get(cg, tv);
+      cg_toint32(cg);
+      cg_get(cg, tn);
+      cg_toint32(cg);
+      cg_op(cg, 0xFC);
+      cg_op(cg, 0x0B);
+      cg_op(cg, 0x00);
+      break;
+    }
+    case INTR_PAGES: cg_op(cg, 0x3F); cg_op(cg, 0x00); cg_op(cg, 0xB8); break;
+    case INTR_GROW: cg_toint32(cg); cg_op(cg, 0x40); cg_op(cg, 0x00); cg_op(cg, 0xB7); break;
+    case INTR_STR_ADDR: case INTR_ANY_ADDR: cg_op(cg, 0xB8); break;
+    case INTR_ADDR_ANY: cg_toint32(cg); break;
     case INTR_ADDR_STR: cg_toint32(cg); break;
     default: break;
   }
 }
 
+/* Calls into the memory manager and value helpers, which are written in the lib (Heap.as). Their
+   parameters are ints and Numbers (f64) while the generated code passes i32 references: the call
+   site converts. */
+#define CG_HOOK_BASE 0x20000000
+typedef struct { const char *native; const char *fn; const char *args; char ret; int guard; } HookDef;
+enum {
+  HOOK_ALLOC, HOOK_RETAIN, HOOK_RELEASE, HOOK_FREE, HOOK_BOX_F64, HOOK_BOX_REF, HOOK_UNBOX_F64,
+  HOOK_UNBOX_REF, HOOK_BOX_TAG, HOOK_TRUTHY, HOOK_VALUE_EQUAL, HOOK_VALUE_HASH, HOOK_STR_OF_BOX,
+  HOOK_NUMSTR, HOOK_COUNT
+};
+static const HookDef hook_defs[HOOK_COUNT] = {
+  { NULL, "gcAlloc", "i", 'i', 0 },
+  { "gc_retain_ref", "gcRetain", "i", 'i' },
+  { "__release", "gcRelease", "i", 'b' },
+  { "ref_free", "heapFree", "i", 'v' },
+  { NULL, "boxF64", "F", 'i' },
+  { NULL, "boxRef", "ii", 'i' },
+  { NULL, "unboxF64", "i", 'F', 1 },
+  { NULL, "unboxRef", "i", 'i', 1 },
+  { "box_tag", "boxTag", "i", 'F', 1 },
+  { NULL, "valueTruthy", "i", 'b' },
+  { "value_equal", "valueEqual", "ii", 'b' },
+  { "value_hash", "valueHash", "i", 'F' },
+  { NULL, "strOfBox", "i", 'i', 1 },
+  { NULL, "numStr", "F", 'i' }
+};
+
+static int cg_hook_id(String name) {
+  int i;
+  for (i = 0; i < HOOK_COUNT; i++) {
+    if (hook_defs[i].native && string_equal_cstr(name, hook_defs[i].native)) { return i; }
+  }
+  return -1;
+}
+
+static void cg_hook_call(Codegen *cg, int id) {
+  const HookDef *h = &hook_defs[id];
+  if (h->args[1]) {
+    int tb = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+    cg_set(cg, tb);
+    cg_op(cg, 0xB8);
+    cg_get(cg, tb);
+    cg_op(cg, 0xB8);
+  } else if (h->args[0] == 'i') {
+    cg_op(cg, 0xB8);
+  }
+  if (h->guard) {
+    /* may run while an exception is pending (matching a catch clause): the helper must not see it */
+    int saved = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+    cg_gget(cg, cg->exc_global);
+    cg_set(cg, saved);
+    cg_i32(cg, 0);
+    cg_gset(cg, cg->exc_global);
+    cg_call(cg, cg_func_index(cg, NULL, string_from_cstr(h->fn)));
+    cg_get(cg, saved);
+    cg_gset(cg, cg->exc_global);
+  } else {
+    cg_call(cg, cg_func_index(cg, NULL, string_from_cstr(h->fn)));
+  }
+  if (h->ret == 'i') { cg_toint32(cg); }
+}
+
 static void cg_call(Codegen *cg, int func_index) {
+  if (func_index >= CG_HOOK_BASE && func_index < CG_INTRINSIC_BASE) { cg_hook_call(cg, func_index - CG_HOOK_BASE); return; }
   if (func_index >= CG_INTRINSIC_BASE) { cg_intrinsic(cg, (Intrinsic) (func_index - CG_INTRINSIC_BASE)); return; }
   wasm_buf_u8(&cg->cur->code, 0x10);
   wasm_buf_leb(&cg->cur->code, (uint32_t) func_index);
@@ -3600,6 +3683,8 @@ static int cg_native(Codegen *cg, Node *fn, Type *owner) {
   if (!(owner && owner->value_of)) {
     int id = cg_intrinsic_id(fn->as.function.name);
     if (id >= 0) { return CG_INTRINSIC_BASE + id; }
+    id = cg_hook_id(fn->as.function.name);
+    if (id >= 0) { return CG_HOOK_BASE + id; }
   }
   ti = cg_sig(cg, params, nparams, has_result, result);
   if (owner && owner->value_of) {
@@ -3749,24 +3834,24 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   t_numstr = cg_sig(&cg, p_f64, 1, 1, WASM_I32);
   cg.import_trace = wasm_add_import(&cg.wasm, "env", "trace", t_trace);
   cg.import_trace_num = wasm_add_import(&cg.wasm, "env", "trace_num", t_trace_num);
-  cg.import_alloc = wasm_add_import(&cg.wasm, "env", "gc_alloc", t_alloc);
-  cg.import_retain = wasm_add_import(&cg.wasm, "env", "gc_retain", t_ref);
-  cg.import_release = wasm_add_import(&cg.wasm, "env", "gc_release", t_refs);
-  cg.import_gc_free = wasm_add_import(&cg.wasm, "env", "gc_free", cg_sig(&cg, p_i32, 1, 0, 0));
-  cg.import_numstr = wasm_add_import(&cg.wasm, "env", "str_of_num", t_numstr);
-  cg.import_str_of_box = wasm_add_import(&cg.wasm, "env", "str_of_box", cg_sig(&cg, p_i32, 1, 1, WASM_I32));
+  cg.import_alloc = CG_HOOK_BASE + HOOK_ALLOC;
+  cg.import_retain = CG_HOOK_BASE + HOOK_RETAIN;
+  cg.import_release = CG_HOOK_BASE + HOOK_RELEASE;
+  cg.import_gc_free = CG_HOOK_BASE + HOOK_FREE;
+  cg.import_numstr = CG_HOOK_BASE + HOOK_NUMSTR;
+  cg.import_str_of_box = CG_HOOK_BASE + HOOK_STR_OF_BOX;
   {
     int t_boxf = cg_sig(&cg, p_f64, 1, 1, WASM_I32);
     int t_boxr = cg_sig(&cg, p_i32_i32, 2, 1, WASM_I32);
     int t_unboxf = cg_sig(&cg, p_i32, 1, 1, WASM_F64);
     int t_unboxr = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
-    cg.import_box_f64 = wasm_add_import(&cg.wasm, "env", "box_f64", t_boxf);
-    cg.import_box_ref = wasm_add_import(&cg.wasm, "env", "box_ref", t_boxr);
-    cg.import_box_tag = wasm_add_import(&cg.wasm, "env", "box_tag", cg_sig(&cg, p_i32, 1, 1, WASM_F64));
-    cg.import_truthy = wasm_add_import(&cg.wasm, "env", "value_truthy", cg_sig(&cg, p_i32, 1, 1, WASM_I32));
-    cg.import_value_equal = wasm_add_import(&cg.wasm, "env", "value_equal", t_concat);
-    cg.import_unbox_f64 = wasm_add_import(&cg.wasm, "env", "unbox_f64", t_unboxf);
-    cg.import_unbox_ref = wasm_add_import(&cg.wasm, "env", "unbox_ref", t_unboxr);
+    cg.import_box_f64 = CG_HOOK_BASE + HOOK_BOX_F64;
+    cg.import_box_ref = CG_HOOK_BASE + HOOK_BOX_REF;
+    cg.import_box_tag = CG_HOOK_BASE + HOOK_BOX_TAG;
+    cg.import_truthy = CG_HOOK_BASE + HOOK_TRUTHY;
+    cg.import_value_equal = CG_HOOK_BASE + HOOK_VALUE_EQUAL;
+    cg.import_unbox_f64 = CG_HOOK_BASE + HOOK_UNBOX_F64;
+    cg.import_unbox_ref = CG_HOOK_BASE + HOOK_UNBOX_REF;
   }
 
   {
@@ -4128,6 +4213,16 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   if (cg.errors) {
     *out_errors = cg.errors;
     return NULL;
+  }
+  {
+    /* The heap starts after the string literals; the lib reads its start from address 4. */
+    int heap_base = (cg.data_next + 0xFFFF) & ~0xFFFF;
+    unsigned char word[4];
+    int pages = (heap_base >> 16) + 1;
+    word[0] = (unsigned char) heap_base; word[1] = (unsigned char) (heap_base >> 8);
+    word[2] = (unsigned char) (heap_base >> 16); word[3] = (unsigned char) (heap_base >> 24);
+    wasm_add_data(&cg.wasm, 4, (const char*) word, 4);
+    if (pages > cg.wasm.memory_min) { cg.wasm.memory_min = pages; }
   }
   free(cg.locals);
   free(cg.strings);

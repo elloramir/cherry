@@ -114,7 +114,8 @@ static const char* win_open(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t 
   m3ApiGetArg(uint32_t, title);
   m3ApiGetArg(double, w);
   m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
+  rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0);
+  (void) _ctx; (void) _mem;
   H.object = self;
   if (title && title < rt.mem_size) { snprintf(H.title, sizeof H.title, "%s", (char*) (rt.mem + title)); }
   if (w > 0) { H.width = (int) w; }
