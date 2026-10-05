@@ -149,6 +149,7 @@ typedef struct Codegen {
   int fmod_b;
   int obj_tmp;
   int rel_tmp;
+  int hk_t, hk_a, hk_r, hk_res, hk_n, hk_b;
   int exc_global;
   int catch_stack[64];
   int ncatch;
@@ -834,8 +835,106 @@ static int cg_hook_id(String name) {
   return -1;
 }
 
+/* gcRetain / gcRelease (Heap.as) written out in place: they run on every reference assignment. A managed
+   block has bit 31 of the word before its payload set; the rest is the count. Anything below the heap
+   base (word at address 4) is a literal and is never counted. */
+static void cg_inline_retain(Codegen *cg) {
+  cg_tee(cg, cg->hk_t);
+  cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2);
+  cg_op(cg, 0x4F);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
+  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_r);
+  cg_get(cg, cg->hk_r); cg_i32(cg, 0); cg_op(cg, 0x48);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 1); cg_op(cg, 0x6A); cg_store(cg, 0x36, 0, 2);
+  cg_block_end(cg);
+  cg_block_end(cg);
+  cg_get(cg, cg->hk_t);
+}
+
+static void cg_inline_release(Codegen *cg) {
+  cg_set(cg, cg->hk_t);
+  cg_i32(cg, 0); cg_set(cg, cg->hk_res);
+  cg_get(cg, cg->hk_t); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2);
+  cg_op(cg, 0x4F);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
+  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_r);
+  cg_get(cg, cg->hk_r); cg_i32(cg, 0); cg_op(cg, 0x48);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_r); cg_i32(cg, 0x7FFFFFFF); cg_op(cg, 0x71); cg_i32(cg, 1); cg_op(cg, 0x4D);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_a); cg_i32(cg, 0); cg_store(cg, 0x36, 0, 2);
+  cg_i32(cg, 1); cg_set(cg, cg->hk_res);
+  cg_op(cg, 0x05);
+  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 1); cg_op(cg, 0x6B); cg_store(cg, 0x36, 0, 2);
+  cg_block_end(cg);
+  cg_block_end(cg);
+  cg_block_end(cg);
+  cg_get(cg, cg->hk_res);
+}
+
+/* gcAlloc with the small-block free list handled in place; anything else calls the lib. */
+static void cg_hook_plain(Codegen *cg, int id);
+static void cg_inline_alloc(Codegen *cg) {
+  cg_set(cg, cg->hk_t);
+  cg_i32(cg, 0); cg_set(cg, cg->hk_res);
+  cg_get(cg, cg->hk_t); cg_i32(cg, 15); cg_op(cg, 0x6A); cg_i32(cg, -8); cg_op(cg, 0x71); cg_set(cg, cg->hk_n);
+  cg_get(cg, cg->hk_n); cg_i32(cg, 256); cg_op(cg, 0x4D);
+  cg_if_begin(cg);
+  cg_i32(cg, 16);
+  cg_get(cg, cg->hk_n); cg_i32(cg, 3); cg_op(cg, 0x76); cg_i32(cg, 2); cg_op(cg, 0x74);
+  cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
+  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_b);
+  cg_get(cg, cg->hk_b);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_b); cg_load(cg, 0x28, 4, 2); cg_store(cg, 0x36, 0, 2);
+  cg_get(cg, cg->hk_b); cg_i32(cg, (int) 0x80000000u); cg_store(cg, 0x36, 4, 2);
+  cg_get(cg, cg->hk_b); cg_i32(cg, 8); cg_op(cg, 0x6A); cg_set(cg, cg->hk_res);
+  cg_get(cg, cg->hk_res); cg_i32(cg, 0); cg_get(cg, cg->hk_t);
+  cg_op(cg, 0xFC); cg_op(cg, 0x0B); cg_op(cg, 0x00);
+  cg_block_end(cg);
+  cg_block_end(cg);
+  cg_get(cg, cg->hk_res); cg_op(cg, 0x45);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_t);
+  cg_hook_plain(cg, HOOK_ALLOC);
+  cg_set(cg, cg->hk_res);
+  cg_block_end(cg);
+  cg_get(cg, cg->hk_res);
+}
+
+/* heapFree with the small-block free list handled in place. */
+static void cg_inline_free(Codegen *cg) {
+  cg_set(cg, cg->hk_t);
+  cg_get(cg, cg->hk_t); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0x4F);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_t); cg_i32(cg, -8); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
+  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_n);
+  cg_get(cg, cg->hk_n); cg_i32(cg, 256); cg_op(cg, 0x4D);
+  cg_if_begin(cg);
+  cg_i32(cg, 16); cg_get(cg, cg->hk_n); cg_i32(cg, 3); cg_op(cg, 0x76); cg_i32(cg, 2); cg_op(cg, 0x74);
+  cg_op(cg, 0x6A); cg_set(cg, cg->hk_b);
+  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_b); cg_load(cg, 0x28, 0, 2); cg_store(cg, 0x36, 4, 2);
+  cg_get(cg, cg->hk_b); cg_get(cg, cg->hk_a); cg_store(cg, 0x36, 0, 2);
+  cg_op(cg, 0x05);
+  cg_get(cg, cg->hk_t);
+  cg_hook_plain(cg, HOOK_FREE);
+  cg_block_end(cg);
+  cg_block_end(cg);
+}
+
 static void cg_hook_call(Codegen *cg, int id) {
+  if (id == HOOK_FREE) { cg_inline_free(cg); return; }
+  if (id == HOOK_ALLOC) { cg_inline_alloc(cg); return; }
+  cg_hook_plain(cg, id);
+}
+
+static void cg_hook_plain(Codegen *cg, int id) {
   const HookDef *h = &hook_defs[id];
+  if (id == HOOK_RETAIN) { cg_inline_retain(cg); return; }
+  if (id == HOOK_RELEASE) { cg_inline_release(cg); return; }
   if (h->args[1]) {
     int tb = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
     cg_set(cg, tb);
@@ -3574,6 +3673,12 @@ static void cg_begin_function(Codegen *cg, int wasm_index, int nparams) {
   cg->fmod_b = wasm_add_local(cg->cur, WASM_F64) + nparams;
   cg->obj_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->rel_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->hk_t = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->hk_a = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->hk_r = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->hk_res = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->hk_n = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  cg->hk_b = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->cell_tmp_i = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->cell_tmp_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
   cg->clo_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
