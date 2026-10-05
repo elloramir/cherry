@@ -1929,6 +1929,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n);
 
 static unsigned char cg_expr(Codegen *cg, Node *n) {
   unsigned char wt = cg_expr_raw(cg, n);
+  if (n->type == NODE_CALL || n->type == NODE_NEW) { cg_exc_check(cg); }
   if (wt == WASM_I32 && n->stype) {
     switch (n->type) {
       case NODE_NEW: case NODE_CALL: case NODE_ARRAY: case NODE_OBJECT:

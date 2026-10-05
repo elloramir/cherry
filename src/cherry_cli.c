@@ -33,7 +33,7 @@
 ** compiled module glued to its tail; such a binary just runs its module.
 */
 
-#define _POSIX_C_SOURCE 199309L
+#define _POSIX_C_SOURCE 200809L
 
 #include "cherry_compiler.c"
 
