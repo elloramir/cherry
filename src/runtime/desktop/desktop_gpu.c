@@ -219,7 +219,7 @@ static const char* gpu_translatef(IM3Runtime runtime, IM3ImportContext _ctx, uin
 static const char* gpu_rotatef(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiGetArg(double, angle); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
   (void) runtime; (void) _ctx; (void) _mem;
-  sgl_rotate((float) angle, (float) x, (float) y, (float) z);
+  sgl_rotate((float) (angle * 0.017453292519943295), (float) x, (float) y, (float) z);
   m3ApiSuccess();
 }
 
