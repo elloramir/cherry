@@ -33,7 +33,6 @@ The result is `bin/cherry`.
 | `cherry check game.as` | parse and type-check only |
 | `cherry ast game.as` | print the syntax tree (`--with-lib` includes the builtin library) |
 | `cherry tokens game.as` | print the tokens |
-| `cherry fmt src` | format `.as` files in place (`--check` lists what would change, `--stdout` prints) |
 | `cherry doc src/lib -o docs/api` | generate Markdown API docs from the doc comments of `.as` files |
 
 `--time` and `--stats` print the duration of each phase and the size of the module; `cherry --help` lists everything.

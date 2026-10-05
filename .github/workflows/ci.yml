@@ -20,9 +20,6 @@ jobs:
       - name: Test
         run: ./test.sh
 
-      - name: Sources are formatted
-        run: bin/cherry fmt --check src/lib tests examples
-
       - name: Examples compile
         run: |
           for f in examples/*.as; do bin/cherry "$f" -o /tmp/example.wasm; done
