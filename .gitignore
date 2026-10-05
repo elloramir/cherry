@@ -3,6 +3,7 @@
 /cherry
 /cherry-rt
 *.wasm
-docs
 src/cherry_lib.inc
 cherry-desktop
+docs/api/
+_site/

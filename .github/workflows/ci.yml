@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y xxd libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Test
+        run: ./test.sh
+
+      - name: Examples compile
+        run: |
+          for f in examples/*.as; do bin/cherry "$f" -o /tmp/example.wasm; done
+
+      - name: API reference generates
+        run: bin/cherry doc src/lib -o /tmp/api

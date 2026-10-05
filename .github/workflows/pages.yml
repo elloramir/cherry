@@ -1,0 +1,57 @@
+name: Documentation
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "docs/**"
+      - "src/lib/**"
+      - "src/cherry_doc.c"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y xxd libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev
+
+      - name: Build the compiler
+        run: ./build.sh
+
+      # The API reference is Markdown generated from the doc comments in src/lib
+      # (the comment above each declaration), read through the compiler's own parser.
+      - name: Generate the API reference
+        run: bin/cherry doc src/lib -o docs/api
+
+      - uses: actions/configure-pages@v5
+
+      - name: Build the site (Jekyll, Markdown only)
+        uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./docs
+          destination: ./_site
+
+      - uses: actions/upload-pages-artifact@v3
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

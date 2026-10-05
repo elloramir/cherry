@@ -1,0 +1,17 @@
+title: Cherry
+description: An ActionScript 3 superset that compiles to WebAssembly, with its own standard library.
+remote_theme: just-the-docs/just-the-docs
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: false
+search_enabled: true
+heading_anchors: true
+color_scheme: light
+aux_links:
+  "Source on GitHub":
+    - "https://github.com/elloramir/cherry"
+exclude:
+  - README.md
