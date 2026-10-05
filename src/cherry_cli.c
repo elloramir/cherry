@@ -47,7 +47,10 @@
 #define CHERRY_VERSION "0.1.0"
 
 #include "cherry_doc.c"
+#include "cherry_fmt.c"
 
+#include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 typedef enum { TARGET_WASM, TARGET_DESKTOP, TARGET_WEB } TargetKind;
@@ -92,6 +95,7 @@ static const struct { const char *name; const char *args; const char *help; } co
   { "check",  "<file.as>",         "compile without writing anything" },
   { "ast",    "<file.as>",         "print the syntax tree of the program" },
   { "tokens", "<file.as>",         "print the tokens of the program" },
+  { "fmt",    "<dir|file.as>...",  "format source files in place (--check, --stdout)" },
   { "doc",    "<dir|file.as>...",  "generate the API reference (Markdown) from doc comments" },
   { "version", "",                 "print the version" },
 };
@@ -102,6 +106,8 @@ static const struct { const char *flags; const char *help; } option_table[] = {
   { "    --with-lib",        "ast, tokens: include the builtin library" },
   { "    --time",            "print how long each phase takes" },
   { "    --stats",           "print the size of the produced module" },
+  { "    --check",           "fmt: list the files that would change and exit with 1" },
+  { "    --stdout",          "fmt: print the formatted source instead of writing it" },
   { "-q, --quiet",           "do not print progress messages" },
   { "    --no-color",        "disable colored output" },
   { "-V, --version",         "print the version" },
@@ -318,6 +324,63 @@ static int cmd_build(const char *input, const Options *opt) {
   return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
+typedef struct FmtRun {
+  int check;
+  int to_stdout;
+  int quiet;
+  int changed;
+  int failed;
+} FmtRun;
+
+static void fmt_file(const char *path, FmtRun *r) {
+  uint32_t n = 0;
+  char *src = (char*) readfile(path, &n);
+  char *out;
+  if (!src) { fail_msg("could not open '%s'", path); r->failed = 1; return; }
+  src = realloc(src, (size_t) n + 1);
+  src[n] = '\0';
+  out = fmt_text(src);
+  if (r->to_stdout) {
+    fputs(out, stdout);
+  } else if (strcmp(src, out) != 0) {
+    r->changed++;
+    if (!r->check) { writefile(path, (unsigned char*) out, strlen(out)); }
+    if (!r->quiet) { printf("%s%s%s\n", r->check ? C_RED : C_GREEN, path, C_RESET); }
+  }
+  free(src);
+  free(out);
+}
+
+static void fmt_path(const char *path, FmtRun *r) {
+  struct stat st;
+  DIR *d;
+  struct dirent *e;
+  if (stat(path, &st) != 0) { fail_msg("could not open '%s'", path); r->failed = 1; return; }
+  if (!S_ISDIR(st.st_mode)) { fmt_file(path, r); return; }
+  d = opendir(path);
+  if (!d) { return; }
+  while ((e = readdir(d))) {
+    char sub[CHERRY_PATHMAX];
+    if (e->d_name[0] == '.') { continue; }
+    snprintf(sub, sizeof sub, "%s/%s", path, e->d_name);
+    if (stat(sub, &st) != 0) { continue; }
+    if (S_ISDIR(st.st_mode) || has_extension(e->d_name, ".as")) { fmt_path(sub, r); }
+  }
+  closedir(d);
+}
+
+static int cmd_fmt(char **paths, int count, const Options *opt, int check, int to_stdout) {
+  FmtRun r;
+  int i;
+  memset(&r, 0, sizeof r);
+  r.check = check;
+  r.to_stdout = to_stdout;
+  r.quiet = opt->quiet;
+  for (i = 0; i < count; i++) { fmt_path(paths[i], &r); }
+  if (r.failed) { return EXIT_FAILURE; }
+  return check && r.changed ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 static int parse_target(const char *name, TargetKind *kind) {
   size_t i;
   for (i = 0; i < sizeof(target_table) / sizeof(*target_table); i++) {
@@ -354,6 +417,8 @@ int main(int argc, char **argv) {
   arg_option(&ap, "--with-lib", 0, 0, "");
   arg_option(&ap, "--time", 0, 0, "");
   arg_option(&ap, "--stats", 0, 0, "");
+  arg_option(&ap, "--check", 0, 0, "");
+  arg_option(&ap, "--stdout", 0, 0, "");
   arg_option(&ap, "--quiet", 'q', 0, "");
   arg_option(&ap, "--no-color", 0, 0, "");
   arg_option(&ap, "--version", 'V', 0, "");
@@ -384,6 +449,11 @@ int main(int argc, char **argv) {
   if (target && !parse_target(target, &opt.target)) {
     fail_msg("unknown target '%s' (wasm, desktop or web)", target);
     return EXIT_FAILURE;
+  }
+
+  if (cmd && strcmp(cmd, "fmt") == 0) {
+    if (!ap.npositionals) { arg_usage(&ap); return EXIT_FAILURE; }
+    return cmd_fmt((char**) ap.positionals, ap.npositionals, &opt, arg_flag(&ap, "--check"), arg_flag(&ap, "--stdout"));
   }
 
   if (cmd && strcmp(cmd, "doc") == 0) {

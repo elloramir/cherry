@@ -30,7 +30,7 @@ package {
     }
   }
   public class Main { public function Main():void {
-    var v:Box.<int> = new Box.<int>(); 
+    var v:Box.<int> = new Box.<int>();
     try { v.set2(3, 1); } catch (e:*) { trace("c"); }
     trace("ok"); } }
 }

@@ -49,7 +49,7 @@ package {
       var fs:Array = [];
       var i:int = 0;
       while (i < 3) { var j:int = i; fs.push(function():int { return j; }); i++; }
-      trace(fs[0]()); 
+      trace(fs[0]());
       var s:String = "x";
       var sf:Function = function(t:String):String { s = s + t; return s; };
       sf("y"); trace(sf("z"));
