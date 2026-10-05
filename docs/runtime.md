@@ -50,9 +50,18 @@ Key codes are the AS3 ones.
 
 ## Memory
 
-Objects are reference counted by the host. Strings produced by concatenation are not tracked yet (they are not freed), and reference cycles are
-never collected, so break cycles by hand (set the field to `null`) in long running programs.
-Closures keep the variables they capture in heap cells that are not freed either.
+Memory management is part of the standard library, not of the host: the allocator, the reference counts and the boxes that carry `*` values are written in
+ActionScript (`Heap.as`) and compiled into every program, and the compiler writes the hot paths (retain, release, small allocations) in place.
+Strings are `[length][bytes][NUL]` blocks that are not freed yet, and reference cycles are never collected, so break cycles by hand
+(set the field to `null`) in long running programs. Closures keep the variables they capture in heap cells that are not freed either.
+
+## What the host provides
+
+A runtime only has to supply the platform natives: printing (`trace`), time (`getTimer`, `Date`), the transcendental functions of `Math`,
+`parseFloat`, `parseInt` and number formatting, plus the window, GPU and input layers. Everything else, including `String`, `Array` and the
+memory manager, is compiled from the library, so a new runtime (the web one is a stub today) does not have to reimplement it.
+
+Targets are chosen with `cherry build --target=wasm|desktop|web`.
 
 ## Standalone executables
 
