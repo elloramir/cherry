@@ -1,7 +1,7 @@
 ---
 title: cherry.graphics.aseprite
 parent: API Reference
-nav_order: 7
+nav_order: 6
 ---
 
 # package `cherry.graphics.aseprite`
@@ -11,12 +11,11 @@ nav_order: 7
 | [AseCel](#asecel) | class | The image a layer has in one frame. |
 | [AseFrame](#aseframe) | class | One frame of the animation. |
 | [AseLayer](#aselayer) | class | A layer of an Aseprite file (an image layer, a group or a tilemap). |
-| [AseSheet](#asesheet) | class | Frames of a sprite packed on one RGBA image. |
 | [AseSlice](#aseslice) | class | A named rectangle of the sprite. |
 | [AseSliceKey](#aseslicekey) | class | The bounds, nine-patch center and pivot of a slice in one frame. |
 | [AseTag](#asetag) | class | A named range of frames. |
 | [AseTileset](#asetileset) | class | A set of tiles used by tilemap layers. |
-| [Aseprite](#aseprite) | class | Reader and renderer for Aseprite files (.ase / .aseprite). |
+| [Aseprite](#aseprite) | class | The contents of an Aseprite file (.ase / .aseprite), loaded as plain structures: the sprite header, frames with their cels, layers, tags, slices, tilesets and the palette. |
 
 ## AseCel
 
@@ -48,7 +47,6 @@ The image a layer has in one frame.
 | `public var flipXMask:uint = 536870912` |  |
 | `public var flipYMask:uint = 1073741824` |  |
 | `public var flipDiagonalMask:uint = 2147483648` |  |
-| `public var rgba:ByteArray` | The pixels converted to RGBA (filled on demand). |
 | `public var userData:String = ""` |  |
 | `public var userColor:uint` |  |
 
@@ -166,47 +164,6 @@ public function get isTilemap():Boolean
 ```as
 public function AseLayer()
 ```
-
-## AseSheet
-
-```as
-public class AseSheet
-```
-
-Frames of a sprite packed on one RGBA image.
-
-### Properties
-
-| Member | Description |
-|---|---|
-| `public var width:int` |  |
-| `public var height:int` |  |
-| `public var pixels:ByteArray = ...` | RGBA pixels, width x height x 4. |
-| `public var rects:Array = ...` | One [x, y, width, height] per frame. |
-
-### Methods
-
-#### constructor AseSheet
-
-```as
-public function AseSheet(width:int, height:int)
-```
-
-#### AseSheet.put
-
-```as
-public function put(src:ByteArray, w:int, h:int, x:int, y:int):void
-```
-
-Copies a w x h RGBA image to (x, y).
-
-#### AseSheet.texture
-
-```as
-public function texture():Texture
-```
-
-Uploads the sheet to the GPU.
 
 ## AseSlice
 
@@ -329,7 +286,6 @@ A set of tiles used by tilemap layers.
 | `public var baseIndex:int = 1` | Number shown for the first tile in the editor. |
 | `public var emptyFirst:Boolean` | Whether tile 0 means "empty". |
 | `public var data:ByteArray` | The tiles stacked vertically, in the color depth of the sprite. |
-| `public var rgba:ByteArray` | The tiles as RGBA (filled on demand). |
 
 ### Methods
 
@@ -345,14 +301,14 @@ public function AseTileset()
 public class Aseprite
 ```
 
-Reader and renderer for Aseprite files (.ase / .aseprite). Layers, cels (raw, linked, compressed and
-tilemap), tags, slices, tilesets and palettes are parsed; frames are composited to RGBA with the blend
-modes of the layers.
+The contents of an Aseprite file (.ase / .aseprite), loaded as plain structures: the sprite header, frames
+with their cels, layers, tags, slices, tilesets and the palette. Pixels are kept as stored in the file
+(`AseCel.data`); nothing is drawn or converted here.
 
 <pre>
 var ase:Aseprite = Aseprite.load("hero.aseprite");
 var idle:AseTag = ase.tag("idle");
-var pixels:ByteArray = ase.renderFrame(idle.from);
+var cel:AseCel = AseFrame(ase.frames[idle.from]).celOf(ase.layerIndex("body"));
 </pre>
 
 ### Properties
@@ -371,7 +327,7 @@ var pixels:ByteArray = ase.renderFrame(idle.from);
 | `public var transparentIndex:int` | For indexed sprites: the palette entry that is transparent. |
 | `public var pixelWidth:int = 1` | Size of a pixel (width over height) for sprites with non square pixels. |
 | `public var pixelHeight:int = 1` |  |
-| `public var layerOpacityValid:Boolean` | Whether the layers' own opacity counts (a flag of the file header). |
+| `public var layerOpacityValid:Boolean` | Whether the opacity of the layers counts (a flag of the file header). |
 | `public var speed:int` | Default delay of a frame, in milliseconds (deprecated header field). |
 
 ### Methods
@@ -440,68 +396,13 @@ public function layerVisible(index:int):Boolean
 
 Whether the layer and all the groups above it are visible.
 
-#### Aseprite.sequence
+#### Aseprite.resolveCel
 
 ```as
-public function sequence(t:AseTag):Array
+public function resolveCel(cel:AseCel):AseCel
 ```
 
-The frame numbers a tag plays through once, following its direction (ping-pong goes there and back).
-
-#### Aseprite.duration
-
-```as
-public function duration(from:int = 0, to:int = -1):int
-```
-
-Total duration of the frames from `from` to `to`, in milliseconds.
-
-#### Aseprite.celPixels
-
-```as
-public function celPixels(cel:AseCel):ByteArray
-```
-
-The cel's pixels as RGBA (width x height x 4 bytes); tilemaps are expanded to pixels.
-
-#### Aseprite.celWidth
-
-```as
-public function celWidth(cel:AseCel):int
-```
-
-Width of the pixel image of a cel (tilemap cels are measured in tiles).
-
-#### Aseprite.celHeight
-
-```as
-public function celHeight(cel:AseCel):int
-```
-
-#### Aseprite.renderFrame
-
-```as
-public function renderFrame(index:int, includeHidden:Boolean = false, only:Function = null):ByteArray
-```
-
-The frame composited to RGBA (straight alpha, width x height x 4 bytes). Hidden layers are skipped
-unless `includeHidden`; `only` (optional) is called with each layer and decides whether it is drawn.
-
-#### Aseprite.texture
-
-```as
-public function texture(index:int, includeHidden:Boolean = false):Texture
-```
-
-The frame as a texture.
-
-#### Aseprite.sheet
-
-```as
-public function sheet(columns:int = 0, padding:int = 0):AseSheet
-```
-
-All the frames laid out on one image, `columns` frames per row (about square by default).
+The cel that holds the pixels of `cel`: the cel itself, or the one it links to (null if the link is broken).
 
 #### constructor Aseprite
 

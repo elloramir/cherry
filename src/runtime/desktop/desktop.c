@@ -210,10 +210,11 @@ static const char* host_date_tzEast(IM3Runtime runtime, IM3ImportContext _ctx, u
 static const char* host_parse_float(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, s);
-  const char *p = (char*) (rt.mem + s);
+  const char *p;
   char *end;
   double v;
   rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0); (void) _ctx; (void) _mem;
+  p = (char*) (rt.mem + s);
   while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') { p++; }
   if (strncmp(p, "Infinity", 8) == 0) { m3ApiReturn(1.0 / 0.0); }
   if (strncmp(p, "-Infinity", 9) == 0) { m3ApiReturn(-1.0 / 0.0); }
@@ -228,11 +229,12 @@ static const char* host_parse_int(IM3Runtime runtime, IM3ImportContext _ctx, uin
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, s);
   m3ApiGetArg(double, radixd);
-  const char *p = (char*) (rt.mem + s);
+  const char *p;
   int radix = (int) radixd;
   int neg = 0, digits = 0;
   double v = 0;
   rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0); (void) _ctx; (void) _mem;
+  p = (char*) (rt.mem + s);
   while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') { p++; }
   if (*p == '-') { neg = 1; p++; } else if (*p == '+') { p++; }
   if ((radix == 0 || radix == 16) && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { p += 2; radix = 16; }

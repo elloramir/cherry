@@ -13,6 +13,7 @@ nav_order: 1
 | [Boolean](#boolean) | class | `true` or `false`. |
 | [ByteArray](#bytearray) | class | A growable sequence of bytes with a read/write cursor. |
 | [Date](#date) | class | A point in time with millisecond precision (UTC milliseconds since 1970-01-01). |
+| [DefinitionError](#definitionerror) | class | A definition (a class or a function) could not be found or is invalid. |
 | [EOFError](#eoferror) | class | A read went past the end of the data. |
 | [Endian](#endian) | class | Byte order of the multi-byte reads and writes of a ByteArray. |
 | [Error](#error) | class | Base class of every runtime error. |
@@ -31,6 +32,7 @@ nav_order: 1
 | [SyntaxError](#syntaxerror) | class | Text that cannot be parsed. |
 | [TypeError](#typeerror) | class | A value is not of the expected type, or a null reference was used. |
 | [URIError](#urierror) | class | A malformed URI. |
+| [UninitializedError](#uninitializederror) | class | A variable was used before it was given a value. |
 | [UnsupportedError](#unsupportederror) | class | An operation is not supported by this object. |
 | [Vector](#vector) | class | Typed, dense list: `Vector.<int>`, `Vector.<String>`, ... |
 | [VerifyError](#verifyerror) | class | Invalid bytecode. |
@@ -1038,6 +1040,22 @@ public static function parse(s:String):Number
 
 Parses "YYYY-MM-DD", "YYYY-MM-DDTHH:MM:SS(.mmm)(Z)"; NaN on failure.
 
+## DefinitionError
+
+```as
+public class DefinitionError extends Error
+```
+
+A definition (a class or a function) could not be found or is invalid.
+
+### Methods
+
+#### constructor DefinitionError
+
+```as
+public function DefinitionError(message:String = "", id:int = 0)
+```
+
 ## EOFError
 
 ```as
@@ -1855,6 +1873,22 @@ A malformed URI.
 
 ```as
 public function URIError(message:String = "", id:int = 0)
+```
+
+## UninitializedError
+
+```as
+public class UninitializedError extends Error
+```
+
+A variable was used before it was given a value.
+
+### Methods
+
+#### constructor UninitializedError
+
+```as
+public function UninitializedError(message:String = "", id:int = 0)
 ```
 
 ## UnsupportedError

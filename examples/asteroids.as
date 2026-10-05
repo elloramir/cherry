@@ -21,9 +21,10 @@
 */
 
 package {
-  import cherry.gpu.GPU;
-  import cherry.graphics.Draw;
   import cherry.graphics.Color;
+  import cherry.graphics.Font;
+  import cherry.graphics.Renderer2D;
+  import cherry.graphics.gpu.GPU;
   import cherry.system.Window;
   import cherry.system.Keyboard;
 
@@ -78,6 +79,7 @@ package {
     public var rocks:Array;
     public var score:int;
     public var cooldown:Number;
+    private var gfx:Renderer2D;
 
     public function Game() {}
 
@@ -198,38 +200,34 @@ package {
     }
 
     public function render():void {
-      GPU.clearColor(0.02, 0.02, 0.05, 1);
-      GPU.clear();
-      GPU.matrixMode(GPU.PROJECTION);
-      GPU.loadIdentity();
-      GPU.ortho(0, this.width(), this.height(), 0, -1, 1);
-      GPU.matrixMode(GPU.MODELVIEW);
-      GPU.loadIdentity();
+      gfx.begin();
+      gfx.clear(new Color(0.02, 0.02, 0.05, 1));
 
-      new Color(0.8, 0.8, 0.9, 1).apply();
+      gfx.setColor(new Color(0.8, 0.8, 0.9, 1));
       var i:int = 0;
       while (i < rocks.length) {
         var r:Rock = rocks[i];
-        Draw.circle(r.x, r.y, r.radius, 10);
+        gfx.circle(r.x, r.y, r.radius, 10);
         i += 1;
       }
 
-      new Color(1, 1, 0.3, 1).apply();
+      gfx.setColor(new Color(1, 1, 0.3, 1));
       i = 0;
       while (i < bullets.length) {
         var b:Bullet = bullets[i];
-        Draw.rect(b.x - 2, b.y - 2, 4, 4);
+        gfx.rect(b.x - 2, b.y - 2, 4, 4);
         i += 1;
       }
 
-      new Color(0.3, 1, 0.5, 1).apply();
-      GPU.pushMatrix();
-      GPU.translatef(ship.x, ship.y, 0);
-      GPU.rotatef(ship.angle * 57.29578, 0, 0, 1);
-      Draw.triangle(16, 0, -10, -10, -10, 10);
-      GPU.popMatrix();
+      gfx.setColor(new Color(0.3, 1, 0.5, 1));
+      gfx.push();
+      gfx.translate(ship.x, ship.y);
+      gfx.rotate(ship.angle);
+      gfx.triangle(16, 0, -10, -10, -10, 10);
+      gfx.pop();
 
-      GPU.draw();
+      gfx.setColor(new Color(1, 1, 1, 0.9));
+      gfx.print(Font.standard(), "score " + score, 14, 10);
     }
 
     public function tick():void {
@@ -239,6 +237,7 @@ package {
       render();
     }
     override public function onInit():void {
+      gfx = new Renderer2D(new GPU(this));
       setup();
     }
 

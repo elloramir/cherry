@@ -20,29 +20,37 @@
 ** IN THE SOFTWARE.
 */
 
-package cherry.graphics {
-  import cherry.gpu.GPU;
-
+package cherry.graphics.gpu {
   /** Image stored on the GPU. */
   public class Texture {
-    /** GPU handle of the texture. */
-    public var id:int;
+    private var device:GPU;
+    internal var handle:int;
+    internal var drawable:Boolean;
+    /** True when the image is stored upside down (a render target on some backends): sample it with the v coordinate inverted. */
+    public var flipped:Boolean;
     /** Width in pixels. */
     public var width:int;
     /** Height in pixels. */
     public var height:int;
 
-    /** Uploads RGBA pixels (`pixels` is a pointer into linear memory). */
-    public function Texture(pixels:int, width:int, height:int) {
-      this.id = GPU.loadTexture(pixels, width, height);
+    /**
+     * Uploads RGBA pixels (`pixels` is a pointer into linear memory). With 0 instead of pixels it is blank and can be drawn into,
+     * see `GPU.setTarget`. Sampling is nearest unless `smooth`.
+     */
+    public function Texture(gpu:GPU, pixels:int, width:int, height:int, smooth:Boolean = false) {
+      drawable = pixels == 0;
+      handle = drawable ? gpu.__createTarget(width, height, smooth) : gpu.__createTexture(pixels, width, height, smooth);
+      if (handle == 0) { throw new Error("could not create a " + width + "x" + height + " texture"); }
+      device = gpu;
+      flipped = drawable && gpu.__flipped();
       this.width = width;
       this.height = height;
     }
 
     /** Frees the GPU texture. */
     public function dispose():void {
-      GPU.unloadTexture(id);
-      id = 0;
+      device.__destroyTexture(handle);
+      handle = 0;
     }
   }
 }

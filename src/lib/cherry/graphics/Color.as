@@ -21,8 +21,6 @@
 */
 
 package cherry.graphics {
-  import cherry.gpu.GPU;
-
   /** RGBA color with components from 0 to 1. */
   public class Color {
     /** Red. */
@@ -41,6 +39,21 @@ package cherry.graphics {
       this.a = a;
     }
 
+    /** From 0xRRGGBB (and an opacity from 0 to 1). */
+    public static function hex(rgb:int, alpha:Number = 1):Color {
+      return new Color(((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255, alpha);
+    }
+
+    /** A copy. */
+    public function clone():Color {
+      return new Color(r, g, b, a);
+    }
+
+    /** The color `t` of the way from this one to `other` (0 is this, 1 is `other`). */
+    public function lerp(other:Color, t:Number):Color {
+      return new Color(r + (other.r - r) * t, g + (other.g - g) * t, b + (other.b - b) * t, a + (other.a - a) * t);
+    }
+
     /** Sets the components and returns this color. */
     public function set(r:Number, g:Number, b:Number, a:Number = 1):Color {
       this.r = r;
@@ -48,11 +61,6 @@ package cherry.graphics {
       this.b = b;
       this.a = a;
       return this;
-    }
-
-    /** Makes it the current drawing color. */
-    public function apply():void {
-      GPU.color4f(r, g, b, a);
     }
   }
 }

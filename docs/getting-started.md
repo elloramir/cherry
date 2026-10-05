@@ -56,29 +56,33 @@ ends the program with a failure status.
 
 ## A window
 
-Extend `cherry.system.Window`, open it in the constructor and draw in `onFrame`; `Main` only has to create it:
+Extend `cherry.system.Window`, open it in the constructor, create the graphics objects in `onInit` and draw in `onFrame`; `Main` only has to create it:
 
 ```as
 package {
-  import cherry.gpu.GPU;
-  import cherry.graphics.Draw;
   import cherry.graphics.Color;
+  import cherry.graphics.Renderer2D;
+  import cherry.graphics.gpu.GPU;
   import cherry.system.Window;
 
   public class Demo extends Window {
     private var x:Number = 0;
+    private var gfx:Renderer2D;
 
     public function Demo() {
       open("demo", 960, 540);
     }
 
+    override public function onInit():void {
+      gfx = new Renderer2D(new GPU(this));
+    }
+
     override public function onFrame():void {
       x += 120 * deltaTime();
-      GPU.clearColor(0.1, 0.1, 0.12, 1);
-      GPU.clear();
-      new Color(1, 0.3, 0.4).apply();
-      Draw.rect(x % 900, 200, 60, 60);
-      GPU.draw();
+      gfx.begin();
+      gfx.clear(new Color(0.1, 0.1, 0.12));
+      gfx.setColor(new Color(1, 0.3, 0.4));
+      gfx.rect(x % 900, 200, 60, 60);
     }
   }
 

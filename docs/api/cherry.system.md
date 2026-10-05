@@ -186,6 +186,14 @@ public function open(title:String = "cherry", width:int = 960, height:int = 540)
 
 Opens the window.
 
+#### Window.isOpen
+
+```as
+public function get isOpen():Boolean
+```
+
+True once the window exists, from `onInit` on; graphics objects need it.
+
 #### Window.close
 
 ```as

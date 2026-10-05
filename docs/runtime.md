@@ -20,27 +20,64 @@ The module exports `main`, which runs the `static var` initializers and then cre
 
 ## Drawing
 
-Drawing is immediate mode. Everything is queued by `Draw` (shapes, textures) or `GPU` (vertices, matrices) and shown by `GPU.draw()` at the end of the frame.
+Graphics objects need an open window, so they are created in `onInit` and handed to each other: a `GPU` takes the `Window`, and a `Renderer2D`,
+a `Texture` or a `Shader` takes the `GPU`. Creating a `GPU` before the window is open throws an `Error`.
+
+Drawing is immediate mode: everything is queued and shown when `onFrame` returns. The render state (blend mode, depth test, shader, color and
+matrices) starts every frame at its defaults.
 
 ```as
-GPU.clearColor(0, 0, 0, 1);
-GPU.clear();
-new Color(1, 1, 0).apply();
-Draw.circle(100, 100, 40);
-GPU.draw();
+override public function onInit():void {
+  gfx = new Renderer2D(new GPU(this));
+}
+
+override public function onFrame():void {
+  gfx.begin();
+  gfx.clear(new Color(0, 0, 0));
+  gfx.setColor(new Color(1, 1, 0));
+  gfx.circle(100, 100, 40);
+}
 ```
 
-For 3D set a perspective projection and a model-view matrix, then draw with `GPU.begin(GPU.QUADS)` or `Draw.cube()`:
+`Renderer2D` draws in pixel coordinates with the origin at the top-left (`begin()` sets that projection). It has filled shapes (`rect`,
+`roundRect`, `circle`, `ellipse`, `pie`, `triangle`, `polygon`, `gradientRect`), outlines of all of them with a `lineWidth`, lines and polylines,
+textures (`texture`, `textureRegion`, `textureRect`, `textureEx`, `nineSlice`), a transform stack, `scissor`, blend modes, shaders and text. The color,
+line width, blend mode, shader and transform stay as set until changed. For 3D, or for anything else, use the `GPU` directly: set a perspective projection and a model-view matrix, then send vertices.
 
 ```as
-GPU.matrixMode(GPU.PROJECTION);
-GPU.loadIdentity();
-GPU.perspective(1.0, width() / height(), 0.1, 100);
-GPU.matrixMode(GPU.MODELVIEW);
-GPU.loadIdentity();
-GPU.translatef(0, 0, -3);
-GPU.rotatef(angle, 0, 1, 0);
-Draw.cube();
+gpu.setDepthTest(true);
+gpu.matrixMode(GPU.PROJECTION);
+gpu.loadIdentity();
+gpu.perspective(1.0, width() / height(), 0.1, 100);
+gpu.matrixMode(GPU.MODELVIEW);
+gpu.loadIdentity();
+gpu.translatef(0, 0, -3);
+gpu.rotatef(angle, 0, 1, 0);
+gpu.begin(GPU.QUADS);
+```
+
+`Texture` uploads RGBA pixels (nearest sampling unless `smooth`), `GPU.setBlend` selects the blend mode (`BLEND_ALPHA` is the default) and `Shader`
+compiles a fragment function, `vec4 effect(vec4 color, sampler2D tex, vec2 uv)`, that `GPU.setShader` applies to what is drawn next.
+A shader has no uniforms yet: the renderer underneath only feeds it the vertex color, the texture and the texture coordinate.
+
+Text is drawn with a `Font`, a bitmap atlas with the glyphs cut from it. `Font.standard()` (DejaVu Sans, anti-aliased, ASCII and Latin-1) comes with
+Cherry and `Font.load("x.fnt")` reads the text format of BMFont with its PNG page. Strings are UTF-8, and the font reads them that way, so
+accented letters work. `gfx.print(font, "score 10", x, y, scale)` draws a line (or several, separated by "\n"). For wrapping, alignment, a
+shadow or an outline use a `Text`, which lays itself out and measures itself (`width`, `height`) and is drawn with `gfx.text(t, x, y)`.
+`Image.load("x.png")` decodes a PNG into RGBA bytes that `new Texture(gpu, image.data.pointer, image.width, image.height)` uploads.
+
+A `RenderTarget` is a blank texture to draw into. Select it with `GPU.setTarget`, draw (a `Renderer2D` sized by `begin()` uses the target's size),
+select `null` to go back to the window and draw the target like any other texture. Each target has its own matrices and render state, which start at
+their defaults every time it is selected, and what the window shows is what the target held when it was last deselected.
+
+```as
+gpu.setTarget(buffer);
+gfx.begin();
+gfx.clear(new Color(0, 0, 0, 0));
+gfx.circle(32, 32, 20);
+gpu.setTarget(null);
+gfx.begin();
+gfx.texture(buffer, 100, 100, 2);
 ```
 
 ## Input

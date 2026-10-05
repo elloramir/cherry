@@ -11,11 +11,12 @@ Generated from the doc comments of the standard library. Every comment written r
 
 | Package | Contents |
 |---|---|
-| [global](global.md) | ArgumentError, Array, Boolean, ByteArray, Date, EOFError, ... |
+| [global](global.md) | ArgumentError, Array, Boolean, ByteArray, Date, DefinitionError, ... |
 | [cherry.collections](cherry.collections.md) | Dictionary, List |
 | [cherry.fs](cherry.fs.md) | FS, File, FileMode, FileStream, Path |
 | [cherry.geom](cherry.geom.md) | Rect, Vec2 |
-| [cherry.gpu](cherry.gpu.md) | GPU |
-| [cherry.graphics](cherry.graphics.md) | Color, Draw, Texture |
-| [cherry.graphics.aseprite](cherry.graphics.aseprite.md) | AseCel, AseFrame, AseLayer, AseSheet, AseSlice, AseSliceKey, ... |
+| [cherry.graphics](cherry.graphics.md) | Color, Font, Glyph, Image, PackItem, RectPacker, ... |
+| [cherry.graphics.aseprite](cherry.graphics.aseprite.md) | AseCel, AseFrame, AseLayer, AseSlice, AseSliceKey, AseTag, ... |
+| [cherry.graphics.gpu](cherry.graphics.gpu.md) | GPU, RenderTarget, Shader, Texture |
 | [cherry.system](cherry.system.md) | Keyboard, Mouse, Window |
+| [cherry.test](cherry.test.md) | Assert |

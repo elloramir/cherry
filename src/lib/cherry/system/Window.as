@@ -30,6 +30,9 @@ package cherry.system {
     }
 
     private native function __open(title:String, width:int, height:int):void;
+    private native function __ready():Boolean;
+    /** True once the window exists, from `onInit` on; graphics objects need it. */
+    public function get isOpen():Boolean { return __ready(); }
     /** Closes the window and ends the program. */
     public native function close():void;
     /** Client width in pixels. */

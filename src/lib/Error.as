@@ -49,6 +49,22 @@ package {
     }
   }
 
+  /** A definition (a class or a function) could not be found or is invalid. */
+  public class DefinitionError extends Error {
+    public function DefinitionError(message:String = "", id:int = 0) {
+      super(message, id);
+      this.name = "DefinitionError";
+    }
+  }
+
+  /** A variable was used before it was given a value. */
+  public class UninitializedError extends Error {
+    public function UninitializedError(message:String = "", id:int = 0) {
+      super(message, id);
+      this.name = "UninitializedError";
+    }
+  }
+
   /** An argument had an invalid value. */
   public class ArgumentError extends Error {
     public function ArgumentError(message:String = "", id:int = 0) {

@@ -29,6 +29,18 @@ enum {
 
 /* Window, input and time natives. */
 
+static struct {
+  IM3Function callback_fn;
+  uint32_t object;
+  char title[256];
+  int width;
+  int height;
+  int ready;
+  int keys[512];
+  int mouse[8];
+  float mx, my;
+} H = { .title = "cherry", .width = 960, .height = 540 };
+
 static void window_call(uint32_t callback) {
   M3Result result;
   if (!H.callback_fn || !H.object) { return; }
@@ -77,21 +89,9 @@ static double desktop_run_timers(void);
 
 static void window_frame(void) {
   desktop_run_timers();
-  sg_pass pass = { .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR } },
-                   .swapchain = sglue_swapchain() };
-  pass.action.colors[0].clear_value.r = (float) H.clear[0];
-  pass.action.colors[0].clear_value.g = (float) H.clear[1];
-  pass.action.colors[0].clear_value.b = (float) H.clear[2];
-  pass.action.colors[0].clear_value.a = (float) H.clear[3];
-  sg_begin_pass(&pass);
-  sgl_defaults();
-  sgl_matrix_mode_projection(); sgl_load_identity();
-  sgl_ortho(0.0f, (float) sapp_width(), (float) sapp_height(), 0.0f, -1.0f, 1.0f);
-  sgl_matrix_mode_modelview(); sgl_load_identity();
+  gpu_frame_begin();
   window_call(DESKTOP_CALLBACK_FRAME);
-  sgl_draw();
-  sg_end_pass();
-  sg_commit();
+  gpu_frame_end();
 }
 
 static void window_init(void) {
@@ -100,6 +100,7 @@ static void window_init(void) {
   desc.logger.func = slog_func;
   sg_setup(&desc);
   sgl_setup(&(sgl_desc_t){0});
+  H.ready = 1;
   window_call(DESKTOP_CALLBACK_INIT);
 }
 
@@ -144,6 +145,13 @@ static const char* win_height(IM3Runtime runtime, IM3ImportContext _ctx, uint64_
   m3ApiReturn(H.object && sapp_isvalid() ? (double) sapp_height() : (double) H.height);
 }
 
+static const char* win_ready(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, self);
+  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiReturn(H.ready ? 1u : 0u);
+}
+
 static const char* win_delta_time(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, self);
@@ -180,7 +188,7 @@ static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, u
 
 static void desktop_window_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
-    { "__open", "v(iiFF)", win_open }, { "close", "v(i)", win_close },
+    { "__open", "v(iiFF)", win_open }, { "__ready", "i(i)", win_ready }, { "close", "v(i)", win_close },
     { "width", "F(i)", win_width }, { "height", "F(i)", win_height },
     { "deltaTime", "F(i)", win_delta_time },
     { "isKeyDown", "i(F)", sys_key_down },
