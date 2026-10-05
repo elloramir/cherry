@@ -43,8 +43,6 @@ package {
 
   /** Allocates `size` bytes; returns the payload address or 0. */
   internal function heapAlloc(size:int):int {
-    var top:Number = mem_load_i32(8);
-    if (top == 0) { heapInit(); top = mem_load_i32(8); }
     var need:int = (size + 15) & -8;
     var b:int;
     if (need <= 256) {
@@ -69,6 +67,13 @@ package {
         cur = next;
       }
     }
+    return heapGrow(need);
+  }
+
+  /** Carves a new block off the top of the heap, growing the memory when needed. */
+  internal function heapGrow(need:int):int {
+    var top:Number = mem_load_i32(8);
+    if (top == 0) { heapInit(); top = mem_load_i32(8); }
     var ptr:Number = (int(top) + 7) & -8;
     var end:Number = ptr + need;
     var have:Number = mem_pages() * 65536;
