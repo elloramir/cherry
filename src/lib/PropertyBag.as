@@ -21,35 +21,85 @@
 */
 
 package {
-  /** The named properties of a dynamic object (internal). */
+  /** The named properties of a dynamic object (internal). Small bags are scanned, bigger ones are hashed. */
   internal class PropertyBag {
     private var keys:int;
     private var cap:int;
     private var n:int;
+    private var table:int;
+    private var tcap:int;
     private var values:Array = [];
 
     public function dispose():void {
       var i:int = 0;
       while (i < n) {
-        var k:int = mem_load_i32(keys + i * 4);
+        var k:int = mem_load_i32(keys + i * 8);
         if (gcRelease(k)) { gcFree(k); }
         i += 1;
       }
       mem_free(keys);
+      mem_free(table);
       keys = 0;
+      table = 0;
       n = 0;
+    }
+
+    private function hashOf(kp:int):int {
+      var h:int = 5381;
+      var c:int = mem_load_u8(kp);
+      while (c != 0) {
+        h = (h * 33 + c) & 2147483647;
+        kp += 1;
+        c = mem_load_u8(kp);
+      }
+      return h;
     }
 
     private function find(key:String):int {
       var kp:int = __str_addr(key);
       var len:int = mem_load_i32(kp - 8);
-      var i:int = 0;
-      while (i < n) {
-        var p:int = mem_load_i32(keys + i * 4);
-        if (p == kp || (mem_load_i32(p - 8) == len && __strEqual(__addr_str(p), key))) { return i; }
-        i += 1;
+      var h:int = hashOf(kp);
+      var i:int;
+      var p:int;
+      if (n <= 8) {
+        i = 0;
+        while (i < n) {
+          if (mem_load_i32(keys + i * 8 + 4) == h) {
+            p = mem_load_i32(keys + i * 8);
+            if (p == kp || (mem_load_i32(p - 8) == len && __strEqual(__addr_str(p), key))) { return i; }
+          }
+          i += 1;
+        }
+        return -1;
+      }
+      var slot:int = h & (tcap - 1);
+      var e:int = mem_load_i32(table + slot * 4);
+      while (e != 0) {
+        i = e - 1;
+        if (mem_load_i32(keys + i * 8 + 4) == h) {
+          p = mem_load_i32(keys + i * 8);
+          if (p == kp || (mem_load_i32(p - 8) == len && __strEqual(__addr_str(p), key))) { return i; }
+        }
+        slot = (slot + 1) & (tcap - 1);
+        e = mem_load_i32(table + slot * 4);
       }
       return -1;
+    }
+
+    private function rebuild():void {
+      var want:int = 32;
+      while (want < n * 2) { want = want * 2; }
+      if (table != 0) { mem_free(table); }
+      table = mem_alloc(want * 4);
+      mem_fill(table, 0, want * 4);
+      tcap = want;
+      var i:int = 0;
+      while (i < n) {
+        var slot:int = mem_load_i32(keys + i * 8 + 4) & (tcap - 1);
+        while (mem_load_i32(table + slot * 4) != 0) { slot = (slot + 1) & (tcap - 1); }
+        mem_store_i32(table + slot * 4, i + 1);
+        i += 1;
+      }
     }
 
     public function get(key:String):* {
@@ -62,15 +112,23 @@ package {
       if (i < 0) {
         if (n >= cap) {
           var nc:int = cap == 0 ? 4 : cap * 2;
-          var nk:int = mem_alloc(nc * 4);
-          mem_copy(nk, keys, n * 4);
+          var nk:int = mem_alloc(nc * 8);
+          mem_copy(nk, keys, n * 8);
           mem_free(keys);
           keys = nk;
           cap = nc;
         }
-        mem_store_i32(keys + n * 4, gcRetain(__str_addr(key)));
+        var kp:int = __str_addr(key);
+        mem_store_i32(keys + n * 8, gcRetain(kp));
+        mem_store_i32(keys + n * 8 + 4, hashOf(kp));
         n += 1;
         values.__push(value);
+        if (n > 8 && n * 2 > tcap) { rebuild(); }
+        else if (n > 8) {
+          var slot:int = mem_load_i32(keys + (n - 1) * 8 + 4) & (tcap - 1);
+          while (mem_load_i32(table + slot * 4) != 0) { slot = (slot + 1) & (tcap - 1); }
+          mem_store_i32(table + slot * 4, n);
+        }
       } else {
         values[i] = value;
       }
@@ -89,16 +147,17 @@ package {
     public function remove(key:String):Boolean {
       var i:int = find(key);
       if (i < 0) { return false; }
-      var old:int = mem_load_i32(keys + i * 4);
+      var old:int = mem_load_i32(keys + i * 8);
       if (gcRelease(old)) { gcFree(old); }
-      mem_copy(keys + i * 4, keys + (i + 1) * 4, (n - i - 1) * 4);
+      mem_copy(keys + i * 8, keys + (i + 1) * 8, (n - i - 1) * 8);
       n -= 1;
       values.splice(i, 1);
+      if (n > 8) { rebuild(); }
       return true;
     }
 
     public function get count():int { return n; }
-    public function keyAt(i:int):String { return __addr_str(mem_load_i32(keys + i * 4)); }
+    public function keyAt(i:int):String { return __addr_str(mem_load_i32(keys + i * 8)); }
     public function valueAt(i:int):* { return values[i]; }
   }
 }

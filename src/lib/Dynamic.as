@@ -38,6 +38,7 @@ package {
     if (!create) { return null; }
     var nb:PropertyBag = new PropertyBag();
     mem_store_ptr(a + 12, gc_retain_ref(nb));
+    mem_store_i32(a, 1);
     return nb;
   }
 
