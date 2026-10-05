@@ -238,16 +238,18 @@ package {
       update(dt);
       render();
     }
-    public static function main():void {
-      new Game().open("asteroids", 960, 540);
-    }
-
     public function onInit():void {
       setup();
     }
 
     public function onFrame():void {
       tick();
+    }
+  }
+
+  public class Main {
+    public function Main() {
+      new Game().open("asteroids", 960, 540);
     }
   }
 }

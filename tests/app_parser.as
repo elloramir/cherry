@@ -75,7 +75,7 @@ package {
         return v;
       };
     }
-    public static function main():void {
+    public function Main():void {
       var exprs:Array = ["1 + 2 * 3", "(1 + 2) * 3", "10 / 4 - 1", "-(2 + 3) * 2.5"];
       for each (var e:String in exprs) { trace(e + " = " + new Parser(new Tokenizer(e).tokens()).expr()); }
       var fib:Function = memoize(function(n:int):int { return n < 2 ? n : fib(n - 1) + fib(n - 2); });

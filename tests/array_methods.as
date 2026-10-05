@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var a:Array = new Array(3, 1, 2);
       trace(a.join("-")); trace(a.length);
       a.sort(); trace(a);

@@ -22,8 +22,7 @@
 
 package {
   public class Main {
-    public function Main():void {}
-    public static function main():void {
+    public function Main():void {
       var a:int = 7; var b:int = 3;
       trace(a % b); trace(-a % b); trace(a & 3); trace(a | 8); trace(a ^ 2);
       trace(a << 2); trace(a >> 1); trace(-a >> 1); trace(-a >>> 28); trace(~a);

@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       try { throw new RangeError("bad index"); }
       catch (e:TypeError) { trace("type"); }
       catch (e:RangeError) { trace(e.name + ": " + e.message); }

@@ -23,7 +23,7 @@
 package {
   public dynamic class Bag { public var fixed:int = 1; }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var b:Bag = new Bag();
       b.extra = "hello";
       b.count = 42;

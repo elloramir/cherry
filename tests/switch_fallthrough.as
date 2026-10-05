@@ -34,7 +34,7 @@ package {
       }
       return out;
     }
-    public static function main():void {
+    public function Main():void {
       for (var i:int = 0; i <= 5; i++) { trace(i + ": " + name(i)); }
       var s:String = "ab" + "c";
       switch (s) { case "abc": trace("computed string matches"); break; default: trace("no"); }

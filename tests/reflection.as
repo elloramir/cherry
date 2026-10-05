@@ -24,7 +24,7 @@ package {
   public class Point { public var x:Number = 1; public var y:Number = 2; private var secret:int = 9; public var label:String = "p"; }
   public class Point3 extends Point { public var z:Number = 3; }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var p:Point3 = new Point3();
       var any:* = p;
       trace(any.x); trace(any["z"]); trace(any.label);

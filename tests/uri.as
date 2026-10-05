@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var s:String = "a b&c=d/é?";
       trace(encodeURIComponent(s)); trace(encodeURI(s)); trace(escape("a b"));
       trace(decodeURIComponent(encodeURIComponent(s)) == s); trace(decodeURI("%41%2F%20"));

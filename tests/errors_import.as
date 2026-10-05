@@ -1,6 +1,6 @@
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       GPU.clear();
       var w:Window;
     }

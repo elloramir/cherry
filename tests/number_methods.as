@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var n:Number = 3.14159;
       trace(n.toFixed(2)); trace((255).toString(16)); trace((10).toString(2)); trace(n.toString());
       trace(Math.max(1, 5, 3)); trace(Math.min(4, 2, 8)); trace(Math.max(3, 7)); trace(Math.max());

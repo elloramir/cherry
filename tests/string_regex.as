@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       trace("a1b22c333".replace(/\d+/g, "#"));
       trace("john smith".replace(/(\w+) (\w+)/, "$2, $1"));
       trace("hello".replace(/l/g, function(m:String, idx:int, s:String):String { return m.toUpperCase() + idx; }));

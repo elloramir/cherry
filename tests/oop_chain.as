@@ -45,7 +45,7 @@ package {
     public function getHandler():Function { return function():String { return this.tag + "!" + a(); }; }
   }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var l:Leaf = new Leaf();
       trace(l.a(), l.b(), Base.instances);
       var objs:Array = [new Base(), new Mid("m"), l, Base.make("made")];

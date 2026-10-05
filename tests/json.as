@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var o:Object = {name: "cherry", n: 3, ok: true, list: [1, 2, {x: null}], s: "q\"\n"};
       var text:String = JSON.stringify(o);
       trace(text);

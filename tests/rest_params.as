@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       trace(sum(1, 2, 3)); trace(sum()); trace(cnt("a", "b", "c"));
     }
     public static function sum(...args):Number { var t:Number = 0; var i:int = 0; while (i < args.length) { t += args[i]; i++; } return t; }

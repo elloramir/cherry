@@ -24,7 +24,7 @@ package {
   public class P { public var x:int = 1; }
   public dynamic class D { public var y:int; }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var p:P = new P(); var d:D = new D(); d.extra = 1; var o:Object = {k: 1}; var a:Array = [1];
       trace(p.hasOwnProperty("x"), p.hasOwnProperty("z"), d.hasOwnProperty("extra"), d.hasOwnProperty("y"), o.hasOwnProperty("k"), o.hasOwnProperty("q"), a.hasOwnProperty(0), a.hasOwnProperty(3));
     }

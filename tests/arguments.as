@@ -23,7 +23,7 @@
 package {
   public class Main {
     public static function total():Number { var t:Number = 0; for (var i:int = 0; i < arguments.length; i++) { t += arguments[i]; } return t; }
-    public static function main():void {
+    public function Main():void {
       trace(total(1, 2, 3)); trace(total());
       var f:Function = function():int { return arguments.length; };
       trace(f(1, 2, 3, 4));

@@ -21,8 +21,8 @@
 */
 
 package {
-  public class Refs {
-    public function Refs():void {
+  public class Main {
+    public function Main():void {
       var a:String = "alpha";
       var b:String = "beta";
       if (a.length > 0) {

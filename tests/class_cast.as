@@ -24,7 +24,7 @@ package {
   public class Animal { public var name:String = "generic"; }
   public class Dog extends Animal { public function Dog() { name = "dog"; } public function bark():String { return "woof"; } }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var a:Animal = new Dog();
       var d:Dog = Dog(a);
       trace(d.bark()); trace(d.name);

@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var o:Object = {list: [1, 2, 3]};
       var l:* = o.list;
       trace(l is Array);

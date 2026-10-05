@@ -15,7 +15,7 @@ package {
   import cherry.collections.List;
 
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var a:Item = new Item();
       var b:tools.Item = new tools.Item();
       trace(a.name() + " " + b.name());

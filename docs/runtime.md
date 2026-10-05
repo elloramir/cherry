@@ -12,7 +12,7 @@ nav_order: 4
 ## How a program runs
 
 `cherry run` compiles the program to WebAssembly and runs it in the desktop runtime (a wasm3 interpreter with a sokol window/GPU layer).
-The module exports `main`, which creates the `Main` instance (or calls `Main.main()`) after running the `static var` initializers.
+The module exports `main`, which runs the `static var` initializers and then creates the `Main` instance; its constructor is the entry point.
 
 * With no window the program ends when the entry point returns.
 * A class that extends `Window` and calls `open()` keeps the program alive: the runtime calls `onInit` once, `onFrame` every frame,

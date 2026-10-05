@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var s:String = "a,b,,c";
       var parts:Array = s.split(",");
       trace(parts.length); trace(parts);

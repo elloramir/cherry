@@ -30,7 +30,7 @@ $ cherry run hello.as
 Hello, Cherry!
 ```
 
-The program starts in the constructor of the class named `Main` (or in `public static function main()`). `trace` prints its arguments
+The program starts in the constructor of the top-level class `Main`, which every program must declare. `trace` prints its arguments
 separated by spaces. A file is a `package` block holding classes, interfaces and functions; semicolons are optional at the end of a line.
 
 ## Comments

@@ -39,7 +39,7 @@ The result is `bin/cherry`.
 
 ## A first program
 
-The entry point is the constructor of the class named `Main`, or a `static function main()`:
+The entry point is the constructor of the top-level class `Main`, which is required (the compiler stops with an error when it is missing):
 
 ```as
 package {
@@ -56,7 +56,7 @@ ends the program with a failure status.
 
 ## A window
 
-Extend `cherry.system.Window`, open it in the constructor and draw in `onFrame`:
+Extend `cherry.system.Window`, open it in the constructor and draw in `onFrame`; `Main` only has to create it:
 
 ```as
 package {
@@ -65,15 +65,15 @@ package {
   import cherry.graphics.Color;
   import cherry.system.Window;
 
-  public class Main extends Window {
+  public class Demo extends Window {
     private var x:Number = 0;
 
-    public function Main() {
+    public function Demo() {
       open("demo", 960, 540);
     }
 
     override public function onFrame():void {
-      x += 2;
+      x += 120 * deltaTime();
       GPU.clearColor(0.1, 0.1, 0.12, 1);
       GPU.clear();
       new Color(1, 0.3, 0.4).apply();
@@ -81,7 +81,15 @@ package {
       GPU.draw();
     }
   }
+
+  public class Main {
+    public function Main() {
+      new Demo();
+    }
+  }
 }
 ```
+
+`deltaTime()` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
 
 See [Runtime](runtime.md) for the details and the `examples/` folder for complete games.

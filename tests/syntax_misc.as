@@ -24,7 +24,7 @@ package {
   public class Foo { public var v:int = 3; }
   public class Main {
     static function f(a:int, b:int = 1):int { return a * b; }
-    public static function main():void {
+    public function Main():void {
       var x:int, y:int;
       x = y = 5;
       trace(x + y);

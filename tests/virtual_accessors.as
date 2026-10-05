@@ -32,7 +32,7 @@ package {
     override public function set value(x:int):void { _v = x + 1; }
   }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var b:Base = new Derived();
       trace(b.value);
       b.value = 4;

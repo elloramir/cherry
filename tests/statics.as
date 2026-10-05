@@ -29,7 +29,7 @@ package {
     public static function bump():int { count += 1; return count; }
   }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       trace(Cfg.count); trace(Cfg.bump()); trace(Cfg.label); trace(Cfg.SCALE); trace(Cfg.items.length);
       Cfg.count = 100; trace(Cfg.count);
     }

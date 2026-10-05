@@ -32,10 +32,6 @@ package {
       this.open("cherry cube", 960, 540);
     }
 
-    public static function main():void {
-      new Cube();
-    }
-
     public function onFrame():void {
       var dt:Number = this.deltaTime();
       if (dt > 0.05) { dt = 0.05; }
@@ -81,6 +77,12 @@ package {
       face(0.9, 0.3, 0.9, -s,  s,  s,  s,  s,  s,  s,  s, -s, -s,  s, -s);
       face(0.2, 0.9, 0.9, -s, -s, -s,  s, -s, -s,  s, -s,  s, -s, -s,  s);
       GPU.end();
+    }
+  }
+
+  public class Main {
+    public function Main() {
+      new Cube();
     }
   }
 }

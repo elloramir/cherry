@@ -25,7 +25,7 @@ package {
 
   public class Node2 { public var next:Node2; public var v:int; public function Node2(v:int) { this.v = v; } }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var total:Number = 0;
       for (var i:int = 0; i < 3000; i++) {
         var a:Array = [i, "s" + i, {k: i}, [i, i + 1]];

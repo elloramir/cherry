@@ -56,7 +56,7 @@ package {
   public class Main {
     static const DAYS:Array = ["Mon", "Tue", "Wed"];
     static function fact(n:int):Number { return n <= 1 ? 1 : n * fact(n - 1); }
-    public static function main():void {
+    public function Main():void {
       trace(Flags.describe(Flags.READ | Flags.EXEC), Flags.describe(0), Flags.describe(7));
       var em:Emitter = new Emitter();
       var total:int = 0;

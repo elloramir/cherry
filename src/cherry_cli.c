@@ -89,7 +89,7 @@ static void fail_msg(const char *fmt, const char *arg) {
 static const struct { const char *name; const char *args; const char *help; } command_table[] = {
   { "build",  "<file.as>",         "compile a program to wasm, or to an executable with --target" },
   { "run",    "<file.as|.wasm>",   "compile if needed and run in the desktop runtime" },
-  { "check",  "<file.as>",         "parse and type-check without producing output" },
+  { "check",  "<file.as>",         "compile without writing anything" },
   { "ast",    "<file.as>",         "print the syntax tree of the program" },
   { "tokens", "<file.as>",         "print the tokens of the program" },
   { "doc",    "<dir|file.as>...",  "generate the API reference (Markdown) from doc comments" },
@@ -224,9 +224,10 @@ static unsigned char* compile(const char *input, size_t *size, const Options *op
 }
 
 static int cmd_check(const char *input, const Options *opt) {
-  Arena arena;
-  Node *root;
-  if (!frontend(&arena, &root, input, opt)) { return EXIT_FAILURE; }
+  size_t size = 0;
+  unsigned char *wasm = compile(input, &size, opt);
+  if (!wasm) { return EXIT_FAILURE; }
+  free(wasm);
   if (!opt->quiet) { printf("%s%sok%s %s\n", C_BOLD, C_GREEN, C_RESET, input); }
   return EXIT_SUCCESS;
 }

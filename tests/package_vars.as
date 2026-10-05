@@ -26,7 +26,7 @@ package {
   public var label:String = "g";
   public function bump():int { counter += 1; return counter; }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       trace(LIMIT); trace(counter); bump(); trace(counter); counter = 20; trace(counter); trace(label + counter);
     }
   }

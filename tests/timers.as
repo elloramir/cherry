@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var n:int = 0;
       setTimeout(function(msg:String):void { trace("later " + msg); }, 55, "x");
       var id:uint = setInterval(function():void {

@@ -49,7 +49,7 @@ package {
         default: return "obj";
       }
     }
-    public static function main():void {
+    public function Main():void {
       var shapes:Array = [new Rect(2, 3), new Shape()];
       var total:Number = 0;
       for each (var s:IShape in shapes) { total += s.area(); trace(s.name + " " + s); }

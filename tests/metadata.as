@@ -28,9 +28,9 @@ package {
     [Inline] [Deprecated(replacement="x")]
     public function twice(n:int):int { return n * 2; }
     namespace internal_ns
-    public static function main():void {
+    public function Main():void {
       use namespace internal_ns;
-      var m:Main = new Main();
+      var m:Main = this;
       trace(m.twice(m.count));
       [1, 2].forEach(function(v:*, i:int, a:Array):void { trace(v); });
     }

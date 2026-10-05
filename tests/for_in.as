@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var o:Object = {a: 1, b: 2, c: 3};
       var keys:String = "";
       for (var k:String in o) { keys += k; }

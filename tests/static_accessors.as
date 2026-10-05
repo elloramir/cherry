@@ -30,7 +30,7 @@ package {
     public static function set count(v:int):void { _count = v; }
   }
   public class Main {
-    public static function main():void {
+    public function Main():void {
       trace(Config.instance.name);
       trace(Config.instance == Config.instance);
       Config.count = 5; Config.count += 2; trace(Config.count);

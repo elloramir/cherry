@@ -29,7 +29,7 @@ package {
     static function g():void {
       return
     }
-    public static function main():void {
+    public function Main():void {
       var a:int = 1
       var b:int = 2
       a++

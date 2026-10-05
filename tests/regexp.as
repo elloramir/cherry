@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var r:RegExp = /a+b/;
       trace(r.test("xaab")); trace(r.test("xb"));
       var m:Array = /(\d+)-(\d+)/.exec("tel 555-1234 end");

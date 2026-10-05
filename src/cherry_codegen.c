@@ -3986,29 +3986,11 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     int prepass_main = -1;
     for (i = 0; i < cg.nfuncs; i++) {
       CGFunc *f = &cg.funcs[i];
-      if (f->is_lib || !f->owner) { continue; }
-      if (string_equal_cstr(f->name, "main") &&
-          (f->decl->as.function.flags & MOD_STATIC)) { prepass_main = i; break; }
-    }
-    for (i = 0; prepass_main < 0 && i < cg.nfuncs; i++) {
-      CGFunc *f = &cg.funcs[i];
-      if (f->is_lib || !f->owner) { continue; }
-      if (string_equal(f->name, f->owner->name) &&
-          string_equal_cstr(f->owner->name, "Main")) { prepass_main = i; }
+      if (f->is_lib || !f->owner || f->owner->pkg.size) { continue; }
+      if (string_equal_cstr(f->owner->name, "Main") && string_equal(f->name, f->owner->name)) { prepass_main = i; break; }
     }
     if (prepass_main < 0) {
-      for (i = 0; i < cg.nfuncs; i++) {
-        CGFunc *f = &cg.funcs[i];
-        if (f->is_lib || f->owner) { continue; }
-        if (string_equal_cstr(f->name, "main")) { prepass_main = i; break; }
-      }
-    }
-    if (prepass_main < 0) {
-      for (i = 0; i < cg.nfuncs; i++) {
-        CGFunc *f = &cg.funcs[i];
-        if (f->is_lib || !f->owner) { continue; }
-        if (string_equal(f->name, f->owner->name)) { prepass_main = i; break; }
-      }
+      cg_error(&cg, NULL, "no entry point: declare a top-level class Main with a constructor");
     }
     int ctor_entry = prepass_main >= 0 && cg.funcs[prepass_main].owner &&
       !(cg.funcs[prepass_main].decl->as.function.flags & MOD_STATIC) &&

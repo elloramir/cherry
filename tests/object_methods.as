@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var o:Object = {n: 5, double: function(x:int):int { return x * 2; }};
       trace(o.double(21));
       o.add = function(a:int, b:int):int { return a + b + o.n; };

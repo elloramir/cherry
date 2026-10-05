@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var v:Vector.<int> = new <int>[3, 1, 2];
       trace(v.length); trace(v.join("-"));
       v.push(9, 8); trace(v);

@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var d:Date = new Date(Date.UTC(2024, 9, 4, 15, 30, 5, 123));
       trace(d.getUTCFullYear()); trace(d.getUTCMonth()); trace(d.getUTCDate()); trace(d.getUTCDay());
       trace(d.getUTCHours()); trace(d.getUTCMinutes()); trace(d.getUTCSeconds()); trace(d.getUTCMilliseconds());

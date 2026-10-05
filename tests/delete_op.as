@@ -22,7 +22,7 @@
 
 package {
   public class Main {
-    public static function main():void {
+    public function Main():void {
       var o:Object = {a: 1, b: 2};
       o.c = 3;
       trace(o.hasOwnProperty("c")); trace(delete o.a); trace("a" in o); trace(o["b"]); trace(delete o.zzz);
