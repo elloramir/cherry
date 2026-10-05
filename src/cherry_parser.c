@@ -131,7 +131,7 @@ static int is_assign_op(TokenType t) {
     case TOK_ASSIGN: case TOK_ADD_ASSIGN: case TOK_SUB_ASSIGN:
     case TOK_MUL_ASSIGN: case TOK_DIV_ASSIGN: case TOK_MOD_ASSIGN:
     case TOK_SHL_ASSIGN: case TOK_SHR_ASSIGN: case TOK_USHR_ASSIGN:
-    case TOK_AND_ASSIGN: case TOK_OR_ASSIGN: case TOK_XOR_ASSIGN:
+    case TOK_AND_ASSIGN: case TOK_OR_ASSIGN: case TOK_XOR_ASSIGN: case TOK_LAND_ASSIGN: case TOK_LOR_ASSIGN:
       return 1;
     default:
       return 0;
@@ -144,7 +144,7 @@ static int binary_prec(TokenType t) {
     case TOK_ASSIGN: case TOK_ADD_ASSIGN: case TOK_SUB_ASSIGN:
     case TOK_MUL_ASSIGN: case TOK_DIV_ASSIGN: case TOK_MOD_ASSIGN:
     case TOK_SHL_ASSIGN: case TOK_SHR_ASSIGN: case TOK_USHR_ASSIGN:
-    case TOK_AND_ASSIGN: case TOK_OR_ASSIGN: case TOK_XOR_ASSIGN:
+    case TOK_AND_ASSIGN: case TOK_OR_ASSIGN: case TOK_XOR_ASSIGN: case TOK_LAND_ASSIGN: case TOK_LOR_ASSIGN:
       return PREC_ASSIGN;
     case TOK_QUESTION: return PREC_COND;
     case TOK_LOR:  return PREC_LOR;
@@ -550,7 +550,16 @@ static Node* parse_expr(Parser *p, int min_prec) {
         (check(p, TOK_IDENT) || check(p, TOK_MUL) || check(p, TOK_VOID))
         ? parse_type_ref(p) : parse_expr(p, next);
       Node *n;
-      if (is_assign_op(op)) {
+      if (op == TOK_LAND_ASSIGN || op == TOK_LOR_ASSIGN) {
+        Node *both = node_new(p->arena, NODE_LOGICAL, lhs->line);
+        both->as.binary.op = op == TOK_LAND_ASSIGN ? TOK_LAND : TOK_LOR;
+        both->as.binary.left = lhs;
+        both->as.binary.right = rhs;
+        n = node_new(p->arena, NODE_ASSIGN, lhs->line);
+        n->as.assign.op = TOK_ASSIGN;
+        n->as.assign.target = lhs;
+        n->as.assign.value = both;
+      } else if (is_assign_op(op)) {
         n = node_new(p->arena, NODE_ASSIGN, lhs->line);
         n->as.assign.op = op;
         n->as.assign.target = lhs;

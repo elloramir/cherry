@@ -44,7 +44,7 @@ typedef enum {
 
   TOK_ASSIGN, TOK_ADD_ASSIGN, TOK_SUB_ASSIGN, TOK_MUL_ASSIGN, TOK_DIV_ASSIGN,
   TOK_MOD_ASSIGN, TOK_SHL_ASSIGN, TOK_SHR_ASSIGN, TOK_USHR_ASSIGN,
-  TOK_AND_ASSIGN, TOK_OR_ASSIGN, TOK_XOR_ASSIGN,
+  TOK_AND_ASSIGN, TOK_OR_ASSIGN, TOK_XOR_ASSIGN, TOK_LAND_ASSIGN, TOK_LOR_ASSIGN,
 
   TOK_EQ, TOK_NE, TOK_SEQ, TOK_SNE,
   TOK_LT, TOK_GT, TOK_LE, TOK_GE,
@@ -128,6 +128,7 @@ static const char *token_names[] = {
   [TOK_SHL_ASSIGN] = "<<=", [TOK_SHR_ASSIGN] = ">>=",
   [TOK_USHR_ASSIGN]= ">>>=",[TOK_AND_ASSIGN] = "&=",
   [TOK_OR_ASSIGN]  = "|=",  [TOK_XOR_ASSIGN] = "^=",
+  [TOK_LAND_ASSIGN] = "&&=", [TOK_LOR_ASSIGN] = "||=",
 
   [TOK_EQ]  = "==",  [TOK_NE]  = "!=",
   [TOK_SEQ] = "===", [TOK_SNE] = "!==",
@@ -302,12 +303,20 @@ static Token scan_operator(Lexer *lx, Token t) {
       return make(t, lx, TOK_MOD);
 
     case '&':
-      if (*lx->p == '&') { lx->p++; return make(t, lx, TOK_LAND); }
+      if (*lx->p == '&') {
+        lx->p++;
+        if (*lx->p == '=') { lx->p++; return make(t, lx, TOK_LAND_ASSIGN); }
+        return make(t, lx, TOK_LAND);
+      }
       if (*lx->p == '=') { lx->p++; return make(t, lx, TOK_AND_ASSIGN); }
       return make(t, lx, TOK_AND);
 
     case '|':
-      if (*lx->p == '|') { lx->p++; return make(t, lx, TOK_LOR); }
+      if (*lx->p == '|') {
+        lx->p++;
+        if (*lx->p == '=') { lx->p++; return make(t, lx, TOK_LOR_ASSIGN); }
+        return make(t, lx, TOK_LOR);
+      }
       if (*lx->p == '=') { lx->p++; return make(t, lx, TOK_OR_ASSIGN); }
       return make(t, lx, TOK_OR);
 

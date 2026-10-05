@@ -1728,6 +1728,12 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_CALL: {
       Type *t;
       Node *decl = NULL;
+      if (n->as.call.callee->type == NODE_IDENT && n->as.call.args.count != 1 && string_equal_cstr(n->as.call.callee->as.ident.name, "Array") &&
+          !(lookup(s, n->as.call.callee->as.ident.name) && lookup(s, n->as.call.callee->as.ident.name)->kind != SYM_FUNC &&
+            lookup(s, n->as.call.callee->as.ident.name)->kind != SYM_CLASS)) {
+        n->type = NODE_NEW;
+        return sema_expr(s, n);
+      }
       if (n->as.call.callee->type == NODE_IDENT) {
         String cn = n->as.call.callee->as.ident.name;
         Type *ct = NULL;
