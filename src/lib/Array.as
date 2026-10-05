@@ -76,6 +76,12 @@ package {
       length += 1;
     }
 
+    private function pushHole():void {
+      if (length >= cap) { grow(); }
+      mem_store_ptr(data + length * 8, 0);
+      length += 1;
+    }
+
     /** Appends one value and returns the new length (fast path of push). */
     public function __push(value:*):int {
       if (length >= cap) { grow(); }
@@ -87,7 +93,7 @@ package {
     /** Sets the length, filling new slots with null. */
     public function __set_length(n:int):void {
       if (n < 0) { throw new RangeError("invalid array length " + n); }
-      while (length < n) { pushOwned(null); }
+      while (length < n) { pushHole(); }
       while (length > n) { length -= 1; var old:* = rawGet(length); if (__release(old)) { ref_free(old); } }
     }
 
@@ -98,7 +104,7 @@ package {
 
     public function __set(index:int, value:*):void {
       if (index < 0) { throw new RangeError("index " + index + " is negative"); }
-      while (length <= index) { pushOwned(null); }
+      while (length <= index) { pushHole(); }
       var old:* = mem_load_ptr(data + index * 8);
       mem_store_ptr(data + index * 8, gc_retain_ref(value));
       if (__release(old)) { ref_free(old); }
