@@ -1310,6 +1310,19 @@ static void sema_decl(Sema *s, Node *n) {
               st->type != NODE_FUNCTION && st->type != NODE_VAR) {
             sema_error(s, st, "only definitions can appear directly in a package");
           }
+          if (!s->in_lib) {
+            int j;
+            String nm = st->type == NODE_CLASS ? st->as.class_.name : st->type == NODE_INTERFACE ? st->as.interface_.name :
+              st->type == NODE_FUNCTION ? st->as.function.name : GetStr("");
+            if (st->type == NODE_VAR && st->as.var.decls.count) { nm = st->as.var.decls.items[0]->as.vardecl.name; }
+            for (j = 0; j < i && nm.size; j++) {
+              Node *o = n->as.package.body->as.block.stmts.items[j];
+              String on = o->type == NODE_CLASS ? o->as.class_.name : o->type == NODE_INTERFACE ? o->as.interface_.name :
+                o->type == NODE_FUNCTION ? o->as.function.name : GetStr("");
+              if (o->type == NODE_VAR && o->as.var.decls.count) { on = o->as.var.decls.items[0]->as.vardecl.name; }
+              if (on.size && string_equal(on, nm)) { sema_error(s, st, "duplicate definition of '%s' in the package", nm.c_str); break; }
+            }
+          }
           if (!s->in_lib && ((st->type == NODE_FUNCTION && (st->as.function.flags & (MOD_PRIVATE | MOD_PROTECTED))) ||
               (st->type == NODE_VAR && (st->as.var.flags & (MOD_PRIVATE | MOD_PROTECTED))))) {
             sema_error(s, st, "a definition directly in a package must be public or internal");
@@ -2122,7 +2135,8 @@ static void sema_predeclare(Sema *s, Node *n) {
     case NODE_FUNCTION:
       if (n->as.function.name.size) {
         Symbol *old = lookup(s, n->as.function.name);
-        if (old && old->kind == SYM_FUNC && old->pkgnode == s->cur_pkgnode && old->decl != n && !s->in_lib) {
+        String oldpkg = old && old->pkgnode ? old->pkgnode->as.package.name : GetStr("");
+        if (old && old->kind == SYM_FUNC && string_equal(oldpkg, s->cur_pkg) && old->decl != n && !s->in_lib) {
           sema_error(s, n, "duplicate definition of function '%s'", n->as.function.name.c_str);
         }
         declare(s, n->as.function.name, SYM_FUNC,
@@ -2266,6 +2280,13 @@ static void validate_overrides(Sema *s, Type *ct) {
   for (i = 0; i < ci->field_count; i++) {
     Field *f = &ci->fields[i];
     Type *c;
+    if (ci->super && !(f->flags & MOD_STATIC)) {
+      Method *im = find_inherited(ci->super, f->name, 0);
+      if (!im) { im = find_inherited(ci->super, f->name, MOD_GET); }
+      if (im && im->owner != g_object_type && !(im->flags & MOD_STATIC)) {
+        sema_error(s, ci->node, "'%s' in class '%s' conflicts with the inherited method of '%s'", f->name.c_str, ct->name.c_str, im->owner->name.c_str);
+      }
+    }
     if (f->flags & MOD_STATIC) { continue; }
     for (c = ci->super; c && c->info; c = c->info->super) {
       int j;
@@ -2282,6 +2303,18 @@ static void validate_overrides(Sema *s, Type *ct) {
     Method *sm;
     int accessor = m->flags & (MOD_GET | MOD_SET);
     if (!m->decl || is_constructor_of(ct, m)) { continue; }
+    if (ci->super && !(m->flags & MOD_STATIC)) {
+      Type *c;
+      for (c = ci->super; c && c->info; c = c->info->super) {
+        int j;
+        for (j = 0; j < c->info->field_count; j++) {
+          Field *sf = &c->info->fields[j];
+          if (string_equal(sf->name, m->name) && !(sf->flags & (MOD_PRIVATE | MOD_STATIC))) {
+            sema_error(s, m->decl, "'%s' conflicts with the inherited variable of '%s'", m->name.c_str, c->name.c_str);
+          }
+        }
+      }
+    }
     if ((m->flags & MOD_OVERRIDE) && (m->flags & MOD_STATIC)) {
       sema_error(s, m->decl, "'override' cannot be used on the static method '%s'", m->name.c_str);
       continue;
@@ -2332,6 +2365,13 @@ static void check_implements(Sema *s, Type *ct, Type *iface) {
   for (i = 0; i < ii->iface_count; i++) { check_implements(s, ct, ii->ifaces[i]); }
 }
 
+static void gather_iface_methods(Type *it, Method **out, int *n, int cap, int depth) {
+  int i;
+  if (!it || !it->info || depth > 32) { return; }
+  for (i = 0; i < it->info->method_count && *n < cap; i++) { out[(*n)++] = &it->info->methods[i]; }
+  for (i = 0; i < it->info->iface_count; i++) { gather_iface_methods(it->info->ifaces[i], out, n, cap, depth + 1); }
+}
+
 static void validate_header(Sema *s, Type *ct) {
   ClassInfo *ci = ct->info;
   Node *n = ci->node;
@@ -2354,6 +2394,20 @@ static void validate_header(Sema *s, Type *ct) {
       if (m->flags & (MOD_VISIBILITY | MOD_STATIC)) { sema_error(s, m->decl, "interface method '%s' cannot have modifiers", m->name.c_str); }
     }
     if (ci->field_count) { sema_error(s, n, "interface '%s' cannot declare variables", ct->name.c_str); }
+    {
+      Method *all[128];
+      int total = 0, a, b;
+      for (i = 0; i < ci->iface_count; i++) { gather_iface_methods(ci->ifaces[i], all, &total, 128, 0); }
+      for (a = 0; a < total; a++) {
+        for (b = a + 1; b < total; b++) {
+          if (all[a] != all[b] && string_equal(all[a]->name, all[b]->name) && all[a]->decl && all[b]->decl &&
+              (all[a]->flags & (MOD_GET | MOD_SET)) == (all[b]->flags & (MOD_GET | MOD_SET)) && all[a]->owner != all[b]->owner &&
+              !same_signature(s, all[a], all[b])) {
+            sema_error(s, n, "interface '%s' inherits '%s' with two different signatures", ct->name.c_str, all[a]->name.c_str);
+          }
+        }
+      }
+    }
     return;
   }
   if (ci->super && ci->super->info && ci->super->declared) {
