@@ -402,6 +402,13 @@ static void cg_collect(Codegen *cg, Node *n) {
         cg_add_local(cg, n->as.function.name, WASM_I32, 1, &t_func);
       }
       break;
+    case NODE_SWITCH:
+      for (i = 0; i < n->as.switch_.cases.count; i++) {
+        int j;
+        Node *c = n->as.switch_.cases.items[i];
+        for (j = 0; j < c->as.case_.body.count; j++) { cg_collect(cg, c->as.case_.body.items[j]); }
+      }
+      break;
     case NODE_WHILE: cg_collect(cg, n->as.while_.body); break;
     case NODE_DO:    cg_collect(cg, n->as.do_.body); break;
     case NODE_FOR:

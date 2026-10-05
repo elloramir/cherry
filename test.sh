@@ -3,6 +3,7 @@
 set -e
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
+cd "$ROOT"
 CHERRY="$ROOT/bin/cherry"
 RT="$ROOT/bin/cherry"
 OUT=$(mktemp -d)
