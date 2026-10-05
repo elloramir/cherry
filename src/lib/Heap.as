@@ -267,7 +267,27 @@ package {
     return strCopy(buf, num_format(mode, v, digits, buf));
   }
 
+  /** Whole numbers are written here; everything else goes to the host. */
   internal function numStr(v:Number):int {
+    if (v == Math.floor(v) && v > -1000000000000000 && v < 1000000000000000) {
+      if (v == 0) { return __str_addr("0"); }
+      var neg:Boolean = v < 0;
+      var m:Number = neg ? -v : v;
+      var digits:int = 0;
+      var t:Number = m;
+      while (t >= 1) { digits += 1; t = Math.floor(t / 10); }
+      var len:int = neg ? digits + 1 : digits;
+      var p:int = strAlloc(len);
+      var i:int = len - 1;
+      while (m >= 1) {
+        var q:Number = Math.floor(m / 10);
+        mem_store_u8(p + i, 48 + (m - q * 10));
+        m = q;
+        i -= 1;
+      }
+      if (neg) { mem_store_u8(p, 45); }
+      return p;
+    }
     return __str_addr(numFormat(0, v, 0));
   }
 

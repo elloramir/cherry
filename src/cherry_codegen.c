@@ -285,9 +285,17 @@ static int cg_string(Codegen *cg, String s) {
   buf = arena_alloc(cg->arena, s.size + 1, 1);
   memcpy(buf, s.c_str, s.size);
   buf[s.size] = '\0';
-  off = cg->data_next;
-  wasm_add_data(&cg->wasm, off, buf, s.size + 1);
-  cg->data_next = (off + (int) s.size + 1 + 3) & ~3;
+  {
+    /* [length:u32][bytes][NUL]: the reference points at the bytes */
+    unsigned char *len = arena_alloc(cg->arena, 4, 1);
+    int start = cg->data_next;
+    len[0] = (unsigned char) s.size; len[1] = (unsigned char) (s.size >> 8);
+    len[2] = (unsigned char) (s.size >> 16); len[3] = (unsigned char) (s.size >> 24);
+    wasm_add_data(&cg->wasm, start, (const char*) len, 4);
+    off = start + 4;
+    wasm_add_data(&cg->wasm, off, buf, s.size + 1);
+    cg->data_next = (off + (int) s.size + 1 + 3) & ~3;
+  }
   cg->strings[cg->nstrings].value = s;
   cg->strings[cg->nstrings].offset = off;
   cg->nstrings++;
@@ -4322,7 +4330,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   {
     /* The heap starts after the string literals; the lib reads its start from address 4. */
     int heap_base = (cg.data_next + 0xFFFF) & ~0xFFFF;
-    unsigned char word[4];
+    unsigned char *word = arena_alloc(cg.arena, 4, 1);
     int pages = (heap_base >> 16) + 1;
     word[0] = (unsigned char) heap_base; word[1] = (unsigned char) (heap_base >> 8);
     word[2] = (unsigned char) (heap_base >> 16); word[3] = (unsigned char) (heap_base >> 24);

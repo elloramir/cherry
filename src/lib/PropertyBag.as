@@ -23,13 +23,18 @@
 package {
   /** The named properties of a dynamic object (internal). */
   internal class PropertyBag {
-    private var keys:Array = [];
+    private var keys:int;
+    private var cap:int;
+    private var n:int;
     private var values:Array = [];
 
     private function find(key:String):int {
+      var kp:int = __str_addr(key);
+      var len:int = mem_load_i32(kp - 4);
       var i:int = 0;
-      while (i < keys.length) {
-        if (keys[i] == key) { return i; }
+      while (i < n) {
+        var p:int = mem_load_i32(keys + i * 4);
+        if (p == kp || (mem_load_i32(p - 4) == len && __strEqual(__addr_str(p), key))) { return i; }
         i += 1;
       }
       return -1;
@@ -43,11 +48,28 @@ package {
     public function set(key:String, value:*):void {
       var i:int = find(key);
       if (i < 0) {
-        keys.__push(key);
+        if (n >= cap) {
+          var nc:int = cap == 0 ? 4 : cap * 2;
+          var nk:int = mem_alloc(nc * 4);
+          mem_copy(nk, keys, n * 4);
+          mem_free(keys);
+          keys = nk;
+          cap = nc;
+        }
+        mem_store_i32(keys + n * 4, __str_addr(key));
+        n += 1;
         values.__push(value);
       } else {
         values[i] = value;
       }
+    }
+
+    /** Sets an existing property; false when there is none. */
+    public function replace(key:String, value:*):Boolean {
+      var i:int = find(key);
+      if (i < 0) { return false; }
+      values[i] = value;
+      return true;
     }
 
     public function has(key:String):Boolean { return find(key) >= 0; }
@@ -55,13 +77,14 @@ package {
     public function remove(key:String):Boolean {
       var i:int = find(key);
       if (i < 0) { return false; }
-      keys.splice(i, 1);
+      mem_copy(keys + i * 4, keys + (i + 1) * 4, (n - i - 1) * 4);
+      n -= 1;
       values.splice(i, 1);
       return true;
     }
 
-    public function get count():int { return keys.length; }
-    public function keyAt(i:int):String { return keys[i]; }
+    public function get count():int { return n; }
+    public function keyAt(i:int):String { return __addr_str(mem_load_i32(keys + i * 4)); }
     public function valueAt(i:int):* { return values[i]; }
   }
 }

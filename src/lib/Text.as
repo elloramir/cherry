@@ -26,19 +26,25 @@ package {
    * built on byte loads and stores, so the host only has to provide memory.
    */
 
+  /** Length in bytes: strings are [length:u32][bytes][NUL] and a reference points at the bytes. */
   internal function strLen(s:String):int {
     var p:int = __str_addr(s);
     if (p == 0) { return 0; }
-    var n:int = 0;
-    while (mem_load_u8(p + n) != 0) { n += 1; }
-    return n;
+    return mem_load_i32(p - 4);
+  }
+
+  /** A new string of `n` bytes whose contents the caller fills in; returns the address of the bytes. */
+  internal function strAlloc(n:int):int {
+    var p:int = mem_alloc(n + 5) + 4;
+    mem_store_i32(p - 4, n);
+    mem_store_u8(p + n, 0);
+    return p;
   }
 
   /** A new string made of `n` bytes starting at address `src`. */
   internal function strCopy(src:int, n:int):String {
-    var p:int = mem_alloc(n + 1);
+    var p:int = strAlloc(n);
     mem_copy(p, src, n);
-    mem_store_u8(p + n, 0);
     return __addr_str(p);
   }
 
@@ -48,10 +54,9 @@ package {
     var pb:int = __str_addr(b);
     var la:int = pa == 0 ? 4 : strLen(a);
     var lb:int = pb == 0 ? 4 : strLen(b);
-    var p:int = mem_alloc(la + lb + 1);
+    var p:int = strAlloc(la + lb);
     if (pa == 0) { strWriteNull(p); } else { mem_copy(p, pa, la); }
     if (pb == 0) { strWriteNull(p + la); } else { mem_copy(p + la, pb, lb); }
-    mem_store_u8(p + la + lb, 0);
     return __addr_str(p);
   }
 
@@ -135,7 +140,7 @@ package {
   internal function strCase(s:String, upper:Boolean):String {
     var n:int = strLen(s);
     var src:int = __str_addr(s);
-    var p:int = mem_alloc(n + 1);
+    var p:int = strAlloc(n);
     var i:int = 0;
     while (i < n) {
       var c:int = mem_load_u8(src + i);
@@ -144,7 +149,6 @@ package {
       mem_store_u8(p + i, c);
       i += 1;
     }
-    mem_store_u8(p + n, 0);
     return __addr_str(p);
   }
 
@@ -164,28 +168,26 @@ package {
   /** The UTF-8 text of one UTF-16 code unit. */
   internal function strFromCode(code:Number):String {
     var cp:int = int(code) & 65535;
-    var p:int = mem_alloc(4);
-    var n:int = 0;
+    var p:int;
     if (cp < 128) {
-      mem_store_u8(p, cp); n = 1;
+      p = strAlloc(1);
+      mem_store_u8(p, cp);
     } else if (cp < 2048) {
+      p = strAlloc(2);
       mem_store_u8(p, 192 | (cp >> 6));
       mem_store_u8(p + 1, 128 | (cp & 63));
-      n = 2;
     } else {
+      p = strAlloc(3);
       mem_store_u8(p, 224 | (cp >> 12));
       mem_store_u8(p + 1, 128 | ((cp >> 6) & 63));
       mem_store_u8(p + 2, 128 | (cp & 63));
-      n = 3;
     }
-    mem_store_u8(p + n, 0);
     return __addr_str(p);
   }
 
   internal function strFromByte(code:Number):String {
-    var p:int = mem_alloc(2);
+    var p:int = strAlloc(1);
     mem_store_u8(p, int(code) & 255);
-    mem_store_u8(p + 1, 0);
     return __addr_str(p);
   }
 }

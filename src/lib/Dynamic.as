@@ -29,17 +29,22 @@ package {
    * Fields of a class are found by name; anything else lives in the object's property bag.
    */
 
+  /** The property bag of an object (the field `__dyn` of Object is the first field of every class). */
   internal function bagOf(o:*, create:Boolean):PropertyBag {
-    var b:* = __reflect_get(o, "__dyn");
-    if (b is PropertyBag) { return PropertyBag(b); }
+    if (box_tag(o) != 3) { return null; }
+    var a:int = __any_addr(o);
+    var b:* = mem_load_ptr(a + 12);
+    if (b != null) { return PropertyBag(b); }
     if (!create) { return null; }
     var nb:PropertyBag = new PropertyBag();
-    __reflect_set(o, "__dyn", nb);
+    mem_store_ptr(a + 12, gc_retain_ref(nb));
     return nb;
   }
 
   internal function hasField(o:*, name:String):Boolean {
-    return name != "__dyn" && __reflect_names(o).split(",").indexOf(name) >= 0;
+    var names:String = __reflect_names(o);
+    if (names == "__dyn" || name == "__dyn") { return false; }
+    return names.split(",").indexOf(name) >= 0;
   }
 
   /** x[key] on an untyped value. */
@@ -54,6 +59,8 @@ package {
     if (o is Array) { var a:Array = o; a.__set(key, value); return; }
     if (o is Dictionary) { var d:Dictionary = o; d.set(key, value); return; }
     var name:String = String(key);
+    var bag:PropertyBag = bagOf(o, false);
+    if (bag != null && bag.replace(name, value)) { return; }
     if (hasField(o, name)) { __reflect_set(o, name, value); return; }
     bagOf(o, true).set(name, value);
   }
