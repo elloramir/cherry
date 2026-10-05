@@ -34,7 +34,5 @@ package cherry.graphics.aseprite {
     public var emptyFirst:Boolean;
     /** The tiles stacked vertically, in the color depth of the sprite. */
     public var data:ByteArray;
-    /** The tiles as RGBA (filled on demand). */
-    public var rgba:ByteArray;
   }
 }

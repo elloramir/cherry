@@ -51,8 +51,6 @@ package cherry.graphics.aseprite {
     public var flipXMask:uint = 0x20000000;
     public var flipYMask:uint = 0x40000000;
     public var flipDiagonalMask:uint = 0x80000000;
-    /** The pixels converted to RGBA (filled on demand). */
-    public var rgba:ByteArray;
     public var userData:String = "";
     public var userColor:uint;
   }

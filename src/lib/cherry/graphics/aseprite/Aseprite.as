@@ -22,17 +22,16 @@
 
 package cherry.graphics.aseprite {
   import cherry.fs.FS;
-  import cherry.graphics.Texture;
 
   /**
-   * Reader and renderer for Aseprite files (.ase / .aseprite). Layers, cels (raw, linked, compressed and
-   * tilemap), tags, slices, tilesets and palettes are parsed; frames are composited to RGBA with the blend
-   * modes of the layers.
+   * The contents of an Aseprite file (.ase / .aseprite), loaded as plain structures: the sprite header, frames
+   * with their cels, layers, tags, slices, tilesets and the palette. Pixels are kept as stored in the file
+   * (`AseCel.data`); nothing is drawn or converted here.
    *
    * <pre>
    * var ase:Aseprite = Aseprite.load("hero.aseprite");
    * var idle:AseTag = ase.tag("idle");
-   * var pixels:ByteArray = ase.renderFrame(idle.from);
+   * var cel:AseCel = AseFrame(ase.frames[idle.from]).celOf(ase.layerIndex("body"));
    * </pre>
    */
   public class Aseprite {
@@ -53,7 +52,7 @@ package cherry.graphics.aseprite {
     /** Size of a pixel (width over height) for sprites with non square pixels. */
     public var pixelWidth:int = 1;
     public var pixelHeight:int = 1;
-    /** Whether the layers' own opacity counts (a flag of the file header). */
+    /** Whether the opacity of the layers counts (a flag of the file header). */
     public var layerOpacityValid:Boolean;
     /** Default delay of a frame, in milliseconds (deprecated header field). */
     public var speed:int;
@@ -406,44 +405,8 @@ package cherry.graphics.aseprite {
       return true;
     }
 
-    private function layerOpacity(index:int):Number {
-      if (!layerOpacityValid) { return 1; }
-      var l:AseLayer = layers[index];
-      var o:Number = l.opacity / 255;
-      var level:int = l.level;
-      for (var i:int = index - 1; i >= 0 && level > 0; i--) {
-        var p:AseLayer = layers[i];
-        if (p.level < level) {
-          o = o * p.opacity / 255;
-          level = p.level;
-        }
-      }
-      return o;
-    }
-
-    /** The frame numbers a tag plays through once, following its direction (ping-pong goes there and back). */
-    public function sequence(t:AseTag):Array {
-      var out:Array = [];
-      var i:int;
-      if (t.direction == AseTag.REVERSE || t.direction == AseTag.PING_PONG_REVERSE) {
-        for (i = t.to; i >= t.from; i--) { out.push(i); }
-        if (t.direction == AseTag.PING_PONG_REVERSE) { for (i = t.from + 1; i < t.to; i++) { out.push(i); } }
-      } else {
-        for (i = t.from; i <= t.to; i++) { out.push(i); }
-        if (t.direction == AseTag.PING_PONG) { for (i = t.to - 1; i > t.from; i--) { out.push(i); } }
-      }
-      return out;
-    }
-
-    /** Total duration of the frames from `from` to `to`, in milliseconds. */
-    public function duration(from:int = 0, to:int = -1):int {
-      var last:int = to < 0 ? frames.length - 1 : to;
-      var sum:int = 0;
-      for (var i:int = from; i <= last; i++) { sum += AseFrame(frames[i]).duration; }
-      return sum;
-    }
-
-    private function resolve(cel:AseCel):AseCel {
+    /** The cel that holds the pixels of `cel`: the cel itself, or the one it links to (null if the link is broken). */
+    public function resolveCel(cel:AseCel):AseCel {
       var guard:int = 0;
       while (cel != null && cel.type == AseCel.LINKED && guard < 64) {
         var target:AseFrame = frames[cel.linkedFrame];
@@ -451,186 +414,6 @@ package cherry.graphics.aseprite {
         guard += 1;
       }
       return cel;
-    }
-
-    private function paletteColor(index:int, layer:AseLayer, dst:int):void {
-      if (index * 4 + 4 > palette.length || (index == transparentIndex && !layer.background)) {
-        mem_store_i32(dst, 0);
-        return;
-      }
-      mem_copy(dst, palette.pointer + index * 4, 4);
-    }
-
-    /** The cel's pixels as RGBA (width x height x 4 bytes); tilemaps are expanded to pixels. */
-    public function celPixels(cel:AseCel):ByteArray {
-      var src:AseCel = resolve(cel);
-      if (src == null) { return null; }
-      if (src.rgba != null) { return src.rgba; }
-      var layer:AseLayer = layers[src.layer];
-      var out:ByteArray = new ByteArray();
-      if (src.type == AseCel.TILEMAP) {
-        out = tilemapPixels(src, layer);
-        src.rgba = out;
-        return out;
-      }
-      var n:int = src.width * src.height;
-      out.length = n * 4;
-      imageToRgba(src.data, n, layer, out.pointer, 0);
-      src.rgba = out;
-      return out;
-    }
-
-    private function imageToRgba(data:ByteArray, n:int, layer:AseLayer, dst:int, from:int):void {
-      var s:int = data.pointer + from * bytesPerPixel();
-      var i:int;
-      if (colorDepth == 32) {
-        mem_copy(dst, s, n * 4);
-      } else if (colorDepth == 16) {
-        for (i = 0; i < n; i++) {
-          var v:int = mem_load_u8(s + i * 2);
-          mem_store_u8(dst + i * 4, v);
-          mem_store_u8(dst + i * 4 + 1, v);
-          mem_store_u8(dst + i * 4 + 2, v);
-          mem_store_u8(dst + i * 4 + 3, mem_load_u8(s + i * 2 + 1));
-        }
-      } else {
-        for (i = 0; i < n; i++) { paletteColor(mem_load_u8(s + i), layer, dst + i * 4); }
-      }
-    }
-
-    private function tilesetPixels(ts:AseTileset):ByteArray {
-      if (ts.rgba != null) { return ts.rgba; }
-      var n:int = ts.tileCount * ts.tileWidth * ts.tileHeight;
-      var out:ByteArray = new ByteArray();
-      out.length = n * 4;
-      if (ts.data != null) {
-        var l:AseLayer = new AseLayer();
-        imageToRgba(ts.data, n, l, out.pointer, 0);
-      }
-      ts.rgba = out;
-      return out;
-    }
-
-    private function tilemapPixels(cel:AseCel, layer:AseLayer):ByteArray {
-      var ts:AseTileset = tileset(layer.tileset);
-      var out:ByteArray = new ByteArray();
-      if (ts == null) { return out; }
-      var tw:int = ts.tileWidth;
-      var th:int = ts.tileHeight;
-      var w:int = cel.width * tw;
-      var h:int = cel.height * th;
-      out.length = w * h * 4;
-      var tiles:int = tilesetPixels(ts).pointer;
-      var map:int = cel.data.pointer;
-      for (var ty:int = 0; ty < cel.height; ty++) {
-        for (var tx:int = 0; tx < cel.width; tx++) {
-          var entry:uint = mem_load_i32(map + (ty * cel.width + tx) * 4);
-          var id:int = entry & cel.tileMask;
-          if (id <= 0 || id >= ts.tileCount) { continue; }
-          var fx:Boolean = (entry & cel.flipXMask) != 0;
-          var fy:Boolean = (entry & cel.flipYMask) != 0;
-          var fd:Boolean = (entry & cel.flipDiagonalMask) != 0;
-          for (var y:int = 0; y < th; y++) {
-            for (var x:int = 0; x < tw; x++) {
-              var sx:int = fx ? tw - 1 - x : x;
-              var sy:int = fy ? th - 1 - y : y;
-              if (fd) { var t:int = sx; sx = sy; sy = t; }
-              if (sx >= tw || sy >= th) { continue; }
-              mem_copy(out.pointer + ((ty * th + y) * w + tx * tw + x) * 4, tiles + ((id * th + sy) * tw + sx) * 4, 4);
-            }
-          }
-        }
-      }
-      return out;
-    }
-
-    /** Width of the pixel image of a cel (tilemap cels are measured in tiles). */
-    public function celWidth(cel:AseCel):int {
-      var src:AseCel = resolve(cel);
-      if (src == null) { return 0; }
-      if (src.type != AseCel.TILEMAP) { return src.width; }
-      var ts:AseTileset = tileset(AseLayer(layers[src.layer]).tileset);
-      return ts == null ? 0 : src.width * ts.tileWidth;
-    }
-
-    public function celHeight(cel:AseCel):int {
-      var src:AseCel = resolve(cel);
-      if (src == null) { return 0; }
-      if (src.type != AseCel.TILEMAP) { return src.height; }
-      var ts:AseTileset = tileset(AseLayer(layers[src.layer]).tileset);
-      return ts == null ? 0 : src.height * ts.tileHeight;
-    }
-
-    /**
-     * The frame composited to RGBA (straight alpha, width x height x 4 bytes). Hidden layers are skipped
-     * unless `includeHidden`; `only` (optional) is called with each layer and decides whether it is drawn.
-     */
-    public function renderFrame(index:int, includeHidden:Boolean = false, only:Function = null):ByteArray {
-      if (index < 0 || index >= frames.length) { throw new RangeError("frame " + index + " does not exist"); }
-      var out:ByteArray = new ByteArray();
-      out.length = width * height * 4;
-      var frame:AseFrame = frames[index];
-      var order:Array = [];
-      var i:int;
-      for (i = 0; i < frame.cels.length; i++) { order.push(frame.cels[i]); }
-      order.sort(function(a:AseCel, b:AseCel):Number {
-        var ka:int = a.layer + a.zIndex;
-        var kb:int = b.layer + b.zIndex;
-        return ka != kb ? ka - kb : a.zIndex - b.zIndex;
-      });
-      for (i = 0; i < order.length; i++) {
-        var cel:AseCel = order[i];
-        var layer:AseLayer = layers[cel.layer];
-        if (layer.isGroup) { continue; }
-        if (!includeHidden && !layerVisible(cel.layer)) { continue; }
-        if (only != null && !only(layer)) { continue; }
-        var src:AseCel = resolve(cel);
-        if (src == null) { continue; }
-        var pixels:ByteArray = celPixels(src);
-        var op:Number = (cel.opacity / 255) * layerOpacity(cel.layer);
-        draw(out, pixels, celWidth(src), celHeight(src), cel.x, cel.y, layer.blend, op);
-      }
-      return out;
-    }
-
-    private function draw(dst:ByteArray, img:ByteArray, w:int, h:int, ox:int, oy:int, mode:int, opacity:Number):void {
-      var d:int = dst.pointer;
-      var s:int = img.pointer;
-      for (var y:int = 0; y < h; y++) {
-        var dy:int = oy + y;
-        if (dy < 0 || dy >= height) { continue; }
-        for (var x:int = 0; x < w; x++) {
-          var dx:int = ox + x;
-          if (dx < 0 || dx >= width) { continue; }
-          var p:int = s + (y * w + x) * 4;
-          var a:int = mem_load_u8(p + 3);
-          if (a == 0) { continue; }
-          AseBlend.over(d + (dy * width + dx) * 4, mem_load_u8(p), mem_load_u8(p + 1), mem_load_u8(p + 2), a * opacity, mode);
-        }
-      }
-    }
-
-    /** The frame as a texture. */
-    public function texture(index:int, includeHidden:Boolean = false):Texture {
-      var pixels:ByteArray = renderFrame(index, includeHidden);
-      return new Texture(pixels.pointer, width, height);
-    }
-
-    /** All the frames laid out on one image, `columns` frames per row (about square by default). */
-    public function sheet(columns:int = 0, padding:int = 0):AseSheet {
-      var n:int = frames.length;
-      var cols:int = columns > 0 ? columns : Math.ceil(Math.sqrt(n));
-      var rows:int = Math.ceil(n / cols);
-      var cw:int = width + padding;
-      var ch:int = height + padding;
-      var sheet:AseSheet = new AseSheet(cols * cw + padding, rows * ch + padding);
-      for (var i:int = 0; i < n; i++) {
-        var x:int = padding + (i % cols) * cw;
-        var y:int = padding + int(i / cols) * ch;
-        sheet.put(renderFrame(i), width, height, x, y);
-        sheet.rects.push([x, y, width, height]);
-      }
-      return sheet;
     }
   }
 }
