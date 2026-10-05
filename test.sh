@@ -9,7 +9,7 @@ RT="$ROOT/bin/cherry"
 OUT=$(mktemp -d)
 fail=0
 
-for f in "$ROOT"/tests/*.as "$ROOT"/tests/errors/*.as; do
+for f in "$ROOT"/tests/*.as "$ROOT"/tests/valid/*.as "$ROOT"/tests/errors/*.as; do
   name=$(basename "$f")
   [ "$name" = "errors.as" ] && continue
   want=$(sed -n 's|^// error: ||p' "$f")
