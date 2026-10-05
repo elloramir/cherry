@@ -692,8 +692,7 @@ static unsigned char cg_box(Codegen *cg, Type *from) {
 static unsigned char cg_unbox(Codegen *cg, Type *to) {
   switch (to ? to->kind : TYPE_ANY) {
     case TYPE_BOOL:
-      cg_call(cg, cg->import_unbox_f64);
-      cg_convert(cg, WASM_F64, WASM_I32);
+      cg_call(cg, cg->import_truthy);
       return WASM_I32;
     case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER:
       cg_call(cg, cg->import_unbox_f64);
@@ -854,7 +853,7 @@ typedef struct { const char *native; const char *fn; const char *args; char ret;
 enum {
   HOOK_ALLOC, HOOK_RETAIN, HOOK_RELEASE, HOOK_FREE, HOOK_BOX_F64, HOOK_BOX_REF, HOOK_UNBOX_F64,
   HOOK_UNBOX_REF, HOOK_BOX_TAG, HOOK_TRUTHY, HOOK_VALUE_EQUAL, HOOK_VALUE_HASH, HOOK_STR_OF_BOX,
-  HOOK_NUMSTR, HOOK_HEAP_FREE, HOOK_COUNT
+  HOOK_NUMSTR, HOOK_HEAP_FREE, HOOK_ANY_TO_NUMBER, HOOK_LOOSE_EQ, HOOK_STRICT_EQ, HOOK_COUNT
 };
 static const HookDef hook_defs[HOOK_COUNT] = {
   { NULL, "gcAlloc", "i", 'i', 0 },
@@ -871,7 +870,10 @@ static const HookDef hook_defs[HOOK_COUNT] = {
   { "value_hash", "valueHash", "i", 'F' },
   { NULL, "strOfBox", "i", 'b', 1 },
   { NULL, "numStr", "F", 'b' },
-  { NULL, "heapFree", "i", 'v' }
+  { NULL, "heapFree", "i", 'v' },
+  { NULL, "anyToNumber", "i", 'F' },
+  { NULL, "looseEquals", "ii", 'b' },
+  { NULL, "strictEquals", "ii", 'b' }
 };
 
 static int cg_hook_id(String name) {
@@ -1042,7 +1044,15 @@ static void cg_inline_unbox_f64(Codegen *cg) {
   cg_get(cg, cg->cc_a); cg_load(cg, 0x28, 4, 2); cg_i32(cg, 1); cg_op(cg, 0x4D);
   cg_if_begin(cg);
   cg_get(cg, cg->cc_a); cg_load(cg, 0x2B, 8, 3); cg_set(cg, cg->scratch_f);
+  cg_op(cg, 0x05);
+  cg_get(cg, cg->cc_a);
+  cg_hook_plain(cg, HOOK_ANY_TO_NUMBER);
+  cg_set(cg, cg->scratch_f);
   cg_block_end(cg);
+  cg_op(cg, 0x05);
+  cg_get(cg, cg->cc_a);
+  cg_hook_plain(cg, HOOK_ANY_TO_NUMBER);
+  cg_set(cg, cg->scratch_f);
   cg_block_end(cg);
   cg_block_end(cg);
   cg_get(cg, cg->scratch_f);
@@ -2429,6 +2439,11 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       if (n->as.binary.op == TOK_AS) {
         Type *ct = (Type*) n->as.binary.right->stype;
         Type *lt0 = (Type*) n->as.binary.left->stype;
+        if (ct && ct->kind == TYPE_ANY) {
+          cg_expr(cg, n->as.binary.left);
+          if (lt0 && lt0->kind != TYPE_ANY) { cg_coerce_to(cg, lt0, &t_any); }
+          return WASM_I32;
+        }
         if (ct && ct->kind == TYPE_STRING && lt0) {
           if (lt0->kind == TYPE_STRING) { return cg_expr(cg, n->as.binary.left); }
           if (lt0->kind == TYPE_ANY) {
@@ -2484,6 +2499,16 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           if (n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SNE) { cg_op(cg, 0x45); }
           return WASM_I32;
         }
+      }
+      if ((n->as.binary.op == TOK_EQ || n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SEQ || n->as.binary.op == TOK_SNE) &&
+          n->as.binary.left->stype && n->as.binary.right->stype &&
+          ((Type*) n->as.binary.left->stype)->kind == TYPE_ANY && ((Type*) n->as.binary.right->stype)->kind == TYPE_ANY) {
+        int strict = n->as.binary.op == TOK_SEQ || n->as.binary.op == TOK_SNE;
+        cg_expr(cg, n->as.binary.left);
+        cg_expr(cg, n->as.binary.right);
+        cg_call(cg, CG_HOOK_BASE + (strict ? HOOK_STRICT_EQ : HOOK_LOOSE_EQ));
+        if (n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SNE) { cg_op(cg, 0x45); }
+        return WASM_I32;
       }
       if (cg_is_cmp(n->as.binary.op) && n->as.binary.left->stype && n->as.binary.right->stype &&
           (((Type*) n->as.binary.left->stype)->kind == TYPE_STRING ||

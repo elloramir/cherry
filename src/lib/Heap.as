@@ -333,4 +333,35 @@ package {
     }
     return b;
   }
+
+  /** Number(x) for an untyped value: numbers and booleans as they are, text parsed, null as 0, objects as NaN. */
+  internal function anyToNumber(p:int):Number {
+    var tag:Number = boxTag(p);
+    if (tag == 0 || tag == 1) { return unboxF64(p); }
+    if (tag == 2) {
+      var v:Number = mem_load_f64(p + 8);
+      if (int(v) == 0 || mem_load_i32(int(v) - 8) == 0) { return 0; }
+      return parseFloat(__addr_str(int(v)));
+    }
+    if (tag == 4) { return 0; }
+    return 0 / 0;
+  }
+
+  /** a == b for two untyped values: same kinds compare by value, text and numbers compare as numbers. */
+  internal function looseEquals(a:int, b:int):Boolean {
+    if (a == b) { return true; }
+    var ta:Number = boxTag(a);
+    var tb:Number = boxTag(b);
+    if (ta == 4 || tb == 4) { return valueIsNull(a) && valueIsNull(b); }
+    if (ta == tb) { return valueEqual(a, b); }
+    if (ta == 3 || tb == 3) { return false; }
+    return anyToNumber(a) == anyToNumber(b);
+  }
+
+  /** a === b for two untyped values: the kinds must match too. */
+  internal function strictEquals(a:int, b:int):Boolean {
+    if (a == b) { return true; }
+    if (boxTag(a) != boxTag(b)) { return false; }
+    return valueEqual(a, b);
+  }
 }

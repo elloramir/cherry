@@ -68,7 +68,7 @@ package {
       check("cel position", cel.x + "," + cel.y, "2,2");
       check("cel size", cel.width + "x" + cel.height, "4x4");
       check("cel data length", cel.data.length, 4 * 4 * 4);
-      check("cel pixel", bytes(cel.data).substr(0, 15), "200,50,50,255,200");
+      check("cel pixel", bytes(cel.data).substr(0, 17), "200,50,50,255,200");
       check("cel user data", cel.userData, "base cel");
       var raw:AseCel = AseFrame(ase.frames[0]).celOf(1);
       check("raw type", raw.type, AseCel.RAW);
