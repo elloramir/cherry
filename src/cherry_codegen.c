@@ -1943,6 +1943,22 @@ static Field* cg_find_gvar(Codegen *cg, String name) {
   return NULL;
 }
 
+/* Before a computed value (in local `tmp`) is stored into a field of the object in obj_tmp: keeps it alive and lets go of the old one. */
+static void cg_replace_ref(Codegen *cg, Type *ft, int tmp, int offset) {
+  if (!is_ref_type(ft)) { return; }
+  cg_get(cg, tmp);
+  cg_call(cg, cg->import_retain);
+  cg_op(cg, 0x1A);
+  cg_get(cg, cg->obj_tmp);
+  cg_field_load(cg, ft, offset);
+  cg_release_value(cg, ft);
+}
+
+/* A value stored into a `*` field or variable is boxed unless it already is a reference. */
+static void cg_coerce_into_any(Codegen *cg, Type *from, Type *to) {
+  if (to && to->kind == TYPE_ANY && from && from->kind != TYPE_ANY) { cg_coerce_to(cg, from, to); }
+}
+
 static unsigned char cg_expr_raw(Codegen *cg, Node *n);
 
 static unsigned char cg_expr(Codegen *cg, Node *n) {
@@ -2080,6 +2096,14 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           wt = cg_expr(cg, n->as.assign.value);
           cg_combine(cg, sf->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
           cg_set(cg, tmp);
+          if (is_ref_type(sf->type)) {
+            cg_get(cg, tmp);
+            cg_call(cg, cg->import_retain);
+            cg_op(cg, 0x1A);
+            cg_op(cg, 0x23);
+            wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
+            cg_release_value(cg, sf->type);
+          }
           cg_get(cg, tmp);
           cg_op(cg, 0x24);
           wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
@@ -2113,6 +2137,14 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             wt = cg_expr(cg, n->as.assign.value);
             cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
             cg_set(cg, tmp);
+            if (is_ref_type(f->type)) {
+              cg_get(cg, tmp);
+              cg_call(cg, cg->import_retain);
+              cg_op(cg, 0x1A);
+              cg_op(cg, 0x23);
+              wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
+              cg_release_value(cg, f->type);
+            }
             cg_get(cg, tmp);
             cg_op(cg, 0x24);
             wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
@@ -2126,6 +2158,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             cg_set(cg, cg->obj_tmp);
             if (!compound && is_ref_type(f->type)) {
               cg_expr(cg, n->as.assign.value);
+              cg_coerce_into_any(cg, (Type*) n->as.assign.value->stype, f->type);
               cg_set(cg, cg->vtmp2);
             cg_get(cg, cg->vtmp2);
             cg_call(cg, cg->import_retain);
@@ -2143,6 +2176,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             wt = cg_expr(cg, n->as.assign.value);
             cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
             cg_set(cg, tmp);
+            cg_replace_ref(cg, f->type, tmp, 12 + f->offset);
             cg_get(cg, cg->obj_tmp);
             cg_get(cg, tmp);
             cg_field_store(cg, f->type, 12 + f->offset);
@@ -2162,6 +2196,9 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
               cg_get(cg, tmp);
               cg_retain(cg);
               cg_op(cg, 0x1A);
+              cg_op(cg, 0x23);
+              wasm_buf_leb(&cg->cur->code, (uint32_t) gv->global_index);
+              cg_release_value(cg, gv->type);
             }
             cg_get(cg, tmp);
             cg_op(cg, 0x24);
@@ -2301,6 +2338,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           cg_expr(cg, target->as.member.obj);
           cg_set(cg, cg->obj_tmp);
           cg_expr(cg, n->as.assign.value);
+          cg_coerce_into_any(cg, (Type*) n->as.assign.value->stype, f->type);
           cg_set(cg, cg->scratch2);
           cg_get(cg, cg->scratch2);
           cg_call(cg, cg->import_retain);
@@ -2321,6 +2359,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         wt = cg_expr(cg, n->as.assign.value);
         cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
         cg_set(cg, tmp);
+        cg_replace_ref(cg, f->type, tmp, 12 + f->offset);
         cg_get(cg, cg->obj_tmp);
         cg_get(cg, tmp);
         cg_field_store(cg, f->type, 12 + f->offset);

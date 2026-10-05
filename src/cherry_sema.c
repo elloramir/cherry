@@ -1147,6 +1147,10 @@ static void sema_var(Sema *s, Node *n) {
       }
     }
     if (!d->as.vardecl.type.size) { t = init ? init : &t_unknown; }
+    if (!d->as.vardecl.type.size && s->self && s->fn_depth == 0) {
+      Field *cf = class_find_field(s->self, d->as.vardecl.name);
+      if (cf) { t = cf->type; }
+    }
     d->stype = t;
     {
       Symbol *sym = local_var(s, at_package_level(s) ? package_key(s, d->as.vardecl.name) : d->as.vardecl.name);
@@ -1324,7 +1328,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
         int j;
         for (j = 0; j < m->as.var.decls.count; j++) {
           Node *d = m->as.var.decls.items[j];
-          Type *ft = type_ref(s, d->as.vardecl.type);
+          Type *ft = d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_any;
           Field *fld;
           d->stype = ft;
           fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
@@ -2087,7 +2091,7 @@ static void structure_class(Sema *s, Node *n) {
           int j;
           for (j = 0; j < m->as.var.decls.count; j++) {
             Node *d = m->as.var.decls.items[j];
-            Type *ft = type_ref(s, d->as.vardecl.type);
+            Type *ft = d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_any;
             Field *fld;
             d->stype = ft;
             fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
