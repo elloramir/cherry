@@ -230,6 +230,7 @@ static Token scan_number(Lexer *lx, Token t) {
 static Token scan_string(Lexer *lx, Token t) {
   int quote = *lx->p++;
   while (*lx->p && *lx->p != quote) {
+    if (*lx->p == '\n') { return make(t, lx, TOK_ERROR); }
     if (*lx->p == '\\' && lx->p[1]) { lx->p++; }
     if (*lx->p == '\n') { lx->line++; }
     lx->p++;

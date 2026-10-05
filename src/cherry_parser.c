@@ -236,6 +236,7 @@ static NodeList parse_args(Parser *p) {
   while (!check(p, TOK_RPAREN)) {
     nodelist_push(p->arena, &l, parse_expr(p, PREC_ASSIGN));
     if (!match(p, TOK_COMMA)) { break; }
+    if (check(p, TOK_RPAREN)) { error(p, "expected an argument after ','"); }
   }
   expect(p, TOK_RPAREN, "')'");
   return l;
@@ -895,6 +896,8 @@ static NodeList parse_params(Parser *p) {
     if (match(p, TOK_ASSIGN)) { param->as.param.value = parse_expr(p, PREC_ASSIGN); }
     nodelist_push(p->arena, &l, param);
     if (!match(p, TOK_COMMA)) { break; }
+    if (param->as.param.rest) { error(p, "the rest parameter must be the last one"); }
+    if (check(p, TOK_RPAREN)) { error(p, "expected a parameter after ','"); }
   }
   expect(p, TOK_RPAREN, "')'");
   return l;

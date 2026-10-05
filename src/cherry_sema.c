@@ -773,12 +773,17 @@ static int types_compat(Type *a, Type *b) {
   if (a->kind == TYPE_ANY || b->kind == TYPE_ANY) { return 1; }
   if (a->kind == TYPE_NULL || b->kind == TYPE_NULL) { return 1; }
   if (a->kind == TYPE_BOOL) { return b->kind != TYPE_VOID; }
+  if (a->kind == TYPE_OBJECT || a == g_object_type) { return b->kind != TYPE_VOID; }
   if (a->kind == TYPE_CLASS && b->kind == TYPE_CLASS) {
-    if (a == g_object_type || class_is_a(b, a)) { return 1; }
+    if (class_is_a(b, a)) { return 1; }
     return string_equal_cstr(a->name, "Function") || string_equal_cstr(b->name, "Function");
   }
-  if (a->kind == TYPE_CLASS || a->kind == TYPE_OBJECT || a->kind == TYPE_FUNCTION) {
-    return b->kind == TYPE_CLASS || b->kind == TYPE_OBJECT || b->kind == TYPE_FUNCTION;
+  if (a->kind == TYPE_FUNCTION) {
+    return b->kind == TYPE_FUNCTION || b->kind == TYPE_OBJECT || (b->kind == TYPE_CLASS && string_equal_cstr(b->name, "Function"));
+  }
+  if (a->kind == TYPE_CLASS) {
+    if (b->kind == TYPE_FUNCTION) { return string_equal_cstr(a->name, "Function"); }
+    return b->kind == TYPE_ARRAY;
   }
   if (a->kind == TYPE_INT || a->kind == TYPE_UINT || a->kind == TYPE_NUMBER) {
     return b->kind == TYPE_INT || b->kind == TYPE_UINT || b->kind == TYPE_NUMBER;
@@ -1556,7 +1561,9 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_THIS:
       if (s->in_static && s->self) { sema_error(s, n, "'this' cannot be used in a static method"); }
       return s->self ? (s->self->value_of ? s->self->value_of : s->self) : &t_object;
-    case NODE_SUPER: return s->self ? s->self : &t_object;
+    case NODE_SUPER:
+      if (!s->self || s->in_static) { sema_error(s, n, "'super' can only be used in the methods of a class"); }
+      return s->self ? s->self : &t_object;
     case NODE_IDENT: {
       int in_callee = s->in_callee;
       Symbol *sym = lookup(s, n->as.ident.name);
@@ -1787,6 +1794,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         if (sym && sym->kind == SYM_FUNC) { decl = sym->decl; }
       } else if (n->as.call.callee->type == NODE_SUPER) {
         Type *sup = s->self ? s->self->info->super : NULL;
+        if (s->self && !s->in_ctor && !s->in_static) { sema_error(s, n, "super(...) can only be called from a constructor"); }
         Method *cm = sup && sup->info ? find_constructor(sup) : NULL;
         if (cm && cm->owner == sup) { decl = cm->decl; }
       } else if (n->as.call.callee->type == NODE_MEMBER) {
@@ -1893,7 +1901,12 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         if (t->kind == TYPE_ANY && types_numeric(e)) { return &t_number; }
         if (e->kind == TYPE_ANY && types_numeric(t)) { return &t_number; }
         if (t->kind == TYPE_ANY || e->kind == TYPE_ANY) { return &t_any; }
-        return e;
+        if (t == e) { return t; }
+        if (t->kind == TYPE_CLASS && e->kind == TYPE_CLASS) {
+          if (class_is_a(t, e)) { return e; }
+          if (class_is_a(e, t)) { return t; }
+        }
+        return &t_any;
       }
     case NODE_SEQ:
       {
@@ -2357,8 +2370,31 @@ static void validate_header(Sema *s, Type *ct) {
 }
 
 /* A class that is its own ancestor: reported once and cut so later passes terminate. */
+static int iface_reaches(Type *from, Type *target, int depth) {
+  int i;
+  if (!from || !from->info || depth > 64) { return 0; }
+  for (i = 0; i < from->info->iface_count; i++) {
+    Type *it = from->info->ifaces[i];
+    if (it == target || iface_reaches(it, target, depth + 1)) { return 1; }
+  }
+  return 0;
+}
+
 static void break_cycles(Sema *s) {
   int i;
+  for (i = 0; i < s->type_count; i++) {
+    Type *ct = s->types[i];
+    int k;
+    if (!ct->info || !ct->info->node) { continue; }
+    for (k = 0; k < ct->info->iface_count; k++) {
+      Type *it = ct->info->ifaces[k];
+      if (it == ct || iface_reaches(it, ct, 0)) {
+        sema_error(s, ct->info->node, "'%s' extends itself through its interfaces", ct->name.c_str);
+        ct->info->iface_count = 0;
+        break;
+      }
+    }
+  }
   for (i = 0; i < s->type_count; i++) {
     Type *ct = s->types[i];
     Type *c;
