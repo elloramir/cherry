@@ -153,6 +153,7 @@ typedef struct Sema {
   int in_decl;
   int in_static;
   int in_ctor;
+  int in_assign_target;
   PendingInst *pending;
   int npending;
   int cpending;
@@ -978,6 +979,28 @@ static int cb_has_value_return(Node *n, void *ud) {
   return 0;
 }
 
+typedef struct DefaultCheck {
+  Node *fn;
+  int bad;
+} DefaultCheck;
+
+static int cb_default_const(Node *n, void *ud) {
+  DefaultCheck *dc = ud;
+  int i;
+  switch (n->type) {
+    case NODE_CALL: case NODE_NEW: case NODE_FUNCTION: case NODE_ASSIGN: case NODE_UPDATE: case NODE_ARRAY: case NODE_OBJECT:
+      dc->bad = 1;
+      return 1;
+    case NODE_IDENT:
+      for (i = 0; i < dc->fn->as.function.params.count; i++) {
+        if (string_equal(dc->fn->as.function.params.items[i]->as.param.name, n->as.ident.name)) { dc->bad = 1; }
+      }
+      return 0;
+    default:
+      return 0;
+  }
+}
+
 static void sema_function(Sema *s, Node *n) {
   Type *ret = type_ref(s, n->as.function.rettype);
   Type *saved_ret = s->ret;
@@ -1005,7 +1028,13 @@ static void sema_function(Sema *s, Node *n) {
     Type *pt = p->as.param.rest ? type_ref(s, GetStr("Array")) : type_ref(s, p->as.param.type);
     p->stype = pt;
     if (p->as.param.value) {
-      Type *vt = sema_expr(s, p->as.param.value);
+      Type *vt;
+      DefaultCheck dc;
+      dc.fn = n;
+      dc.bad = 0;
+      ast_walk(p->as.param.value, cb_default_const, &dc);
+      if (dc.bad) { sema_error(s, p, "the default value of '%s' must be a constant", p->as.param.name.c_str); }
+      vt = sema_expr(s, p->as.param.value);
       seen_default = 1;
       if (p->as.param.type.size && !types_compat(pt, vt)) {
         sema_error(s, p, "the default value of '%s' is a '%s', not a '%s'", p->as.param.name.c_str, vt->name.c_str, pt->name.c_str);
@@ -1033,6 +1062,9 @@ static void sema_function(Sema *s, Node *n) {
 
 static void sema_var(Sema *s, Node *n) {
   int i;
+  if (s->fn_depth > 0 && (n->as.var.flags & (MOD_PUBLIC | MOD_PRIVATE | MOD_PROTECTED | MOD_INTERNAL | MOD_STATIC | MOD_FINAL | MOD_OVERRIDE))) {
+    sema_error(s, n, "a variable declared inside a function cannot have modifiers");
+  }
   for (i = 0; i < n->as.var.decls.count; i++) {
     Node *d = n->as.var.decls.items[i];
     Type *t = type_ref(s, d->as.vardecl.type);
@@ -1273,6 +1305,10 @@ static void sema_decl(Sema *s, Node *n) {
               st->type != NODE_FUNCTION && st->type != NODE_VAR) {
             sema_error(s, st, "only definitions can appear directly in a package");
           }
+          if (!s->in_lib && ((st->type == NODE_FUNCTION && (st->as.function.flags & (MOD_PRIVATE | MOD_PROTECTED))) ||
+              (st->type == NODE_VAR && (st->as.var.flags & (MOD_PRIVATE | MOD_PROTECTED))))) {
+            sema_error(s, st, "a definition directly in a package must be public or internal");
+          }
           sema_decl(s, st);
         }
       }
@@ -1300,12 +1336,17 @@ static void sema_decl(Sema *s, Node *n) {
       }
       break;
     case NODE_CLASS:
+      if (s->self || s->fn_depth > 0) { sema_error(s, n, "classes cannot be nested"); }
       sema_class(s, n, 0);
       break;
     case NODE_INTERFACE:
+      if (s->self || s->fn_depth > 0) { sema_error(s, n, "interfaces cannot be nested"); }
       sema_class(s, n, 1);
       break;
     case NODE_FUNCTION:
+      if (s->fn_depth > 0 && (n->as.function.flags & (MOD_PUBLIC | MOD_PRIVATE | MOD_PROTECTED | MOD_INTERNAL | MOD_STATIC | MOD_FINAL | MOD_OVERRIDE))) {
+        sema_error(s, n, "a function declared inside another function cannot have modifiers");
+      }
       if (n->as.function.name.size && !n->is_closure) {
         declare(s, n->as.function.name, SYM_FUNC,
           type_ref(s, n->as.function.rettype), n, n->as.function.flags);
@@ -1642,6 +1683,11 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           return g->type;
         }
       }
+      if (!s->in_assign_target && class_find_accessor(look, n->as.member.name, MOD_SET) &&
+          !class_find_field(o, n->as.member.name)) {
+        sema_error(s, n, "the property '%s' is write-only", n->as.member.name.c_str);
+        return &t_unknown;
+      }
       {
         Method *m = class_find_method(look, n->as.member.name);
         if (m) {
@@ -1752,6 +1798,15 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           check_rest_siblings(s, n, vc ? vc : ot, m);
         }
       }
+      if (n->as.call.callee->type == NODE_MEMBER) {
+        Type *ot = (Type*) n->as.call.callee->as.member.obj->stype;
+        Type *vc = ot ? value_class(s, ot) : NULL;
+        Method *g = ot ? class_find_accessor(vc ? vc : ot, n->as.call.callee->as.member.name, MOD_GET) : NULL;
+        if (g && g->type && g->type->kind != TYPE_FUNCTION && g->type->kind != TYPE_ANY && g->type->kind != TYPE_UNKNOWN &&
+            g->type != g_object_type && g->type->kind != TYPE_OBJECT) {
+          sema_error(s, n, "'%s' is a property of type '%s', not a function", n->as.call.callee->as.member.name.c_str, g->type->name.c_str);
+        }
+      }
       if (decl) {
         validate_call(s, n, &n->as.call.args, decl);
         if (t != &t_unknown) { return t; }
@@ -1814,8 +1869,12 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return &t_any;
     }
     case NODE_ASSIGN: {
-      Type *target = sema_expr(s, n->as.assign.target);
-      Type *value = sema_expr(s, n->as.assign.value);
+      Type *target;
+      Type *value;
+      s->in_assign_target = n->as.assign.op == TOK_ASSIGN;
+      target = sema_expr(s, n->as.assign.target);
+      s->in_assign_target = 0;
+      value = sema_expr(s, n->as.assign.value);
       check_assignable(s, n->as.assign.target);
       if (n->as.assign.op == TOK_ASSIGN && !types_compat(target, value)) {
         sema_error(s, n, "cannot assign '%s' to '%s'",
@@ -2107,11 +2166,23 @@ static int is_constructor_of(Type *ct, Method *m) {
   return string_equal(m->name, ct->name);
 }
 
+static int visibility_count(int flags) {
+  int n = 0;
+  if (flags & MOD_PUBLIC) { n++; }
+  if (flags & MOD_PRIVATE) { n++; }
+  if (flags & MOD_PROTECTED) { n++; }
+  if (flags & MOD_INTERNAL) { n++; }
+  return n;
+}
+
 static void validate_members(Sema *s, Type *ct) {
   ClassInfo *ci = ct->info;
   int i, j;
   for (i = 0; i < ci->field_count; i++) {
     Field *a = &ci->fields[i];
+    if (visibility_count(a->flags) > 1) { sema_error(s, a->decl ? a->decl : ci->node, "'%s' has more than one access modifier", a->name.c_str); }
+    if (a->flags & MOD_FINAL) { sema_error(s, a->decl ? a->decl : ci->node, "'final' cannot be used on the variable '%s'", a->name.c_str); }
+    if (a->flags & MOD_DYNAMIC) { sema_error(s, a->decl ? a->decl : ci->node, "'dynamic' can only be used on classes"); }
     for (j = i + 1; j < ci->field_count; j++) {
       if (string_equal(a->name, ci->fields[j].name)) {
         sema_error(s, ci->node, "duplicate definition of '%s' in class '%s'", a->name.c_str, ct->name.c_str);
@@ -2137,6 +2208,11 @@ static void validate_members(Sema *s, Type *ct) {
       sema_error(s, b->decl, "duplicate definition of '%s' in class '%s'", a->name.c_str, ct->name.c_str);
     }
     if (!a->decl) { continue; }
+    if (visibility_count(a->flags) > 1) { sema_error(s, a->decl, "'%s' has more than one access modifier", a->name.c_str); }
+    if (a->flags & MOD_DYNAMIC) { sema_error(s, a->decl, "'dynamic' can only be used on classes"); }
+    if ((a->flags & MOD_NATIVE) && a->decl->as.function.body && !s->in_lib) { sema_error(s, a->decl, "the native function '%s' cannot have a body", a->name.c_str); }
+    if (is_constructor_of(ct, a) && (a->flags & MOD_OVERRIDE)) { sema_error(s, a->decl, "a constructor cannot be marked override"); }
+    if (ci->is_interface && is_constructor_of(ct, a)) { sema_error(s, a->decl, "an interface cannot have a constructor"); }
     if (is_constructor_of(ct, a) && (a->flags & (MOD_PRIVATE | MOD_PROTECTED | MOD_INTERNAL)) && !(a->flags & (MOD_GET | MOD_SET))) {
       sema_error(s, a->decl, "a constructor can only be declared public");
     }
@@ -2238,6 +2314,11 @@ static void validate_header(Sema *s, Type *ct) {
   ClassInfo *ci = ct->info;
   Node *n = ci->node;
   int i;
+  {
+    int cf = n->type == NODE_INTERFACE ? n->as.interface_.flags : n->as.class_.flags;
+    if (cf & (MOD_PRIVATE | MOD_PROTECTED)) { sema_error(s, n, "'%s' must be public or internal", ct->name.c_str); }
+    if (visibility_count(cf) > 1) { sema_error(s, n, "'%s' has more than one access modifier", ct->name.c_str); }
+  }
   if (ci->is_interface) {
     for (i = 0; i < ci->iface_count; i++) {
       if (ci->ifaces[i]->info && !ci->ifaces[i]->info->is_interface && ci->ifaces[i]->declared) {

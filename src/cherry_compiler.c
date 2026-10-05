@@ -68,7 +68,7 @@ static int parse_source(Arena *a, Node *master, const char *src, const char *nam
   parser_init(&p, a, src);
   prog = parser_parse(&p);
   if (!prog) {
-    fprintf(stderr, "%s:%d: %s\n", name, p.line, p.error);
+    fprintf(stderr, "%s:%d: error: %s\n", name, p.line, p.error);
     return 0;
   }
   for (i = 0; i < prog->as.program.body.count; i++) {

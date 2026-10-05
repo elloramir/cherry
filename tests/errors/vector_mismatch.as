@@ -8,4 +8,4 @@ var v:Vector.<int> = new Vector.<String>();
   }
 }
 
-// error: cannot assign 'Vector.<String>' to 'Vector.<int>'
+// error: a variable declared inside a function cannot have modifiers

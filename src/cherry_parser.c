@@ -658,6 +658,7 @@ static Node* parse_try(Parser *p) {
     nodelist_push(p->arena, &n->as.try_.catches, c);
   }
   if (match(p, TOK_FINALLY)) { n->as.try_.finally_ = parse_block(p); }
+  if (n->as.try_.catches.count == 0 && !n->as.try_.finally_) { error(p, "a try needs a catch or a finally"); }
   return n;
 }
 
