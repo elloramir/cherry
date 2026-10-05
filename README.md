@@ -1,8 +1,8 @@
 # Cherry 🍒
 
-Cherry is **ActionScript 3, minus the Adobe toolchain**: a compiler that turns `.as` files into WebAssembly, a small runtime to run them
-with a window and a GPU, and its own standard library. The language is a superset of AS3 (classes, interfaces, closures, `Vector.<T>`,
-`RegExp`, exceptions, getters and setters, ...); the Flash packages are deliberately not part of it.
+Cherry is **ActionScript 3, minus the Adobe toolchain**: a compiler that turns `.as` files into WebAssembly, a small runtime to run them, and its
+own standard library. The language is a superset of AS3 (classes, interfaces, closures, `Vector.<T>`, `RegExp`, exceptions, getters and setters, ...);
+the Flash packages are deliberately left out.
 
 It is made for games: write them the way you used to, build a single executable, and distribute it without depending on an old ecosystem.
 
