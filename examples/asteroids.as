@@ -233,7 +233,7 @@ package {
     }
 
     public function tick():void {
-      var dt:Number = 1.0 / 60.0;
+      var dt:Number = this.deltaTime();
       if (dt > 0.05) { dt = 0.05; }
       update(dt);
       render();

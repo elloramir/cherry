@@ -144,6 +144,14 @@ static const char* win_height(IM3Runtime runtime, IM3ImportContext _ctx, uint64_
   m3ApiReturn(H.object && sapp_isvalid() ? (double) sapp_height() : (double) H.height);
 }
 
+static const char* win_delta_time(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, self);
+  double dt = sapp_isvalid() ? sapp_frame_duration() : 0.0;
+  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiReturn(dt > 0.0 ? dt : 1.0 / 60.0);
+}
+
 static const char* sys_key_down(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
   m3ApiGetArg(double, code);
@@ -174,6 +182,7 @@ static void desktop_window_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
     { "open", "v(iiFF)", win_open }, { "close", "v(i)", win_close },
     { "width", "F(i)", win_width }, { "height", "F(i)", win_height },
+    { "deltaTime", "F(i)", win_delta_time },
     { "isKeyDown", "i(F)", sys_key_down },
     { "x", "F()", sys_mouse_x }, { "y", "F()", sys_mouse_y },
     { "isButtonDown", "i(F)", sys_mouse_button },

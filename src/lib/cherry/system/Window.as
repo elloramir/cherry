@@ -31,6 +31,8 @@ package cherry.system {
     public native function width():int;
     /** Client height in pixels. */
     public native function height():int;
+    /** Seconds the last frame took; scale movement by it so speed does not depend on the refresh rate. */
+    public native function deltaTime():Number;
 
     /** Called once after the window is created. */
     public function onInit():void {}

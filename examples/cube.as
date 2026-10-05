@@ -37,7 +37,7 @@ package {
     }
 
     public function onFrame():void {
-      var dt:Number = 1.0 / 60.0;
+      var dt:Number = this.deltaTime();
       if (dt > 0.05) { dt = 0.05; }
       if (Keyboard.isKeyDown(Keyboard.LEFT)) { angle -= 120 * dt; }
       else if (Keyboard.isKeyDown(Keyboard.RIGHT)) { angle += 120 * dt; }
