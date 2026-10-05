@@ -43,7 +43,7 @@ package {
       var out:String = "\"";
       var i:int = 0;
       while (i < s.length) {
-        var c:int = str_charCodeAt(s, i);
+        var c:int = s.charCodeAt(i);
         if (c == 34) { out += "\\\""; }
         else if (c == 92) { out += "\\\\"; }
         else if (c == 10) { out += "\\n"; }
@@ -52,11 +52,11 @@ package {
         else if (c == 8) { out += "\\b"; }
         else if (c == 12) { out += "\\f"; }
         else if (c < 32) {
-          var hex:String = num_toString(c, 16);
+          var hex:String = c.toString(16);
           while (hex.length < 4) { hex = "0" + hex; }
           out += "\\u" + hex;
         }
-        else { out += str_charAt(s, i); }
+        else { out += s.charAt(i); }
         i += 1;
       }
       return out + "\"";
@@ -134,7 +134,7 @@ package {
 
     private function skipSpace():void {
       while (pos < text.length) {
-        var c:int = str_charCodeAt(text, pos);
+        var c:int = text.charCodeAt(pos);
         if (c == 32 || c == 9 || c == 10 || c == 13) { pos += 1; } else { break; }
       }
     }
@@ -142,24 +142,24 @@ package {
     private function readValue():* {
       skipSpace();
       if (pos >= text.length) { fail("unexpected end"); }
-      var c:int = str_charCodeAt(text, pos);
+      var c:int = text.charCodeAt(pos);
       if (c == 123) { return readObject(); }
       if (c == 91) { return readArray(); }
       if (c == 34) { return readString(); }
-      if (c == 116 && str_substr(text, pos, 4) == "true") { pos += 4; return true; }
-      if (c == 102 && str_substr(text, pos, 5) == "false") { pos += 5; return false; }
-      if (c == 110 && str_substr(text, pos, 4) == "null") { pos += 4; return null; }
+      if (c == 116 && text.substr(pos, 4) == "true") { pos += 4; return true; }
+      if (c == 102 && text.substr(pos, 5) == "false") { pos += 5; return false; }
+      if (c == 110 && text.substr(pos, 4) == "null") { pos += 4; return null; }
       return readNumber();
     }
 
     private function readNumber():Number {
       var start:int = pos;
       while (pos < text.length) {
-        var c:int = str_charCodeAt(text, pos);
+        var c:int = text.charCodeAt(pos);
         if ((c >= 48 && c <= 57) || c == 45 || c == 43 || c == 46 || c == 101 || c == 69) { pos += 1; } else { break; }
       }
       if (pos == start) { fail("unexpected character"); }
-      return parseFloat(str_substring(text, start, pos));
+      return parseFloat(text.substring(start, pos));
     }
 
     private function readString():String {
@@ -167,24 +167,24 @@ package {
       var out:String = "";
       while (true) {
         if (pos >= text.length) { fail("unterminated string"); }
-        var c:int = str_charCodeAt(text, pos);
+        var c:int = text.charCodeAt(pos);
         if (c == 34) { pos += 1; break; }
         if (c == 92) {
           pos += 1;
-          var e:String = str_charAt(text, pos);
+          var e:String = text.charAt(pos);
           if (e == "n") { out += "\n"; }
           else if (e == "t") { out += "\t"; }
           else if (e == "r") { out += "\r"; }
           else if (e == "b") { out += "\b"; }
           else if (e == "f") { out += "\f"; }
           else if (e == "u") {
-            out += str_fromCode(parseInt(str_substr(text, pos + 1, 4), 16));
+            out += String.fromCode(parseInt(text.substr(pos + 1, 4), 16));
             pos += 4;
           }
           else { out += e; }
           pos += 1;
         } else {
-          out += str_charAt(text, pos);
+          out += text.charAt(pos);
           pos += 1;
         }
       }
@@ -195,11 +195,11 @@ package {
       pos += 1;
       var out:Array = new Array();
       skipSpace();
-      if (str_charCodeAt(text, pos) == 93) { pos += 1; return out; }
+      if (text.charCodeAt(pos) == 93) { pos += 1; return out; }
       while (true) {
         out.push(readValue());
         skipSpace();
-        var c:int = str_charCodeAt(text, pos);
+        var c:int = text.charCodeAt(pos);
         pos += 1;
         if (c == 93) { break; }
         if (c != 44) { fail("expected , or ]"); }
@@ -211,17 +211,17 @@ package {
       pos += 1;
       var out:Object = new Object();
       skipSpace();
-      if (str_charCodeAt(text, pos) == 125) { pos += 1; return out; }
+      if (text.charCodeAt(pos) == 125) { pos += 1; return out; }
       while (true) {
         skipSpace();
-        if (str_charCodeAt(text, pos) != 34) { fail("expected a string key"); }
+        if (text.charCodeAt(pos) != 34) { fail("expected a string key"); }
         var key:String = readString();
         skipSpace();
-        if (str_charCodeAt(text, pos) != 58) { fail("expected :"); }
+        if (text.charCodeAt(pos) != 58) { fail("expected :"); }
         pos += 1;
         out.__setKey(key, readValue());
         skipSpace();
-        var c:int = str_charCodeAt(text, pos);
+        var c:int = text.charCodeAt(pos);
         pos += 1;
         if (c == 125) { break; }
         if (c != 44) { fail("expected , or }"); }

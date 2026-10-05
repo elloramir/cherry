@@ -299,6 +299,29 @@ static CGLocal* cg_local(Codegen *cg, String name) {
   return NULL;
 }
 
+/* Class holding the methods of a built-in value type, if the library declares one. */
+static Type* cg_value_class(Codegen *cg, Type *t) {
+  int k, want;
+  if (!t) { return NULL; }
+  switch (t->kind) {
+    case TYPE_STRING: want = TYPE_STRING; break;
+    case TYPE_BOOL: want = TYPE_BOOL; break;
+    case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER: want = TYPE_NUMBER; break;
+    case TYPE_FUNCTION: want = TYPE_FUNCTION; break;
+    default: return NULL;
+  }
+  for (k = 0; k < cg->nfuncs; k++) {
+    Type *o = cg->funcs[k].owner;
+    if (o && o->value_of && o->value_of->kind == want) { return o; }
+  }
+  return NULL;
+}
+
+/* `this` of a method is a pointer, except in the classes of the value types. */
+static unsigned char cg_this_wtype(Type *owner) {
+  return owner && owner->value_of ? wasm_type_of(owner->value_of) : WASM_I32;
+}
+
 static int cg_is_class_ref(Codegen *cg, Node *obj) {
   if (obj->type != NODE_IDENT) { return 0; }
   if (cg_local(cg, obj->as.ident.name)) { return 0; }
@@ -1223,7 +1246,7 @@ static int cg_is_closure_call(Codegen *cg, Node *n) {
       Type *ot = (Type*) callee->as.member.obj->stype;
       Field *f;
       if (callee->as.member.obj->type == NODE_SUPER || !ot) { return 0; }
-      if ((ot->kind == TYPE_FUNCTION || ot->kind == TYPE_ANY) && string_equal_cstr(callee->as.member.name, "call")) { return 1; }
+      if (ot->kind == TYPE_ANY && string_equal_cstr(callee->as.member.name, "call")) { return 1; }
       if (ot->kind == TYPE_STRING) { return 0; }
       if (ot->kind == TYPE_ANY) {
         /* a method of some class, or else a function stored in a property */
@@ -1254,8 +1277,7 @@ static unsigned char cg_closure_call(Codegen *cg, Node *n) {
   int argc = n->as.call.args.count;
   int skip = 0;
   if (callee->type == NODE_MEMBER && callee->as.member.obj->stype &&
-      (((Type*) callee->as.member.obj->stype)->kind == TYPE_FUNCTION ||
-       ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) &&
+      ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY &&
       string_equal_cstr(callee->as.member.name, "call")) {
     /* f.call(thisArg, a, b): the closure keeps its own `this`. */
     callee = callee->as.member.obj;
@@ -1354,7 +1376,7 @@ static void cg_accessor_vcall(Codegen *cg, Method *m, int recv_local) {
   int np = 1, i, ti;
   int has_result = 0;
   unsigned char result = 0;
-  if ((m->flags & MOD_STATIC) || m->slot < 0 || !m->decl) { cg_call(cg, m->func_index); return; }
+  if ((m->flags & MOD_STATIC) || m->slot < 0 || !m->decl || (m->owner && m->owner->value_of)) { cg_call(cg, m->func_index); return; }
   params[0] = WASM_I32;
   for (i = 0; i < m->decl->as.function.params.count && np < 16; i++) {
     params[np++] = wasm_type_from_name(m->decl->as.function.params.items[i]->as.param.type);
@@ -1916,11 +1938,16 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         }
       }
       if (cg_is_cmp(n->as.binary.op) && n->as.binary.left->stype && n->as.binary.right->stype &&
-          ((Type*) n->as.binary.left->stype)->kind == TYPE_STRING &&
-          ((Type*) n->as.binary.right->stype)->kind == TYPE_STRING) {
+          (((Type*) n->as.binary.left->stype)->kind == TYPE_STRING ||
+           ((Type*) n->as.binary.right->stype)->kind == TYPE_STRING) &&
+          (((Type*) n->as.binary.left->stype)->kind == TYPE_STRING || ((Type*) n->as.binary.left->stype)->kind == TYPE_ANY) &&
+          (((Type*) n->as.binary.right->stype)->kind == TYPE_STRING || ((Type*) n->as.binary.right->stype)->kind == TYPE_ANY)) {
+        /* a string against a string, or against an untyped value (converted to text) */
         TokenType sop = n->as.binary.op;
         cg_expr(cg, n->as.binary.left);
+        if (((Type*) n->as.binary.left->stype)->kind == TYPE_ANY) { cg_call(cg, cg->import_str_of_box); }
         cg_expr(cg, n->as.binary.right);
+        if (((Type*) n->as.binary.right->stype)->kind == TYPE_ANY) { cg_call(cg, cg->import_str_of_box); }
         if (sop == TOK_EQ || sop == TOK_SEQ || sop == TOK_NE || sop == TOK_SNE) {
           cg_call(cg, cg->import_str_eq);
           if (sop == TOK_NE || sop == TOK_SNE) { cg_op(cg, 0x45); }
@@ -2189,45 +2216,15 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return WASM_I32;
         }
       }
-      if (callee->type == NODE_MEMBER && callee->as.member.obj->type == NODE_IDENT &&
-          string_equal_cstr(callee->as.member.obj->as.ident.name, "String") &&
-          !cg_local(cg, callee->as.member.obj->as.ident.name)) {
-        char buf[128];
-        int sfi;
-        snprintf(buf, sizeof(buf), "String_%.100s", callee->as.member.name.c_str);
-        sfi = cg_func_index(cg, NULL, string_from_parts(buf, strlen(buf)));
-        if (sfi >= 0) {
-          cg_emit_args(cg, &n->as.call.args, cg_func_decl(cg, sfi));
-          return cg_call_typed(cg, sfi, (Type*) n->stype);
-        }
-      }
       if (callee->type == NODE_MEMBER) {
-        Type *ot = (Type*) callee->as.member.obj->stype;
-        if (ot && (ot->kind == TYPE_STRING || ot->kind == TYPE_INT || ot->kind == TYPE_UINT ||
-                   ot->kind == TYPE_NUMBER)) {
-          char buf[128];
-          int fi;
-          snprintf(buf, sizeof(buf), "%s_%.100s", ot->kind == TYPE_STRING ? "str" : "num",
-            callee->as.member.name.c_str);
-          fi = cg_func_index(cg, NULL, string_from_parts(buf, strlen(buf)));
-          if (fi >= 0) {
-            Node *d = cg_func_decl(cg, fi);
-            int np = d ? d->as.function.params.count : 0;
-            int i;
-            cg_expr(cg, callee->as.member.obj);
-            for (i = 0; i < n->as.call.args.count && i + 1 < np; i++) {
-              Node *a = n->as.call.args.items[i];
-              cg_expr(cg, a);
-              if (d) { cg_coerce_to(cg, (Type*) a->stype, (Type*) d->as.function.params.items[i + 1]->stype); }
-            }
-            for (i = n->as.call.args.count + 1; i < np; i++) {
-              Node *pp = d->as.function.params.items[i];
-              if (pp->as.param.value) { cg_expr(cg, pp->as.param.value); }
-              else if (wasm_type_from_name(pp->as.param.type) == WASM_F64) { cg_f64(cg, 0); }
-              else { cg_i32(cg, 0); }
-            }
-            return cg_call_typed(cg, fi, d ? (Type*) d->stype : NULL);
-          }
+        /* a method of a built-in value type: a direct call with the value as `this` */
+        Type *vc = cg_value_class(cg, (Type*) callee->as.member.obj->stype);
+        Method *vm = vc ? class_find_method(vc, callee->as.member.name) : NULL;
+        int vfi = vm ? (vm->func_index >= 0 ? vm->func_index : cg_func_index(cg, vm->owner, vm->name)) : -1;
+        if (vm && !(vm->flags & MOD_STATIC) && vfi >= 0) {
+          cg_expr(cg, callee->as.member.obj);
+          cg_emit_args(cg, &n->as.call.args, vm->decl);
+          return cg_call_typed(cg, vfi, vm->type);
         }
       }
       if (n->is_cast && callee->type == NODE_IDENT) {
@@ -2312,8 +2309,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         return WASM_I32;
       }
       if (callee->type == NODE_MEMBER && callee->as.member.obj->stype &&
-          (((Type*) callee->as.member.obj->stype)->kind == TYPE_FUNCTION ||
-           ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) &&
+          ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY &&
           string_equal_cstr(callee->as.member.name, "apply")) {
         int ai = cg_func_index(cg, NULL, GetStr("__apply"));
         cg_expr(cg, callee->as.member.obj);
@@ -2434,7 +2430,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             cg_emit_args(cg, &n->as.call.args, m->decl);
             return cg_call_typed(cg, sfi, m->type);
           }
-          if (m && cg->self->info && cg->self->info->vtable_size > 0) {
+          if (m && cg->self->info && cg->self->info->vtable_size > 0 && !cg->self->value_of) {
             return cg_dyn_call(cg, NULL, &n->as.call.args, m);
           }
         }
@@ -2467,11 +2463,13 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return cg_call_typed(cg, sg->func_index, sg->type);
         }
       }
-      if (n->as.member.obj->type == NODE_IDENT && !cg_local(cg, n->as.member.obj->as.ident.name)) {
-        double cv;
-        if (builtin_const(n->as.member.obj->as.ident.name, n->as.member.name, &cv)) {
-          cg_f64(cg, cv);
-          return WASM_F64;
+      {
+        Type *vc = cg_value_class(cg, ot);
+        Method *vg = vc ? class_find_accessor(vc, n->as.member.name, MOD_GET) : NULL;
+        int vgi = vg ? (vg->func_index >= 0 ? vg->func_index : cg_func_index(cg, vg->owner, vg->name)) : -1;
+        if (vg && vgi >= 0) {
+          cg_expr(cg, n->as.member.obj);
+          return cg_call_typed(cg, vgi, vg->type);
         }
       }
       if (cg_is_class_ref(cg, n->as.member.obj)) {
@@ -2505,11 +2503,6 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       }
       cg_expr(cg, n->as.member.obj);
       f = class_find_field(ot, n->as.member.name);
-      if (ot && ot->kind == TYPE_STRING && string_equal_cstr(n->as.member.name, "length")) {
-        cg_call(cg, cg->import_strlen);
-        cg_op(cg, 0xB7);
-        return WASM_F64;
-      }
       if (f) {
         if (cg_needs_null_check(n->as.member.obj)) { cg_null_check(cg); }
         cg_field_load(cg, f->type, 12 + f->offset);
@@ -3351,7 +3344,7 @@ static int cg_declare(Codegen *cg, Node *fn, Type *owner, const char *export_nam
   int type_idx;
   int has_this = owner && !(fn->as.function.flags & MOD_STATIC) ? 1 : 0;
   int i;
-  if (has_this) { params[nparams++] = WASM_I32; }
+  if (has_this) { params[nparams++] = cg_this_wtype(owner); }
   for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
     Node *p = fn->as.function.params.items[i];
     params[nparams++] = wasm_type_from_name(p->as.param.type);
@@ -3456,7 +3449,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
   int has_this = owner && !(fn->as.function.flags & MOD_STATIC) ? 1 : 0;
   int i;
 
-  if (has_this) { params[nparams++] = WASM_I32; }
+  if (has_this) { params[nparams++] = cg_this_wtype(owner); }
   for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
     params[nparams++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
   }
@@ -3477,7 +3470,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     }
     cg->locals[cg->nlocals].name = GetStr("this");
     cg->locals[cg->nlocals].index = 0;
-    cg->locals[cg->nlocals].wtype = WASM_I32;
+    cg->locals[cg->nlocals].wtype = cg_this_wtype(owner);
     cg->locals[cg->nlocals].is_ref = 0;
     cg->locals[cg->nlocals].is_cell = 0;
     cg->locals[cg->nlocals].type = NULL;
@@ -3536,7 +3529,7 @@ static int cg_native(Codegen *cg, Node *fn, Type *owner) {
   int has_result = 0;
   unsigned char result = 0;
   int i, ti;
-  if (owner && !(fn->as.function.flags & MOD_STATIC)) { params[nparams++] = WASM_I32; }
+  if (owner && !(fn->as.function.flags & MOD_STATIC)) { params[nparams++] = cg_this_wtype(owner); }
   for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
     params[nparams++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
   }
@@ -3546,6 +3539,12 @@ static int cg_native(Codegen *cg, Node *fn, Type *owner) {
     result = wasm_type_from_name(fn->as.function.rettype);
   }
   ti = cg_sig(cg, params, nparams, has_result, result);
+  if (owner && owner->value_of) {
+    /* natives of String / Number are bound to host functions named str_<method> / num_<method> */
+    const char *prefix = owner->value_of->kind == TYPE_STRING ? "str_" : "num_";
+    String full = string_concat(string_from_cstr(prefix), fn->as.function.name);
+    return wasm_add_import(&cg->wasm, "env", full.c_str, ti);
+  }
   return wasm_add_import(&cg->wasm, "env",
     cg_export_name(cg, fn->as.function.name), ti);
 }

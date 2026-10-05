@@ -80,6 +80,7 @@ struct Type {
   String name;
   ClassInfo *info;
   String pkg;
+  Type *value_of;
   int is_lib;
   int declared;
   int line;
@@ -176,24 +177,6 @@ static void sema_error(Sema *s, Node *n, const char *fmt, ...) {
 
 static int types_numeric(Type *t) {
   return t->kind == TYPE_INT || t->kind == TYPE_UINT || t->kind == TYPE_NUMBER;
-}
-
-/* Static constants of the built-in value types (Number.MAX_VALUE, int.MIN_VALUE, ...). */
-static int builtin_const(String owner, String member, double *out) {
-  if (string_equal_cstr(owner, "Number")) {
-    if (string_equal_cstr(member, "MAX_VALUE")) { *out = 1.7976931348623157e308; return 1; }
-    if (string_equal_cstr(member, "MIN_VALUE")) { *out = 5e-324; return 1; }
-    if (string_equal_cstr(member, "NaN")) { *out = 0.0 / 0.0; return 1; }
-    if (string_equal_cstr(member, "POSITIVE_INFINITY")) { *out = 1.0 / 0.0; return 1; }
-    if (string_equal_cstr(member, "NEGATIVE_INFINITY")) { *out = -1.0 / 0.0; return 1; }
-  } else if (string_equal_cstr(owner, "int")) {
-    if (string_equal_cstr(member, "MAX_VALUE")) { *out = 2147483647.0; return 1; }
-    if (string_equal_cstr(member, "MIN_VALUE")) { *out = -2147483648.0; return 1; }
-  } else if (string_equal_cstr(owner, "uint")) {
-    if (string_equal_cstr(member, "MAX_VALUE")) { *out = 4294967295.0; return 1; }
-    if (string_equal_cstr(member, "MIN_VALUE")) { *out = 0.0; return 1; }
-  }
-  return 0;
 }
 
 static Type* builtin_type(String name) {
@@ -570,6 +553,13 @@ static Type* new_type(Sema *s, String pkg, String name, int declared) {
   t->line = s->cur_line;
   t->name = name;
   t->pkg = pkg;
+  if (pkg.size == 0) {
+    /* the classes that give the built-in value types their methods and constants */
+    if (string_equal_cstr(name, "String")) { t->value_of = &t_string; }
+    else if (string_equal_cstr(name, "Number")) { t->value_of = &t_number; }
+    else if (string_equal_cstr(name, "Boolean")) { t->value_of = &t_bool; }
+    else if (string_equal_cstr(name, "Function")) { t->value_of = &t_func; }
+  }
   t->info = arena_alloc_t(s->arena, ClassInfo);
   memset(t->info, 0, sizeof(ClassInfo));
   t->info->type = t;
@@ -628,7 +618,7 @@ static Type* type_ref_impl(Sema *s, String name, int force_new) {
   int k, len = (int) name.size;
   if (name.size == 0) { return &t_unknown; }
   t = builtin_type(name);
-  if (t) { return t; }
+  if (t && !force_new) { return t; }
   for (k = 0; k + 1 < len; k++) {
     if (name.c_str[k] == '.' && name.c_str[k + 1] == '<') { return generic_ref(s, name, name.c_str + k); }
   }
@@ -814,18 +804,6 @@ static String name_of(const char *p) {
 }
 
 static void declare_builtins(Sema *s) {
-  static const char *names[] = {
-    "trace", "parseInt", "parseFloat", "isNaN",
-    "setTimeout", "clearTimeout", "setInterval", "clearInterval",
-  };
-  static const char *objects[] = { "Math", "JSON", "Object", "String", "Number", "Array" };
-  size_t i;
-  for (i = 0; i < sizeof(names) / sizeof(*names); i++) {
-    declare(s, name_of(names[i]), SYM_FUNC, &t_unknown, NULL, 0);
-  }
-  for (i = 0; i < sizeof(objects) / sizeof(*objects); i++) {
-    declare(s, name_of(objects[i]), SYM_VAR, &t_object, NULL, 0);
-  }
   declare(s, name_of("NaN"), SYM_CONST, &t_number, NULL, 0);
   declare(s, name_of("Infinity"), SYM_CONST, &t_number, NULL, 0);
   declare(s, name_of("undefined"), SYM_CONST, &t_unknown, NULL, 0);
@@ -1232,6 +1210,21 @@ static void sema_stmt(Sema *s, Node *n) {
   }
 }
 
+/* The class that holds the methods of a built-in value type (String, Number, Boolean, Function). */
+static Type* value_class(Sema *s, Type *t) {
+  const char *name = NULL;
+  Type *c;
+  switch (t->kind) {
+    case TYPE_STRING: name = "String"; break;
+    case TYPE_BOOL: name = "Boolean"; break;
+    case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER: name = "Number"; break;
+    case TYPE_FUNCTION: name = "Function"; break;
+    default: return NULL;
+  }
+  c = find_exact(s, GetStr(""), string_from_cstr(name));
+  return c && c->declared ? c : NULL;
+}
+
 /* Text suggesting the import for a class that exists in another package. */
 static const char* import_hint(Sema *s, String name, char *buf, size_t cap) {
   int i;
@@ -1292,7 +1285,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       }
       return ot;
     }
-    case NODE_THIS:  return s->self ? s->self : &t_object;
+    case NODE_THIS:  return s->self ? (s->self->value_of ? s->self->value_of : s->self) : &t_object;
     case NODE_SUPER: return s->self ? s->self : &t_object;
     case NODE_IDENT: {
       int in_callee = s->in_callee;
@@ -1343,7 +1336,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return &t_func;
     case NODE_MEMBER: {
       int in_callee = s->in_callee;
-      Type *o;
+      Type *o, *look;
       Field *f;
       s->in_callee = 0;
       if (n->as.member.obj->type == NODE_MEMBER || n->as.member.obj->type == NODE_IDENT) {
@@ -1364,47 +1357,27 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           }
         }
       }
-      if (n->as.member.obj->type == NODE_IDENT) {
-        double cv;
-        String on = n->as.member.obj->as.ident.name;
-        if (!lookup(s, on) || lookup(s, on)->decl == NULL) {
-          if (builtin_const(on, n->as.member.name, &cv)) { return &t_number; }
-          if (string_equal_cstr(on, "String")) {
-            char buf[128];
-            Symbol *sym;
-            snprintf(buf, sizeof(buf), "String_%.100s", n->as.member.name.c_str);
-            sym = lookup(s, string_from_parts(buf, strlen(buf)));
-            if (sym) { return sym->type; }
-          }
-        }
-      }
       o = sema_expr(s, n->as.member.obj);
-      if (o == &t_string || types_numeric(o)) {
-        char buf[128];
-        Symbol *sym;
-        if (o == &t_string && string_equal_cstr(n->as.member.name, "length")) { return &t_int; }
-        snprintf(buf, sizeof(buf), "%s_%.100s", o == &t_string ? "str" : "num", n->as.member.name.c_str);
-        sym = lookup(s, string_from_parts(buf, strlen(buf)));
-        if (sym) { return sym->type; }
-      }
-      if ((o->kind == TYPE_FUNCTION || o->kind == TYPE_ANY) && in_callee &&
+      look = value_class(s, o);
+      if (!look) { look = o; }
+      if (o->kind == TYPE_ANY && in_callee &&
           (string_equal_cstr(n->as.member.name, "call") || string_equal_cstr(n->as.member.name, "apply"))) {
         return &t_any;
       }
-      if (string_equal_cstr(n->as.member.name, "hasOwnProperty") && in_callee && !class_find_method(o, n->as.member.name)) {
+      if (string_equal_cstr(n->as.member.name, "hasOwnProperty") && in_callee && !class_find_method(look, n->as.member.name)) {
         return &t_bool;
       }
-      if (string_equal_cstr(n->as.member.name, "toString") && in_callee && !class_find_method(o, n->as.member.name)) {
+      if (string_equal_cstr(n->as.member.name, "toString") && in_callee && !class_find_method(look, n->as.member.name)) {
         return &t_string;
       }
       f = class_find_field(o, n->as.member.name);
       if (f) { return f->type; }
       {
-        Method *g = class_find_accessor(o, n->as.member.name, MOD_GET);
+        Method *g = class_find_accessor(look, n->as.member.name, MOD_GET);
         if (g) { return g->type; }
       }
       {
-        Method *m = class_find_method(o, n->as.member.name);
+        Method *m = class_find_method(look, n->as.member.name);
         if (m) { return in_callee ? m->type : &t_func; }
       }
       {
@@ -1493,7 +1466,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         if (sym && sym->kind == SYM_FUNC) { decl = sym->decl; }
       } else if (n->as.call.callee->type == NODE_MEMBER) {
         Type *ot = (Type*) n->as.call.callee->as.member.obj->stype;
-        Method *m = class_find_method(ot, n->as.call.callee->as.member.name);
+        Type *vc = ot ? value_class(s, ot) : NULL;
+        Method *m = class_find_method(vc ? vc : ot, n->as.call.callee->as.member.name);
         if (m) { decl = m->decl; }
       }
       if (decl) {
@@ -1777,7 +1751,7 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
     int base = 0;
     for (i = 0; i < s.type_count; i++) {
       Type *t = s.types[i];
-      if (t->info && !t->info->is_interface && t->info->method_count > 0) {
+      if (t->info && !t->info->is_interface && t->info->method_count > 0 && !t->value_of) {
         t->info->vtable_size = s.nslots;
         t->info->vtable_base = base;
         base += s.nslots;

@@ -35,7 +35,7 @@ package {
     public function __setKey(key:String, value:*):void {
       var i:int = 0;
       while (i < keys.length) {
-        if (str_equal(keys[i], key)) { values[i] = value; return; }
+        if ((keys[i] == key)) { values[i] = value; return; }
         i += 1;
       }
       keys.__push(key);
@@ -46,7 +46,7 @@ package {
     public function __getKey(key:String):* {
       var i:int = 0;
       while (i < keys.length) {
-        if (str_equal(keys[i], key)) { return values[i]; }
+        if ((keys[i] == key)) { return values[i]; }
         i += 1;
       }
       return null;
@@ -56,7 +56,7 @@ package {
     public function hasKey(key:String):Boolean {
       var i:int = 0;
       while (i < keys.length) {
-        if (str_equal(keys[i], key)) { return true; }
+        if ((keys[i] == key)) { return true; }
         i += 1;
       }
       return false;
@@ -84,7 +84,7 @@ package {
     public function __delete(key:String):Boolean {
       var i:int = 0;
       while (i < keys.length) {
-        if (str_equal(keys[i], key)) {
+        if ((keys[i] == key)) {
           keys.splice(i, 1);
           values.splice(i, 1);
           return true;

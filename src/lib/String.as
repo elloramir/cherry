@@ -21,215 +21,258 @@
 */
 
 package {
-  /** Index of the first occurrence of `sub` at or after `from`, or -1. */
-  public function str_indexOf(s:String, sub:String, from:int = 0):int {
-    if (from <= 0) { return str_find(s, sub); }
-    if (from > s.length) { return sub.length == 0 ? s.length : -1; }
-    var i:int = str_find(str_substring(s, from, s.length), sub);
-    return i < 0 ? -1 : i + from;
-  }
+  /**
+   * Text: a sequence of characters stored as UTF-8 bytes. String values are not objects, so this class
+   * cannot be instantiated; it gives the methods that `"text".method()` calls and the static functions.
+   */
+  public final class String {
+    /** Number of characters (bytes: strings are UTF-8). */
+    public native function get length():int;
 
-  /** The substring of `s` from `start` up to (not including) `end`; negative indices count from the end. */
-  public function str_slice(s:String, start:int = 0, end:int = 2147483647):String {
-    var n:int = s.length;
-    var a:int = start;
-    var b:int = end;
-    if (a < 0) { a += n; }
-    if (b < 0) { b += n; }
-    if (a < 0) { a = 0; }
-    if (b > n) { b = n; }
-    if (a >= b) { return ""; }
-    return str_substring(s, a, b);
-  }
+    /** The character at `index` as a string, or "" when out of range. */
+    public native function charAt(index:int = 0):String;
 
-  /** Index of the last occurrence of `sub`, searching backwards from `from`, or -1. */
-  public function str_lastIndexOf(s:String, sub:String, from:int = 2147483647):int {
-    var i:int = s.length - sub.length;
-    if (from < i) { i = from; }
-    while (i >= 0) {
-      if (str_substr(s, i, sub.length) == sub) { return i; }
-      i -= 1;
+    /** The code of the character at `index`. */
+    public native function charCodeAt(index:int = 0):int;
+
+    /** Substring of `len` characters starting at `start`. */
+    public native function substr(start:int = 0, len:int = 2147483647):String;
+
+    /** Substring from `start` up to (not including) `end`. */
+    public native function substring(start:int = 0, end:int = 2147483647):String;
+
+    /** Upper-case copy. */
+    public native function toUpperCase():String;
+
+    /** Lower-case copy. */
+    public native function toLowerCase():String;
+
+    /** Copy without leading and trailing white space. */
+    public native function trim():String;
+
+    /** Index of the first occurrence of `sub`, or -1. */
+    private native function find(sub:String):int;
+
+    /** The one-character string for a character code. */
+    public static native function fromCode(code:Number):String;
+
+    /** A string holding the single raw byte `code` (for decoding UTF-8 byte by byte). */
+    public static native function fromByte(code:Number):String;
+
+    public function toLocaleUpperCase():String { return toUpperCase(); }
+    public function toLocaleLowerCase():String { return toLowerCase(); }
+    public function toString():String { return this; }
+    public function valueOf():String { return this; }
+
+    /** String made of the given character codes (String.fromCharCode). */
+    public static function fromCharCode(...codes):String {
+      var out:String = "";
+      var i:int = 0;
+      while (i < codes.length) { out = out + String.fromCode(codes[i]); i += 1; }
+      return out;
     }
-    return -1;
-  }
 
-  /** Splits around `sep` (a String or RegExp); an empty separator gives one item per character. */
-  public function str_split(s:String, sep:* = null, limit:int = 2147483647):Array {
-    var out:Array = new Array();
-    if (sep == null) { out.push(s); return out; }
-    var n:int = s.length;
-    if (sep is RegExp) {
-      var re:RegExp = sep;
-      var from:int = 0;
-      var last:int = 0;
-      while (from <= n && out.length < limit) {
-        if (!re.__find(s, from)) { break; }
-        var ms:int = re.__matchStart();
-        var me:int = re.__matchEnd();
-        if (me == ms) {
-          if (ms >= n) { break; }
-          if (ms == last) { from = ms + 1; continue; }
+    /** Index of the first occurrence of `sub` at or after `from`, or -1. */
+    public function indexOf(sub:String, from:int = 0):int {
+      var s:String = this;
+      if (from <= 0) { return s.find(sub); }
+      if (from > s.length) { return sub.length == 0 ? s.length : -1; }
+      var i:int = s.substring(from, s.length).find(sub);
+      return i < 0 ? -1 : i + from;
+    }
+    /** The substring of `s` from `start` up to (not including) `end`; negative indices count from the end. */
+    public function slice(start:int = 0, end:int = 2147483647):String {
+      var s:String = this;
+      var n:int = s.length;
+      var a:int = start;
+      var b:int = end;
+      if (a < 0) { a += n; }
+      if (b < 0) { b += n; }
+      if (a < 0) { a = 0; }
+      if (b > n) { b = n; }
+      if (a >= b) { return ""; }
+      return s.substring(a, b);
+    }
+    /** Index of the last occurrence of `sub`, searching backwards from `from`, or -1. */
+    public function lastIndexOf(sub:String, from:int = 2147483647):int {
+      var s:String = this;
+      var i:int = s.length - sub.length;
+      if (from < i) { i = from; }
+      while (i >= 0) {
+        if (s.substr(i, sub.length) == sub) { return i; }
+        i -= 1;
+      }
+      return -1;
+    }
+    /** Splits around `sep` (a String or RegExp); an empty separator gives one item per character. */
+    public function split(sep:* = null, limit:int = 2147483647):Array {
+      var s:String = this;
+      var out:Array = new Array();
+      if (sep == null) { out.push(s); return out; }
+      var n:int = s.length;
+      if (sep is RegExp) {
+        var re:RegExp = sep;
+        var from:int = 0;
+        var last:int = 0;
+        while (from <= n && out.length < limit) {
+          if (!re.__find(s, from)) { break; }
+          var ms:int = re.__matchStart();
+          var me:int = re.__matchEnd();
+          if (me == ms) {
+            if (ms >= n) { break; }
+            if (ms == last) { from = ms + 1; continue; }
+          }
+          out.push(s.substring(last, ms));
+          var g:int = 1;
+          while (g <= re.__groups() && out.length < limit) { out.push(re.__group(g)); g += 1; }
+          last = me;
+          from = me == ms ? me + 1 : me;
         }
-        out.push(str_substring(s, last, ms));
-        var g:int = 1;
-        while (g <= re.__groups() && out.length < limit) { out.push(re.__group(g)); g += 1; }
-        last = me;
-        from = me == ms ? me + 1 : me;
+        if (out.length < limit) { out.push(s.substring(last, n)); }
+        return out;
       }
-      if (out.length < limit) { out.push(str_substring(s, last, n)); }
+      var sepStr:String = String(sep);
+      var m:int = sepStr.length;
+      if (m == 0) {
+        var c:int = 0;
+        while (c < n && out.length < limit) { out.push(s.charAt(c)); c += 1; }
+        return out;
+      }
+      var start:int = 0;
+      var i:int = 0;
+      while (i <= n - m && out.length < limit) {
+        if (s.substr(i, m) == sepStr) {
+          out.push(s.substring(start, i));
+          i += m;
+          start = i;
+        } else {
+          i += 1;
+        }
+      }
+      if (out.length < limit) { out.push(s.substring(start, n)); }
       return out;
     }
-    var sepStr:String = String(sep);
-    var m:int = sepStr.length;
-    if (m == 0) {
-      var c:int = 0;
-      while (c < n && out.length < limit) { out.push(str_charAt(s, c)); c += 1; }
-      return out;
-    }
-    var start:int = 0;
-    var i:int = 0;
-    while (i <= n - m && out.length < limit) {
-      if (str_substr(s, i, m) == sepStr) {
-        out.push(str_substring(s, start, i));
-        i += m;
-        start = i;
-      } else {
-        i += 1;
-      }
-    }
-    if (out.length < limit) { out.push(str_substring(s, start, n)); }
-    return out;
-  }
-
-  /** Expands $1..$9, $&, $$, $` and $' in a replacement template (used by str_replace). */
-  public function __expand(template:String, s:String, re:RegExp):String {
-    if (str_indexOf(template, "$") < 0) { return template; }
-    var out:String = "";
-    var i:int = 0;
-    var n:int = template.length;
-    while (i < n) {
-      var ch:String = str_charAt(template, i);
-      if (ch == "$" && i + 1 < n) {
-        var nx:String = str_charAt(template, i + 1);
-        var code:int = str_charCodeAt(nx, 0);
-        if (nx == "$") { out += "$"; i += 2; continue; }
-        if (nx == "&") { out += str_substring(s, re.__matchStart(), re.__matchEnd()); i += 2; continue; }
-        if (nx == "`") { out += str_substring(s, 0, re.__matchStart()); i += 2; continue; }
-        if (nx == "'") { out += str_substring(s, re.__matchEnd(), s.length); i += 2; continue; }
-        if (code >= 48 && code <= 57) {
-          var gi:int = code - 48;
-          if (gi >= 1 && gi <= re.__groups()) {
-            var gv:* = re.__group(gi);
-            if (gv != null) { out += String(gv); }
-            i += 2;
-            continue;
+    /** Expands $1..$9, $&, $$, $` and $' in a replacement template. */
+    private function expand(template:String, re:RegExp):String {
+      var s:String = this;
+      if (template.indexOf("$") < 0) { return template; }
+      var out:String = "";
+      var i:int = 0;
+      var n:int = template.length;
+      while (i < n) {
+        var ch:String = template.charAt(i);
+        if (ch == "$" && i + 1 < n) {
+          var nx:String = template.charAt(i + 1);
+          var code:int = nx.charCodeAt(0);
+          if (nx == "$") { out += "$"; i += 2; continue; }
+          if (nx == "&") { out += s.substring(re.__matchStart(), re.__matchEnd()); i += 2; continue; }
+          if (nx == "`") { out += s.substring(0, re.__matchStart()); i += 2; continue; }
+          if (nx == "'") { out += s.substring(re.__matchEnd(), s.length); i += 2; continue; }
+          if (code >= 48 && code <= 57) {
+            var gi:int = code - 48;
+            if (gi >= 1 && gi <= re.__groups()) {
+              var gv:* = re.__group(gi);
+              if (gv != null) { out += String(gv); }
+              i += 2;
+              continue;
+            }
           }
         }
+        out += ch;
+        i += 1;
       }
-      out += ch;
-      i += 1;
+      return out;
     }
-    return out;
-  }
 
-  /** Replaces the first match of `pattern` (every match for a global RegExp) with `repl` (a String template or a function). */
-  public function str_replace(s:String, pattern:*, repl:* = ""):String {
-    if (pattern is RegExp) {
-      var re:RegExp = pattern;
-      var out:String = "";
-      var from:int = 0;
-      var last:int = 0;
-      var n:int = s.length;
-      while (from <= n) {
-        if (!re.__find(s, from)) { break; }
-        var ms:int = re.__matchStart();
-        var me:int = re.__matchEnd();
-        out += str_substring(s, last, ms);
-        if (repl is Function) {
-          var fn:Function = repl;
-          var g:int = re.__groups();
-          var matched:String = str_substring(s, ms, me);
-          if (g == 0) { out += String(fn(matched, ms, s)); }
-          else if (g == 1) { out += String(fn(matched, re.__group(1), ms, s)); }
-          else if (g == 2) { out += String(fn(matched, re.__group(1), re.__group(2), ms, s)); }
-          else { out += String(fn(matched, re.__group(1), re.__group(2), re.__group(3), ms, s)); }
-        } else {
-          out += __expand(String(repl), s, re);
+    /** Replaces the first match of `pattern` (every match for a global RegExp) with `repl` (a String template or a function). */
+    public function replace(pattern:*, repl:* = ""):String {
+      var s:String = this;
+      if (pattern is RegExp) {
+        var re:RegExp = pattern;
+        var out:String = "";
+        var from:int = 0;
+        var last:int = 0;
+        var n:int = s.length;
+        while (from <= n) {
+          if (!re.__find(s, from)) { break; }
+          var ms:int = re.__matchStart();
+          var me:int = re.__matchEnd();
+          out += s.substring(last, ms);
+          if (repl is Function) {
+            var fn:Function = repl;
+            var g:int = re.__groups();
+            var matched:String = s.substring(ms, me);
+            if (g == 0) { out += String(fn(matched, ms, s)); }
+            else if (g == 1) { out += String(fn(matched, re.__group(1), ms, s)); }
+            else if (g == 2) { out += String(fn(matched, re.__group(1), re.__group(2), ms, s)); }
+            else { out += String(fn(matched, re.__group(1), re.__group(2), re.__group(3), ms, s)); }
+          } else {
+            out += expand(String(repl), re);
+          }
+          last = me;
+          from = me == ms ? me + 1 : me;
+          if (me == ms && ms < n) { out += s.charAt(ms); last = ms + 1; }
+          if (!re.global) { break; }
         }
-        last = me;
-        from = me == ms ? me + 1 : me;
-        if (me == ms && ms < n) { out += str_charAt(s, ms); last = ms + 1; }
-        if (!re.global) { break; }
+        return out + s.substring(last, n);
       }
-      return out + str_substring(s, last, n);
+      var needle:String = String(pattern);
+      var i:int = s.indexOf(needle);
+      if (i < 0) { return s; }
+      var text:String;
+      if (repl is Function) {
+        var f2:Function = repl;
+        text = String(f2(needle, i, s));
+      } else {
+        text = String(repl);
+      }
+      return s.substring(0, i) + text + s.substring(i + needle.length, s.length);
     }
-    var needle:String = String(pattern);
-    var i:int = str_indexOf(s, needle);
-    if (i < 0) { return s; }
-    var text:String;
-    if (repl is Function) {
-      var f2:Function = repl;
-      text = String(f2(needle, i, s));
-    } else {
-      text = String(repl);
+    /** Index of the first match of `pattern` (a String or RegExp), or -1. */
+    public function search(pattern:*):int {
+      var s:String = this;
+      if (pattern is RegExp) {
+        var re:RegExp = pattern;
+        if (!re.__find(s, 0)) { return -1; }
+        return re.__matchStart();
+      }
+      return s.indexOf(String(pattern));
     }
-    return str_substring(s, 0, i) + text + str_substring(s, i + needle.length, s.length);
-  }
-
-  /** Index of the first match of `pattern` (a String or RegExp), or -1. */
-  public function str_search(s:String, pattern:*):int {
-    if (pattern is RegExp) {
-      var re:RegExp = pattern;
-      if (!re.__find(s, 0)) { return -1; }
-      return re.__matchStart();
+    /** The match (non-global) or all matches (global) of `pattern`, or null. */
+    public function match(pattern:*):Array {
+      var s:String = this;
+      var re:RegExp;
+      if (pattern is RegExp) { re = pattern; } else { re = new RegExp(String(pattern), ""); }
+      if (!re.global) {
+        var saved:int = re.lastIndex;
+        var r:Array = re.exec(s);
+        re.lastIndex = saved;
+        return r;
+      }
+      var out:Array = new Array();
+      var from:int = 0;
+      while (from <= s.length && re.__find(s, from)) {
+        out.push(s.substring(re.__matchStart(), re.__matchEnd()));
+        from = re.__matchEnd() == re.__matchStart() ? re.__matchEnd() + 1 : re.__matchEnd();
+      }
+      if (out.length == 0) { return null; }
+      return out;
     }
-    return str_indexOf(s, String(pattern));
-  }
-
-  /** The match (non-global) or all matches (global) of `pattern`, or null. */
-  public function str_match(s:String, pattern:*):Array {
-    var re:RegExp;
-    if (pattern is RegExp) { re = pattern; } else { re = new RegExp(String(pattern), ""); }
-    if (!re.global) {
-      var saved:int = re.lastIndex;
-      var r:Array = re.exec(s);
-      re.lastIndex = saved;
-      return r;
+    /** `s` followed by up to three more strings. */
+    public function concat(a:* = null, b:* = null, c:* = null):String {
+      var s:String = this;
+      var out:String = s;
+      if (a != null) { out = out + String(a); }
+      if (b != null) { out = out + String(b); }
+      if (c != null) { out = out + String(c); }
+      return out;
     }
-    var out:Array = new Array();
-    var from:int = 0;
-    while (from <= s.length && re.__find(s, from)) {
-      out.push(str_substring(s, re.__matchStart(), re.__matchEnd()));
-      from = re.__matchEnd() == re.__matchStart() ? re.__matchEnd() + 1 : re.__matchEnd();
+    /** Negative, zero or positive according to the order of `a` and `b`. */
+    public function localeCompare(b:String):int {
+      var a:String = this;
+      if (a < b) { return -1; }
+      if (a > b) { return 1; }
+      return 0;
     }
-    if (out.length == 0) { return null; }
-    return out;
-  }
-
-  /** `s` followed by up to three more strings. */
-  public function str_concat(s:String, a:* = null, b:* = null, c:* = null):String {
-    var out:String = s;
-    if (a != null) { out = out + String(a); }
-    if (b != null) { out = out + String(b); }
-    if (c != null) { out = out + String(c); }
-    return out;
-  }
-
-  /** Negative, zero or positive according to the order of `a` and `b`. */
-  public function str_localeCompare(a:String, b:String):int {
-    if (a < b) { return -1; }
-    if (a > b) { return 1; }
-    return 0;
-  }
-
-  public function str_toString(s:String):String { return s; }
-  public function str_valueOf(s:String):String { return s; }
-
-  /** String made of the given UTF-16 character codes (String.fromCharCode). */
-  public function String_fromCharCode(...codes):String {
-    var out:String = "";
-    var i:int = 0;
-    while (i < codes.length) { out = out + str_fromCode(codes[i]); i += 1; }
-    return out;
   }
 }

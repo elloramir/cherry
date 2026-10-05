@@ -30,28 +30,14 @@ package {
   native function mem_store_i32(ptr:int, value:int):void;
   native function mem_load_ptr(ptr:int):*;
   native function mem_store_ptr(ptr:int, value:*):void;
-  native function str_equal(a:String, b:String):Boolean;
   native function box_tag(v:*):Number;
   native function value_equal(a:*, b:*):Boolean;
   native function value_hash(v:*):int;
   native function gc_retain_ref(v:*):*;
 
-  native function str_charAt(s:String, i:int):String;
-  native function str_charCodeAt(s:String, i:int):int;
-  native function str_find(s:String, sub:String):int;
-  native function str_substr(s:String, start:int, length:int):String;
-  native function str_substring(s:String, start:int, end:int):String;
-  native function str_toUpperCase(s:String):String;
-  native function str_toLowerCase(s:String):String;
-  native function str_trim(s:String):String;
-  native function str_fromCode(code:Number):String;
-  native function str_fromByte(code:Number):String;
   native function cherry_eprint(value:*):void;
   native function date_now():Number;
   native function date_tzEast(utcMs:Number):Number;
-  native function num_toFixed(n:Number, digits:Number = 0):String;
-  native function num_toPrecision(n:Number, digits:Number = 1):String;
-  native function num_toExponential(n:Number, digits:Number = 6):String;
   native function __release(v:Object):Boolean;
   native function ref_free(v:Object):void;
   native function mem_free(ptr:int):void;

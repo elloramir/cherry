@@ -267,22 +267,22 @@ package {
     /** Parses "YYYY-MM-DD", "YYYY-MM-DDTHH:MM:SS(.mmm)(Z)"; NaN on failure. */
     public static function parse(s:String):Number {
       if (s.length < 10) { return NaN; }
-      var y:Number = parseInt(str_substr(s, 0, 4));
-      var mo:Number = parseInt(str_substr(s, 5, 2));
-      var d:Number = parseInt(str_substr(s, 8, 2));
+      var y:Number = parseInt(s.substr(0, 4));
+      var mo:Number = parseInt(s.substr(5, 2));
+      var d:Number = parseInt(s.substr(8, 2));
       if (isNaN(y) || isNaN(mo) || isNaN(d)) { return NaN; }
       var h:Number = 0;
       var mi:Number = 0;
       var sec:Number = 0;
       var ms:Number = 0;
       if (s.length >= 16) {
-        h = parseInt(str_substr(s, 11, 2));
-        mi = parseInt(str_substr(s, 14, 2));
+        h = parseInt(s.substr(11, 2));
+        mi = parseInt(s.substr(14, 2));
       }
-      if (s.length >= 19) { sec = parseInt(str_substr(s, 17, 2)); }
-      if (s.length >= 23 && str_charAt(s, 19) == ".") { ms = parseInt(str_substr(s, 20, 3)); }
+      if (s.length >= 19) { sec = parseInt(s.substr(17, 2)); }
+      if (s.length >= 23 && s.charAt(19) == ".") { ms = parseInt(s.substr(20, 3)); }
       var w:Number = make(y, mo - 1, d, h, mi, sec, ms);
-      if (str_indexOf(s, "Z") >= 0) { return w; }
+      if (s.indexOf("Z") >= 0) { return w; }
       return fromLocal(w);
     }
   }

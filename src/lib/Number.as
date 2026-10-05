@@ -21,23 +21,62 @@
 */
 
 package {
-  /** Text of `n` in the given radix (2 to 36); fractions are dropped for radix other than 10. */
-  public function num_toString(n:Number, radix:Number = 10):String {
-    if (radix == 10) { return String(n); }
-    if (n != n) { return "NaN"; }
-    var neg:Boolean = n < 0;
-    var v:Number = neg ? -n : n;
-    var ip:Number = Math.floor(v);
-    var digits:String = "0123456789abcdefghijklmnopqrstuvwxyz";
-    var s:String = "";
-    if (ip == 0) { s = "0"; }
-    while (ip > 0) {
-      var d:int = ip % radix;
-      s = str_charAt(digits, d) + s;
-      ip = Math.floor(ip / radix);
+  /**
+   * 64-bit floating point number. Number values are not objects, so this class cannot be
+   * instantiated; it gives the methods of `(12).toString()` and the constants `Number.MAX_VALUE`...
+   */
+  public final class Number {
+    /** The largest finite number. */
+    public static const MAX_VALUE:Number = 1.7976931348623157e308;
+    /** The smallest positive number. */
+    public static const MIN_VALUE:Number = 5e-324;
+    /** Not a number. */
+    public static const NaN:Number = 0 / 0;
+    /** Positive infinity. */
+    public static const POSITIVE_INFINITY:Number = 1 / 0;
+    /** Negative infinity. */
+    public static const NEGATIVE_INFINITY:Number = -1 / 0;
+
+    /** The number with `digits` digits after the decimal point. */
+    public native function toFixed(digits:Number = 0):String;
+
+    /** The number with `digits` significant digits. */
+    public native function toPrecision(digits:Number = 1):String;
+
+    /** The number in exponent notation with `digits` digits after the point. */
+    public native function toExponential(digits:Number = 6):String;
+
+    /** Text in the given radix (2 to 36); the fraction is dropped for radixes other than 10. */
+    public function toString(radix:Number = 10):String {
+      var n:Number = this;
+      if (radix == 10) { return String(n); }
+      if (n != n) { return "NaN"; }
+      var neg:Boolean = n < 0;
+      var v:Number = neg ? -n : n;
+      var ip:Number = Math.floor(v);
+      var digits:String = "0123456789abcdefghijklmnopqrstuvwxyz";
+      var s:String = "";
+      if (ip == 0) { s = "0"; }
+      while (ip > 0) {
+        var d:int = ip % radix;
+        s = digits.charAt(d) + s;
+        ip = Math.floor(ip / radix);
+      }
+      return neg ? "-" + s : s;
     }
-    return neg ? "-" + s : s;
+
+    public function valueOf():Number { return this; }
   }
 
-  public function num_valueOf(n:Number):Number { return n; }
+  /** Constants of the 32-bit signed integer type. */
+  public final class int {
+    public static const MAX_VALUE:int = 2147483647;
+    public static const MIN_VALUE:int = -2147483648;
+  }
+
+  /** Constants of the 32-bit unsigned integer type. */
+  public final class uint {
+    public static const MAX_VALUE:uint = 4294967295;
+    public static const MIN_VALUE:uint = 0;
+  }
 }

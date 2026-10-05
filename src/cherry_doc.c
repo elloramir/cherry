@@ -512,10 +512,6 @@ static void doc_variable(DocBuf *out, Node *v) {
   }
 }
 
-/* str_x / num_x helper functions are the methods of String and Number. */
-static DocSet doc_str_methods;
-static DocSet doc_num_methods;
-
 static void doc_set_add(DocSet *s, String pkg, Node *decl) {
   if (s->count == s->cap) {
     s->cap = s->cap ? s->cap * 2 : 64;
@@ -533,11 +529,7 @@ static void doc_collect_list(DocSet *set, String pkg, NodeList *l) {
     if (n->type == NODE_CLASS || n->type == NODE_INTERFACE ||
         n->type == NODE_FUNCTION || n->type == NODE_VAR) {
       if (doc_visible(entry_flags(n)) && !doc_hidden_name(entry_name(n))) {
-        String nm = entry_name(n);
-        if (n->type == NODE_FUNCTION && string_starts_with(nm, "str_")) { doc_set_add(&doc_str_methods, pkg, n); }
-        else if (n->type == NODE_FUNCTION && string_starts_with(nm, "num_")) { doc_set_add(&doc_num_methods, pkg, n); }
-        else if (n->type == NODE_FUNCTION && string_starts_with(nm, "String_")) { doc_set_add(&doc_str_methods, pkg, n); }
-        else { doc_set_add(set, pkg, n); }
+        doc_set_add(set, pkg, n);
       }
     }
   }
@@ -627,38 +619,6 @@ static void doc_find_sources(const char *path, char ***files, int *count, int *c
 
 static void doc_page_name(DocBuf *b, String pkg) {
   if (pkg.size == 0) { buf_str(b, "global"); } else { buf_string(b, pkg); }
-}
-
-/* Documents the str_x / num_x functions as the methods of String / Number. */
-static void doc_builtin_methods(DocBuf *out, const char *type, const char *recv, DocSet *set) {
-  int i;
-  if (!set->count) { return; }
-  buf_printf(out, "## %s methods\n\n", type);
-  for (i = 0; i < set->count; i++) {
-    Node *f = set->items[i].decl;
-    DocBuf sig = {0};
-    String nm = f->as.function.name;
-    int is_static = string_starts_with(nm, "String_");
-    size_t skip = is_static ? 7 : 4;
-    int first = is_static ? 0 : 1;
-    int k;
-    buf_printf(out, "#### %s%s%.*s\n\n```as\n", is_static ? type : recv, ".", (int) (nm.size - skip), nm.c_str + skip);
-    if (is_static) { buf_str(&sig, "public static function "); } else { buf_str(&sig, "public function "); }
-    buf_put(&sig, nm.c_str + skip, nm.size - skip);
-    buf_str(&sig, "(");
-    for (k = first; k < f->as.function.params.count; k++) {
-      Node *p = f->as.function.params.items[k];
-      if (k > first) { buf_str(&sig, ", "); }
-      if (p->as.param.rest) { buf_str(&sig, "..."); }
-      put_typed_name(&sig, p->as.param.name, p->as.param.type, p->as.param.value);
-    }
-    buf_str(&sig, ")");
-    if (f->as.function.rettype.size) { buf_str(&sig, ":"); buf_string(&sig, f->as.function.rettype); }
-    buf_str(out, sig.data);
-    buf_str(out, "\n```\n\n");
-    buf_free(&sig);
-    doc_render(out, f, 4);
-  }
 }
 
 /* Generates the API reference of `inputs` into `outdir`. */
@@ -759,10 +719,6 @@ static int cherry_doc(const char **inputs, int ninputs, const char *outdir) {
       }
     }
 
-    if (pkg.size == 0 || string_equal_cstr(pkg, "cherry")) {
-      doc_builtin_methods(&page, "String", "string", &doc_str_methods);
-      doc_builtin_methods(&page, "Number", "number", &doc_num_methods);
-    }
     buf_str(&name, ".md");
     ok &= doc_write(outdir, name.data, &page);
     name.size -= 3;

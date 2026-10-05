@@ -26,11 +26,11 @@ package {
     var out:String = "";
     var i:int = 0;
     while (i < s.length) {
-      var c:int = str_charCodeAt(s, i);
-      var ch:String = str_charAt(s, i);
-      var plain:Boolean = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || str_indexOf(keep, ch) >= 0;
+      var c:int = s.charCodeAt(i);
+      var ch:String = s.charAt(i);
+      var plain:Boolean = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || keep.indexOf(ch) >= 0;
       if (plain) { out += ch; }
-      else { out += "%" + str_charAt(hex, (c >> 4) & 15) + str_charAt(hex, c & 15); }
+      else { out += "%" + hex.charAt((c >> 4) & 15) + hex.charAt(c & 15); }
       i += 1;
     }
     return out;
@@ -40,12 +40,12 @@ package {
     var out:String = "";
     var i:int = 0;
     while (i < s.length) {
-      var ch:String = str_charAt(s, i);
+      var ch:String = s.charAt(i);
       if (ch == "%" && i + 2 < s.length) {
-        var code:Number = parseInt(str_substr(s, i + 1, 2), 16);
+        var code:Number = parseInt(s.substr(i + 1, 2), 16);
         if (isNaN(code)) { throw new URIError("URI malformed"); }
-        var dec:String = str_fromByte(code);
-        if (code < 128 && str_indexOf(reserved, dec) >= 0) { out += str_substr(s, i, 3); } else { out += dec; }
+        var dec:String = String.fromByte(code);
+        if (code < 128 && reserved.indexOf(dec) >= 0) { out += s.substr(i, 3); } else { out += dec; }
         i += 3;
       } else {
         out += ch;

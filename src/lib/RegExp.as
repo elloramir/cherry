@@ -22,7 +22,7 @@
 
 package {
   /** One element of a compiled regular expression (internal to RegExp). */
-  public class RxNode {
+  internal class RxNode {
     public static const CHAR:int = 0;
     public static const ANY:int = 1;
     public static const CLASS:int = 2;
@@ -103,11 +103,11 @@ package {
       } else {
         source = String(pattern);
       }
-      global = str_indexOf(flags, "g") >= 0;
-      ignoreCase = str_indexOf(flags, "i") >= 0;
-      multiline = str_indexOf(flags, "m") >= 0;
-      dotall = str_indexOf(flags, "s") >= 0;
-      extended = str_indexOf(flags, "x") >= 0;
+      global = flags.indexOf("g") >= 0;
+      ignoreCase = flags.indexOf("i") >= 0;
+      multiline = flags.indexOf("m") >= 0;
+      dotall = flags.indexOf("s") >= 0;
+      extended = flags.indexOf("x") >= 0;
       lastIndex = 0;
       pat = source;
       ppos = 0;
@@ -136,7 +136,7 @@ package {
 
     private function peek():int {
       if (ppos >= pat.length) { return -1; }
-      return str_charCodeAt(pat, ppos);
+      return pat.charCodeAt(ppos);
     }
 
     private function parseAlternation():Array {
@@ -357,7 +357,7 @@ package {
           lo = e == 98 ? 8 : escapeCode(e);
         }
         var hi:int = lo;
-        if (peek() == 45 && ppos + 1 < pat.length && str_charCodeAt(pat, ppos + 1) != 93) {
+        if (peek() == 45 && ppos + 1 < pat.length && pat.charCodeAt(ppos + 1) != 93) {
           ppos += 1;
           var h:int = peek();
           ppos += 1;
@@ -429,7 +429,7 @@ package {
 
     private function atomAt(a:RxNode, pos:int):Boolean {
       if (pos >= len) { return false; }
-      var c:int = str_charCodeAt(input, pos);
+      var c:int = input.charCodeAt(pos);
       if (a.type == RxNode.CHAR) {
         if (ignoreCase) { return fold(c) == fold(a.ch); }
         return c == a.ch;
@@ -497,12 +497,12 @@ package {
           pos += 1;
           n = n.next;
         } else if (t == RxNode.BOL) {
-          if (pos == 0 || (multiline && str_charCodeAt(input, pos - 1) == 10)) { n = n.next; } else { return false; }
+          if (pos == 0 || (multiline && input.charCodeAt(pos - 1) == 10)) { n = n.next; } else { return false; }
         } else if (t == RxNode.EOL) {
-          if (pos == len || (multiline && str_charCodeAt(input, pos) == 10)) { n = n.next; } else { return false; }
+          if (pos == len || (multiline && input.charCodeAt(pos) == 10)) { n = n.next; } else { return false; }
         } else if (t == RxNode.WORDB || t == RxNode.NWORDB) {
-          var before:Boolean = pos > 0 && isWord(str_charCodeAt(input, pos - 1));
-          var after:Boolean = pos < len && isWord(str_charCodeAt(input, pos));
+          var before:Boolean = pos > 0 && isWord(input.charCodeAt(pos - 1));
+          var after:Boolean = pos < len && isWord(input.charCodeAt(pos));
           var atBoundary:Boolean = before != after;
           if ((t == RxNode.WORDB) == atBoundary) { n = n.next; } else { return false; }
         } else if (t == RxNode.GROUP) {
@@ -535,8 +535,8 @@ package {
             if (pos + blen > len) { return false; }
             var q:int = 0;
             while (q < blen) {
-              var x:int = str_charCodeAt(input, s0 + q);
-              var y:int = str_charCodeAt(input, pos + q);
+              var x:int = input.charCodeAt(s0 + q);
+              var y:int = input.charCodeAt(pos + q);
               if (ignoreCase) { x = fold(x); y = fold(y); }
               if (x != y) { return false; }
               q += 1;
@@ -632,7 +632,7 @@ package {
       var a:int = caps[i * 2];
       var b:int = caps[i * 2 + 1];
       if (a < 0 || b < 0) { return null; }
-      return str_substring(input, a, b);
+      return input.substring(a, b);
     }
 
     /** True when the pattern matches somewhere in `str`. */

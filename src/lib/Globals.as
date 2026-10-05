@@ -91,7 +91,7 @@ package {
       var pi:int = 0;
       while (pi < parts.length) {
         var pn:String = String(parts[pi]);
-        if (pn.length > 0 && str_slice(pn, 0, 2) != "__") { out.push(pn); }
+        if (pn.length > 0 && pn.slice(0, 2) != "__") { out.push(pn); }
         pi += 1;
       }
       var bag:* = __reflect_get(o, "__dyn");

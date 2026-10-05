@@ -22,7 +22,7 @@
 
 package {
   /** One pending setTimeout / setInterval (internal). */
-  public class TimerEntry {
+  internal class TimerEntry {
     public var id:uint;
     public var fn:Function;
     public var due:Number;

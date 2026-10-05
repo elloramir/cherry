@@ -10,24 +10,28 @@ nav_order: 1
 |---|---|---|
 | [ArgumentError](#argumenterror) | class | An argument had an invalid value. |
 | [Array](#array) | class | Ordered list of values of any type, indexed from zero. |
+| [Boolean](#boolean) | class | `true` or `false`. |
 | [Date](#date) | class | A point in time with millisecond precision (UTC milliseconds since 1970-01-01). |
 | [Error](#error) | class | Base class of every runtime error. |
 | [EvalError](#evalerror) | class | Misuse of eval(). |
+| [Function](#function) | class | A function value: a closure, or a method taken from an object. |
 | [JSON](#json) | class | JSON text conversion: JSON.stringify(value) and JSON.parse(text). |
 | [Math](#math) | class | Mathematical constants and functions. |
+| [Number](#number) | class | 64-bit floating point number. |
 | [Object](#object) | class | Dynamic object: a bag of named properties, created by `{}` literals and `new Object()`. |
 | [RangeError](#rangeerror) | class | An index or value is outside the accepted range. |
 | [ReferenceError](#referenceerror) | class | A reference to an undefined property or variable. |
 | [RegExp](#regexp) | class | Regular expression with the AS3/JavaScript syntax: alternation, groups (capturing, `(?:...)`, lookahead `(?=...)` / `(?!...)`), classes, the shorthand classes, anchors, `\b`, back-references and the greedy/lazy quantifiers `* + ? {n,m}`. |
-| [RxNode](#rxnode) | class | One element of a compiled regular expression (internal to RegExp). |
 | [SecurityError](#securityerror) | class | A security violation. |
+| [String](#string) | class | Text: a sequence of characters stored as UTF-8 bytes. |
 | [SyntaxError](#syntaxerror) | class | Text that cannot be parsed. |
-| [TimerEntry](#timerentry) | class | One pending setTimeout / setInterval (internal). |
 | [TypeError](#typeerror) | class | A value is not of the expected type, or a null reference was used. |
 | [URIError](#urierror) | class | A malformed URI. |
 | [UnsupportedError](#unsupportederror) | class | An operation is not supported by this object. |
 | [Vector](#vector) | class | Typed, dense list: `Vector.<int>`, `Vector.<String>`, ... |
 | [VerifyError](#verifyerror) | class | Invalid bytecode. |
+| [int](#int) | class | Constants of the 32-bit signed integer type. |
+| [uint](#uint) | class | Constants of the 32-bit unsigned integer type. |
 | [clearInterval](#clearinterval) | function | Cancels a setInterval(). |
 | [clearTimeout](#cleartimeout) | function | Cancels a setTimeout(). |
 | [decodeURI](#decodeuri) | function | Reverses encodeURI (reserved characters stay escaped). |
@@ -251,6 +255,34 @@ Sorts the elements by the value of one or more properties.
 
 ```as
 public function dispose():void
+```
+
+## Boolean
+
+```as
+public final class Boolean
+```
+
+`true` or `false`. Boolean values are not objects; this class gives them their methods.
+
+### Methods
+
+#### Boolean.toString
+
+```as
+public function toString():String
+```
+
+#### Boolean.valueOf
+
+```as
+public function valueOf():Boolean
+```
+
+#### constructor Boolean
+
+```as
+public function Boolean()
 ```
 
 ## Date
@@ -784,6 +816,38 @@ Misuse of eval().
 public function EvalError(message:String = "", id:int = 0)
 ```
 
+## Function
+
+```as
+public final class Function
+```
+
+A function value: a closure, or a method taken from an object. Call it directly: `f(1, 2)`.
+
+### Methods
+
+#### Function.apply
+
+```as
+public function apply(thisArg:* = null, argArray:* = null):*
+```
+
+Calls the function with the elements of `argArray` as arguments (at most 10).
+
+#### Function.call
+
+```as
+public function call(thisArg:* = null, ...args):*
+```
+
+Calls the function with the given arguments. The closure keeps its own `this`.
+
+#### constructor Function
+
+```as
+public function Function()
+```
+
 ## JSON
 
 ```as
@@ -989,6 +1053,71 @@ Pseudo-random number in [0, 1).
 public function Math()
 ```
 
+## Number
+
+```as
+public final class Number
+```
+
+64-bit floating point number. Number values are not objects, so this class cannot be
+instantiated; it gives the methods of `(12).toString()` and the constants `Number.MAX_VALUE`...
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public static const MAX_VALUE:Number = 1.79769313486232e+308` | The largest finite number. |
+| `public static const MIN_VALUE:Number = 4.94065645841247e-324` | The smallest positive number. |
+| `public static const NaN:Number = ...` | Not a number. |
+| `public static const POSITIVE_INFINITY:Number = ...` | Positive infinity. |
+| `public static const NEGATIVE_INFINITY:Number = ...` | Negative infinity. |
+
+### Methods
+
+#### Number.toFixed
+
+```as
+public native function toFixed(digits:Number = 0):String
+```
+
+The number with `digits` digits after the decimal point.
+
+#### Number.toPrecision
+
+```as
+public native function toPrecision(digits:Number = 1):String
+```
+
+The number with `digits` significant digits.
+
+#### Number.toExponential
+
+```as
+public native function toExponential(digits:Number = 6):String
+```
+
+The number in exponent notation with `digits` digits after the point.
+
+#### Number.toString
+
+```as
+public function toString(radix:Number = 10):String
+```
+
+Text in the given radix (2 to 36); the fraction is dropped for radixes other than 10.
+
+#### Number.valueOf
+
+```as
+public function valueOf():Number
+```
+
+#### constructor Number
+
+```as
+public function Number()
+```
+
 ## Object
 
 ```as
@@ -1120,56 +1249,6 @@ public function exec(str:String):Array
 Finds the next match. Returns an array of the match and its groups with
 `index` and `input` set, or null. A global expression continues from lastIndex.
 
-## RxNode
-
-```as
-public class RxNode
-```
-
-One element of a compiled regular expression (internal to RegExp).
-
-### Properties
-
-| Member | Description |
-|---|---|
-| `public static const CHAR:int = 0` |  |
-| `public static const ANY:int = 1` |  |
-| `public static const CLASS:int = 2` |  |
-| `public static const BOL:int = 3` |  |
-| `public static const EOL:int = 4` |  |
-| `public static const WORDB:int = 5` |  |
-| `public static const NWORDB:int = 6` |  |
-| `public static const GROUP:int = 7` |  |
-| `public static const GROUPEND:int = 8` |  |
-| `public static const BACKREF:int = 9` |  |
-| `public static const LOOP:int = 10` |  |
-| `public static const LOOPEND:int = 11` |  |
-| `public static const LOOK:int = 12` |  |
-| `public static const LOOKEND:int = 13` |  |
-| `public static const SLOOP:int = 14` |  |
-| `public var type:int` |  |
-| `public var ch:int` |  |
-| `public var ranges:Array` |  |
-| `public var neg:Boolean` |  |
-| `public var min:int` |  |
-| `public var max:int` |  |
-| `public var greedy:Boolean` |  |
-| `public var alts:Array` |  |
-| `public var idx:int` |  |
-| `public var atom:RxNode` |  |
-| `public var bodySeq:Array` |  |
-| `public var body:RxNode` |  |
-| `public var next:RxNode` |  |
-| `public var owner:RxNode` |  |
-
-### Methods
-
-#### constructor RxNode
-
-```as
-public function RxNode(t:int)
-```
-
 ## SecurityError
 
 ```as
@@ -1186,6 +1265,207 @@ A security violation.
 public function SecurityError(message:String = "", id:int = 0)
 ```
 
+## String
+
+```as
+public final class String
+```
+
+Text: a sequence of characters stored as UTF-8 bytes. String values are not objects, so this class
+cannot be instantiated; it gives the methods that `"text".method()` calls and the static functions.
+
+### Methods
+
+#### String.length
+
+```as
+public native function get length():int
+```
+
+Number of characters (bytes: strings are UTF-8).
+
+#### String.charAt
+
+```as
+public native function charAt(index:int = 0):String
+```
+
+The character at `index` as a string, or "" when out of range.
+
+#### String.charCodeAt
+
+```as
+public native function charCodeAt(index:int = 0):int
+```
+
+The code of the character at `index`.
+
+#### String.substr
+
+```as
+public native function substr(start:int = 0, len:int = 2147483647):String
+```
+
+Substring of `len` characters starting at `start`.
+
+#### String.substring
+
+```as
+public native function substring(start:int = 0, end:int = 2147483647):String
+```
+
+Substring from `start` up to (not including) `end`.
+
+#### String.toUpperCase
+
+```as
+public native function toUpperCase():String
+```
+
+Upper-case copy.
+
+#### String.toLowerCase
+
+```as
+public native function toLowerCase():String
+```
+
+Lower-case copy.
+
+#### String.trim
+
+```as
+public native function trim():String
+```
+
+Copy without leading and trailing white space.
+
+#### String.fromCode
+
+```as
+public static native function fromCode(code:Number):String
+```
+
+The one-character string for a character code.
+
+#### String.fromByte
+
+```as
+public static native function fromByte(code:Number):String
+```
+
+A string holding the single raw byte `code` (for decoding UTF-8 byte by byte).
+
+#### String.toLocaleUpperCase
+
+```as
+public function toLocaleUpperCase():String
+```
+
+#### String.toLocaleLowerCase
+
+```as
+public function toLocaleLowerCase():String
+```
+
+#### String.toString
+
+```as
+public function toString():String
+```
+
+#### String.valueOf
+
+```as
+public function valueOf():String
+```
+
+#### String.fromCharCode
+
+```as
+public static function fromCharCode(...codes):String
+```
+
+String made of the given character codes (String.fromCharCode).
+
+#### String.indexOf
+
+```as
+public function indexOf(sub:String, from:int = 0):int
+```
+
+Index of the first occurrence of `sub` at or after `from`, or -1.
+
+#### String.slice
+
+```as
+public function slice(start:int = 0, end:int = 2147483647):String
+```
+
+The substring of `s` from `start` up to (not including) `end`; negative indices count from the end.
+
+#### String.lastIndexOf
+
+```as
+public function lastIndexOf(sub:String, from:int = 2147483647):int
+```
+
+Index of the last occurrence of `sub`, searching backwards from `from`, or -1.
+
+#### String.split
+
+```as
+public function split(sep:* = null, limit:int = 2147483647):Array
+```
+
+Splits around `sep` (a String or RegExp); an empty separator gives one item per character.
+
+#### String.replace
+
+```as
+public function replace(pattern:*, repl:* = ""):String
+```
+
+Replaces the first match of `pattern` (every match for a global RegExp) with `repl` (a String template or a function).
+
+#### String.search
+
+```as
+public function search(pattern:*):int
+```
+
+Index of the first match of `pattern` (a String or RegExp), or -1.
+
+#### String.match
+
+```as
+public function match(pattern:*):Array
+```
+
+The match (non-global) or all matches (global) of `pattern`, or null.
+
+#### String.concat
+
+```as
+public function concat(a:* = null, b:* = null, c:* = null):String
+```
+
+`s` followed by up to three more strings.
+
+#### String.localeCompare
+
+```as
+public function localeCompare(b:String):int
+```
+
+Negative, zero or positive according to the order of `a` and `b`.
+
+#### constructor String
+
+```as
+public function String()
+```
+
 ## SyntaxError
 
 ```as
@@ -1200,34 +1480,6 @@ Text that cannot be parsed.
 
 ```as
 public function SyntaxError(message:String = "", id:int = 0)
-```
-
-## TimerEntry
-
-```as
-public class TimerEntry
-```
-
-One pending setTimeout / setInterval (internal).
-
-### Properties
-
-| Member | Description |
-|---|---|
-| `public var id:uint` |  |
-| `public var fn:Function` |  |
-| `public var due:Number` |  |
-| `public var interval:Number` |  |
-| `public var repeat:Boolean` |  |
-| `public var args:Array` |  |
-| `public var cancelled:Boolean` |  |
-
-### Methods
-
-#### constructor TimerEntry
-
-```as
-public function TimerEntry()
 ```
 
 ## TypeError
@@ -1474,6 +1726,52 @@ Invalid bytecode.
 public function VerifyError(message:String = "", id:int = 0)
 ```
 
+## int
+
+```as
+public final class int
+```
+
+Constants of the 32-bit signed integer type.
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public static const MAX_VALUE:int = 2147483647` |  |
+| `public static const MIN_VALUE:int = -2147483648` |  |
+
+### Methods
+
+#### constructor int
+
+```as
+public function int()
+```
+
+## uint
+
+```as
+public final class uint
+```
+
+Constants of the 32-bit unsigned integer type.
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public static const MAX_VALUE:uint = 4294967295` |  |
+| `public static const MIN_VALUE:uint = 0` |  |
+
+### Methods
+
+#### constructor uint
+
+```as
+public function uint()
+```
+
 ## clearInterval()
 
 ```as
@@ -1593,114 +1891,4 @@ public function unescape(s:String):String
 ```
 
 Reverses escape.
-
-## String methods
-
-#### string.indexOf
-
-```as
-public function indexOf(sub:String, from:int = 0):int
-```
-
-Index of the first occurrence of `sub` at or after `from`, or -1.
-
-#### string.slice
-
-```as
-public function slice(start:int = 0, end:int = 2147483647):String
-```
-
-The substring of `s` from `start` up to (not including) `end`; negative indices count from the end.
-
-#### string.lastIndexOf
-
-```as
-public function lastIndexOf(sub:String, from:int = 2147483647):int
-```
-
-Index of the last occurrence of `sub`, searching backwards from `from`, or -1.
-
-#### string.split
-
-```as
-public function split(sep:* = null, limit:int = 2147483647):Array
-```
-
-Splits around `sep` (a String or RegExp); an empty separator gives one item per character.
-
-#### string.replace
-
-```as
-public function replace(pattern:*, repl:* = ""):String
-```
-
-Replaces the first match of `pattern` (every match for a global RegExp) with `repl` (a String template or a function).
-
-#### string.search
-
-```as
-public function search(pattern:*):int
-```
-
-Index of the first match of `pattern` (a String or RegExp), or -1.
-
-#### string.match
-
-```as
-public function match(pattern:*):Array
-```
-
-The match (non-global) or all matches (global) of `pattern`, or null.
-
-#### string.concat
-
-```as
-public function concat(a:* = null, b:* = null, c:* = null):String
-```
-
-`s` followed by up to three more strings.
-
-#### string.localeCompare
-
-```as
-public function localeCompare(b:String):int
-```
-
-Negative, zero or positive according to the order of `a` and `b`.
-
-#### string.toString
-
-```as
-public function toString():String
-```
-
-#### string.valueOf
-
-```as
-public function valueOf():String
-```
-
-#### String.fromCharCode
-
-```as
-public static function fromCharCode(...codes):String
-```
-
-String made of the given UTF-16 character codes (String.fromCharCode).
-
-## Number methods
-
-#### number.toString
-
-```as
-public function toString(radix:Number = 10):String
-```
-
-Text of `n` in the given radix (2 to 36); fractions are dropped for radix other than 10.
-
-#### number.valueOf
-
-```as
-public function valueOf():Number
-```
 

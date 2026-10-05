@@ -600,6 +600,13 @@ static uint32_t new_string_at(uint32_t offset, size_t n) {
   return (uint32_t) (p - rt.mem);
 }
 
+static const char* host_str_length(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, s);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn(s ? (double) strlen((char*) (rt.mem + s)) : 0.0);
+}
+
 static const char* host_str_charAt(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
   m3ApiGetArg(uint32_t, s);
@@ -1017,6 +1024,7 @@ static void desktop_core_link(IM3Module mod) {
     { "value_truthy", "i(i)", host_value_truthy },
     { "parseFloat", "F(i)", host_parse_float },
     { "parseInt", "F(iF)", host_parse_int },
+    { "str_length", "F(i)", host_str_length },
     { "str_charAt", "i(iF)", host_str_charAt },
     { "str_charCodeAt", "F(iF)", host_str_charCodeAt },
     { "str_find", "F(ii)", host_str_indexOf },
