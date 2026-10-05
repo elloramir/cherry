@@ -23,6 +23,8 @@
 package cherry.graphics {
   import cherry.graphics.gpu.GPU;
   import cherry.graphics.gpu.Shader;
+  import cherry.gui.Command;
+  import cherry.gui.GUI;
   import cherry.graphics.gpu.Texture;
 
   /**
@@ -400,6 +402,37 @@ package cherry.graphics {
       textPass(t, x, y);
     }
 
+    /** Draws the windows of a finished `GUI` frame (its `commands`). The color, line width and clip are restored afterwards. */
+    public function gui(g:GUI):void {
+      var r:Number = red;
+      var gr:Number = green;
+      var b:Number = blue;
+      var a:Number = alpha;
+      var w:Number = thickness;
+      var list:Array = g.commands;
+      var i:int = 0;
+      while (i < list.length) {
+        var c:Command = Command(list[i]);
+        if (c.type == Command.CLIP) {
+          if (c.w > 1000000) { noScissor(); }
+          else { scissor(int(c.x), int(c.y), int(c.w), int(c.h)); }
+        } else if (c.type == Command.RECT) {
+          setColor(c.color);
+          rect(c.x, c.y, c.w, c.h);
+        } else if (c.type == Command.TEXT) {
+          setColor(c.color);
+          print(c.font, c.text, c.x, c.y, c.scale);
+        } else if (c.type == Command.ICON) {
+          setColor(c.color);
+          icon(c);
+        }
+        i += 1;
+      }
+      noScissor();
+      color(r, gr, b, a);
+      thickness = w;
+    }
+
     /** Frees the texture this renderer made for a font (it is made again if the font is drawn again). */
     public function unload(font:Font):void {
       var i:int = fonts.indexOf(font);
@@ -410,6 +443,24 @@ package cherry.graphics {
     }
 
     // internals
+
+    private function icon(c:Command):void {
+      var m:Number = Math.min(c.w, c.h) * 0.3;
+      var x:Number = c.x + (c.w - Math.min(c.w, c.h)) / 2;
+      var y:Number = c.y + (c.h - Math.min(c.w, c.h)) / 2;
+      var s:Number = Math.min(c.w, c.h);
+      thickness = Math.max(1, s / 10);
+      if (c.icon == GUI.ICON_CLOSE) {
+        line(x + m, y + m, x + s - m, y + s - m);
+        line(x + s - m, y + m, x + m, y + s - m);
+      } else if (c.icon == GUI.ICON_CHECK) {
+        polyline([x + m, y + s * 0.55, x + s * 0.45, y + s - m, x + s - m, y + m], false);
+      } else if (c.icon == GUI.ICON_COLLAPSED) {
+        triangle(x + s * 0.38, y + s * 0.28, x + s * 0.38, y + s * 0.72, x + s * 0.7, y + s * 0.5);
+      } else if (c.icon == GUI.ICON_EXPANDED) {
+        triangle(x + s * 0.28, y + s * 0.38, x + s * 0.72, y + s * 0.38, x + s * 0.5, y + s * 0.7);
+      }
+    }
 
     private function atlas(font:Font):Texture {
       var i:int = fonts.indexOf(font);

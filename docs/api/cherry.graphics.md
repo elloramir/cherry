@@ -804,6 +804,14 @@ public function text(t:Text, x:Number, y:Number):void
 
 Draws a laid out `Text` with the top-left corner at (x, y), with its shadow and outline when it has them.
 
+#### Renderer2D.gui
+
+```as
+public function gui(g:GUI):void
+```
+
+Draws the windows of a finished `GUI` frame (its `commands`). The color, line width and clip are restored afterwards.
+
 #### Renderer2D.unload
 
 ```as

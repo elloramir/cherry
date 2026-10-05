@@ -18,5 +18,6 @@ Generated from the doc comments of the standard library. Every comment written r
 | [cherry.graphics](cherry.graphics.md) | Color, Font, Glyph, Image, PackItem, RectPacker, ... |
 | [cherry.graphics.aseprite](cherry.graphics.aseprite.md) | AseCel, AseFrame, AseLayer, AseSlice, AseSliceKey, AseTag, ... |
 | [cherry.graphics.gpu](cherry.graphics.gpu.md) | GPU, RenderTarget, Shader, Texture |
+| [cherry.gui](cherry.gui.md) | Command, Container, GUI, Layout, Style |
 | [cherry.system](cherry.system.md) | Keyboard, Mouse, Window |
 | [cherry.test](cherry.test.md) | Assert |

@@ -80,6 +80,32 @@ gfx.begin();
 gfx.texture(buffer, 100, 100, 2);
 ```
 
+## GUI
+
+`cherry.gui.GUI` is an immediate-mode user interface: every frame the program describes the windows and controls it wants and gets the results back, and
+the GUI keeps only what must survive between frames (window places and stacking, scrolling, the focus). It draws nothing itself: a frame produces a list of
+`Command` (clip, rectangle, text, icon) that `Renderer2D.gui` carries out. See `examples/gui.as`.
+
+```as
+gui.poll();                        // the mouse and the keyboard
+gui.begin();
+if (gui.beginWindow("Settings", 20, 20, 240, 180)) {
+  gui.row([120, -1]);              // cells: 120 pixels, then what is left
+  gui.label("volume");
+  volume = gui.slider("volume", volume, 0, 100, 1, 0);
+  if (gui.button("Quit")) { quit(); }
+  gui.endWindow();
+}
+gui.end();
+gfx.gui(gui);
+```
+
+Controls: `label`, `text` (a wrapped paragraph), `button`, `checkbox`, `slider`, `number`, `textbox`, `header`, `beginTree`, `beginPanel` (a scrolling region), windows
+and popups. A control returns its new value; `gui.changed` and `gui.submitted` say whether the last one changed or was confirmed. Windows can be dragged,
+resized and closed, and come to the front when clicked. Layout is by rows (`row`, `width`, `height`, `beginColumn`); `GUI.style` holds the font, the
+sizes and the colors. Two controls with the same label share an id, so scope them with `pushId`. Without `poll()`, feed the input with `mouseMove`,
+`mouseDown`, `mouseUp`, `scroll`, `keyDown`, `keyUp` and `typed`.
+
 ## Input
 
 `Keyboard.isKeyDown(Keyboard.LEFT)` and `Mouse.x()`, `Mouse.y()`, `Mouse.isButtonDown(0)` report the state at the time of the call.
