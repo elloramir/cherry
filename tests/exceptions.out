@@ -1,0 +1,5 @@
+finally:return
+7
+catch:string
+finally:caught
+catch:number

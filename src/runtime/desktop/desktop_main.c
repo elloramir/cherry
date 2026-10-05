@@ -31,6 +31,8 @@
 
 #include "../../common/cherry_argparse.c"
 
+#include "desktop_target.c"
+
 #include "desktop_embed.c"
 
 #define CHERRY_PATHMAX 4096
@@ -147,7 +149,7 @@ int main(int argc, char **argv) {
     return cherry_dump(input) ? EXIT_SUCCESS : EXIT_FAILURE;
   }
 
-  wasm = cherry_compile(input, &wasm_size, &errors);
+  wasm = cherry_compile(input, &wasm_size, &errors, &desktop_target);
   if (!wasm || errors) {
     if (!wasm) { fprintf(stderr, "%d error(s)\n", errors ? errors : 1); }
     return EXIT_FAILURE;

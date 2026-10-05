@@ -20,14 +20,18 @@
 ** IN THE SOFTWARE.
 */
 
-/* Window, input and time natives. The sokol window only exists when the
-** program calls Window.open(); desktop_window_run() starts it after the
-** module `main` returns. Window callbacks are exports of the Window subclass
-** (__window_init/frame/event/close), invoked with the window object.
-*/
+#include "desktop_target.h"
 
-static void window_call(IM3Function fn) {
-  if (fn && H.object) { m3_CallV(fn, H.object); }
+/* Window, input and time natives. */
+
+static void window_call(uint32_t callback) {
+  M3Result result;
+  if (!H.callback_fn || !H.object) { return; }
+  result = m3_CallV(H.callback_fn, H.object, callback);
+  if (result) {
+    fprintf(stderr, "window callback: %s\n", result);
+    sapp_request_quit();
+  }
 }
 
 /* sokol key codes (GLFW layout) -> AS3 Keyboard codes. */
@@ -61,10 +65,13 @@ static void window_event(const sapp_event *e) {
     case SAPP_EVENTTYPE_MOUSE_MOVE: H.mx = e->mouse_x; H.my = e->mouse_y; break;
     default: break;
   }
-  window_call(H.event_fn);
+  window_call(DESKTOP_CALLBACK_EVENT);
 }
 
 static void window_frame(void) {
+  uint64_t now = stm_now();
+  if (H.fps > 0 && stm_ms(now - H.last_frame) < 1000.0 / H.fps) { return; }
+  H.last_frame = now;
   sg_pass pass = { .action = { .colors[0] = { .load_action = SG_LOADACTION_CLEAR } },
                    .swapchain = sglue_swapchain() };
   pass.action.colors[0].clear_value.r = (float) H.clear[0];
@@ -76,7 +83,7 @@ static void window_frame(void) {
   sgl_matrix_mode_projection(); sgl_load_identity();
   sgl_ortho(0.0f, (float) sapp_width(), (float) sapp_height(), 0.0f, -1.0f, 1.0f);
   sgl_matrix_mode_modelview(); sgl_load_identity();
-  window_call(H.frame_fn);
+  window_call(DESKTOP_CALLBACK_FRAME);
   sgl_draw();
   sg_end_pass();
   sg_commit();
@@ -90,11 +97,12 @@ static void window_init(void) {
   sgl_setup(&(sgl_desc_t){0});
   stm_setup();
   H.last_time = stm_now();
-  window_call(H.init_fn);
+  H.last_frame = H.last_time;
+  window_call(DESKTOP_CALLBACK_INIT);
 }
 
 static void window_cleanup(void) {
-  window_call(H.close_fn);
+  window_call(DESKTOP_CALLBACK_CLOSE);
   sgl_shutdown();
   sg_shutdown();
 }
@@ -104,11 +112,15 @@ static const char* win_open(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t 
   m3ApiGetArg(uint32_t, title);
   m3ApiGetArg(double, w);
   m3ApiGetArg(double, h);
+  m3ApiGetArg(uint32_t, vsync);
+  m3ApiGetArg(double, fps);
   (void) runtime; (void) _ctx; (void) _mem;
   H.object = self;
   if (title && title < rt.mem_size) { snprintf(H.title, sizeof H.title, "%s", (char*) (rt.mem + title)); }
   if (w > 0) { H.width = (int) w; }
   if (h > 0) { H.height = (int) h; }
+  H.vsync = vsync != 0;
+  H.fps = fps > 0 ? fps : 0;
   m3ApiSuccess();
 }
 
@@ -173,7 +185,7 @@ static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, u
 
 static void desktop_window_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
-    { "open", "v(iiFF)", win_open }, { "close", "v(i)", win_close },
+    { "open", "v(iiFFiF)", win_open }, { "close", "v(i)", win_close },
     { "width", "F(i)", win_width }, { "height", "F(i)", win_height },
     { "now", "F()", sys_now }, { "delta", "F()", sys_delta },
     { "isKeyDown", "i(F)", sys_key_down },
@@ -184,10 +196,7 @@ static void desktop_window_link(IM3Module mod) {
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {
     m3_LinkRawFunction(mod, "env", links[i].name, links[i].sig, links[i].fn);
   }
-  m3_FindFunction(&H.init_fn, rt.runtime, "__window_init");
-  m3_FindFunction(&H.frame_fn, rt.runtime, "__window_frame");
-  m3_FindFunction(&H.event_fn, rt.runtime, "__window_event");
-  m3_FindFunction(&H.close_fn, rt.runtime, "__window_close");
+  m3_FindFunction(&H.callback_fn, rt.runtime, "__cherry_dispatch_callback");
 }
 
 static void desktop_window_run(void) {
@@ -199,6 +208,8 @@ static void desktop_window_run(void) {
   d.cleanup_cb = window_cleanup;
   d.width = H.width;
   d.height = H.height;
+  d.swap_interval = H.vsync ? 1 : 0;
+  d.disable_vsync = H.vsync ? false : true;
   d.window_title = H.title;
   d.logger.func = slog_func;
   sapp_run(&d);

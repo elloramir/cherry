@@ -5,7 +5,6 @@ set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
 CHERRY="$ROOT/bin/cherry"
 RT="$ROOT/bin/cherry"
-WAT2WASM=${WAT2WASM:-}
 OUT=$(mktemp -d)
 fail=0
 
@@ -15,8 +14,22 @@ for f in "$ROOT"/tests/*.as; do
   if ! "$CHERRY" "$f" -o "$OUT/t.wasm" 2>"$OUT/err"; then
     echo "FAIL(compile) $name"; cat "$OUT/err"; fail=1; continue
   fi
-  if ! "$RT" "$OUT/t.wasm" >/dev/null 2>"$OUT/err"; then
+  should_fail=0
+  [ -f "${f%.as}.fail" ] && should_fail=1
+  if "$RT" "$OUT/t.wasm" >"$OUT/out" 2>"$OUT/err"; then
+    rc=0
+  else
+    rc=$?
+  fi
+  if [ "$should_fail" -eq 1 ] && [ "$rc" -eq 0 ]; then
+    echo "FAIL(run) $name (expected runtime failure)"; fail=1; continue
+  fi
+  if [ "$should_fail" -eq 0 ] && [ "$rc" -ne 0 ]; then
     echo "FAIL(run) $name"; cat "$OUT/err"; fail=1; continue
+  fi
+  expected="${f%.as}.out"
+  if [ -f "$expected" ] && ! diff -u "$expected" "$OUT/out"; then
+    echo "FAIL(output) $name"; fail=1; continue
   fi
   echo "ok $name"
 done

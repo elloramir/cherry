@@ -555,6 +555,33 @@ static int types_compat(Type *a, Type *b) {
   return a->kind == b->kind;
 }
 
+static void validate_call(Sema *s, Node *at, NodeList *args, Node *decl) {
+  NodeList *params;
+  int required = 0;
+  int i;
+  if (!decl || decl->type != NODE_FUNCTION) { return; }
+  params = &decl->as.function.params;
+  for (i = 0; i < params->count; i++) {
+    if (!params->items[i]->as.param.value) { required++; }
+  }
+  if (args->count < required) {
+    sema_error(s, at, "too few arguments: expected at least %d, got %d",
+      required, args->count);
+  }
+  if (args->count > params->count) {
+    sema_error(s, at, "too many arguments: expected %d, got %d",
+      params->count, args->count);
+  }
+  for (i = 0; i < args->count && i < params->count; i++) {
+    Type *got = (Type*) args->items[i]->stype;
+    Type *want = (Type*) params->items[i]->stype;
+    if (!types_compat(want, got)) {
+      sema_error(s, args->items[i], "argument %d: expected '%s', got '%s'",
+        i + 1, want->name.c_str, got->name.c_str);
+    }
+  }
+}
+
 static int is_compare(TokenType op) {
   switch (op) {
     case TOK_EQ: case TOK_NE: case TOK_SEQ: case TOK_SNE:
@@ -803,7 +830,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
           Field *fld;
           d->stype = ft;
           fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
-          if (d->as.vardecl.init) {
+          if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
             Node *iv = d->as.vardecl.init;
             if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
             else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
@@ -1059,6 +1086,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     }
     case NODE_CALL: {
       Type *t;
+      Node *decl = NULL;
       if (n->as.call.callee->type == NODE_IDENT) {
         String cn = n->as.call.callee->as.ident.name;
         Type *ct = NULL;
@@ -1086,12 +1114,21 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
       if (n->as.call.callee->type == NODE_IDENT) {
         Symbol *sym = lookup(s, n->as.call.callee->as.ident.name);
-        if (sym && sym->kind == SYM_FUNC && sym->type != &t_unknown) { return sym->type; }
+        if (sym && sym->kind == SYM_FUNC) { decl = sym->decl; }
+      } else if (n->as.call.callee->type == NODE_MEMBER) {
+        Type *ot = (Type*) n->as.call.callee->as.member.obj->stype;
+        Method *m = class_find_method(ot, n->as.call.callee->as.member.name);
+        if (m) { decl = m->decl; }
+      }
+      if (decl) {
+        validate_call(s, n, &n->as.call.args, decl);
+        if (t != &t_unknown) { return t; }
       }
       return t;
     }
     case NODE_NEW: {
       Type *t;
+      Method *ctor;
       if (n->as.new_.callee->type == NODE_IDENT) {
         t = type_ref(s, n->as.new_.callee->as.ident.name);
         n->as.new_.callee->stype = t;
@@ -1099,6 +1136,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         t = sema_expr(s, n->as.new_.callee);
       }
       for (i = 0; i < n->as.new_.args.count; i++) { sema_expr(s, n->as.new_.args.items[i]); }
+      ctor = t && t->kind == TYPE_CLASS ? class_find_method(t, t->name) : NULL;
+      if (ctor) { validate_call(s, n, &n->as.new_.args, ctor->decl); }
       return t->kind == TYPE_CLASS ? t : &t_object;
     }
     case NODE_UNARY:
@@ -1197,7 +1236,7 @@ static void sema_structure(Sema *s, Node *n) {
               Field *fld;
               d->stype = ft;
               fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
-              if (d->as.vardecl.init) {
+              if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
                 Node *iv = d->as.vardecl.init;
                 if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
                 else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }

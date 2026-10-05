@@ -25,7 +25,7 @@ package cherry.collections {
 
     public function push(value:*):void {
       if (length >= cap) { grow(); }
-      mem_store_ptr(data + length * 8, value);
+      mem_store_ptr(data + length * 8, gc_retain_ref(value));
       length += 1;
     }
 

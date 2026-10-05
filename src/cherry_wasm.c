@@ -137,6 +137,7 @@ typedef struct Wasm {
   int ndatas;
   int cdatas;
   int memory_min;
+  int memory_max;
   int table_min;
   int *elems;
   int nelems;
@@ -317,8 +318,9 @@ static void wasm_emit_memory(Wasm *w, WasmBuf *out) {
   if (w->memory_min <= 0) { return; }
   memset(&s, 0, sizeof(s));
   wasm_buf_leb(&s, 1);
-  wasm_buf_u8(&s, 0x00);
+  wasm_buf_u8(&s, w->memory_max > 0 ? 0x01 : 0x00);
   wasm_buf_leb(&s, (uint32_t) w->memory_min);
+  if (w->memory_max > 0) { wasm_buf_leb(&s, (uint32_t) w->memory_max); }
   wasm_section(out, 5, &s);
   wasm_buf_free(&s);
 }

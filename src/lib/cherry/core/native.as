@@ -12,6 +12,7 @@ package cherry {
   native function str_equal(a:String, b:String):Boolean;
   native function box_tag(v:*):Number;
   native function value_equal(a:*, b:*):Boolean;
+  native function gc_retain_ref(v:*):*;
 
   native function str_charAt(s:String, i:int):String;
   native function str_charCodeAt(s:String, i:int):int;

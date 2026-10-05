@@ -55,6 +55,20 @@ struct desktop_State {
 static desktop_State desktop_runtime;
 
 #define rt desktop_runtime
+#define BOX_MAGIC 0x424f5831u
+
+static int box_is(uint32_t ptr) {
+  return ptr && ptr <= rt.mem_size - 16 &&
+    *(uint32_t*) (rt.mem + ptr) == BOX_MAGIC;
+}
+
+static int heap_grow(uint32_t end) {
+  uint32_t pages = (uint32_t) (((uint64_t) end + 0xFFFFu) >> 16);
+  if (pages <= rt.mem_size / 0x10000u) { return 1; }
+  if (ResizeMemory(rt.runtime, pages) != m3Err_none) { return 0; }
+  rt.mem = m3_GetMemory(rt.runtime, &rt.mem_size, 0);
+  return rt.mem && end <= rt.mem_size;
+}
 
 /* Block layout: [size:u32][next:u32] then payload. Payload is 8-aligned. */
 static uint8_t* heap_alloc(uint32_t size) {
@@ -74,7 +88,8 @@ static uint8_t* heap_alloc(uint32_t size) {
   }
   {
     uint32_t ptr = (rt.heap + 7) & ~7u;
-    if (ptr + need >= rt.mem_size) { return NULL; }
+    uint64_t end = (uint64_t) ptr + need;
+    if (end > UINT32_MAX || !heap_grow((uint32_t) end)) { return NULL; }
     *(uint32_t*) (rt.mem + ptr) = need;
     *(uint32_t*) (rt.mem + ptr + 4) = 0;
     rt.heap = ptr + need;
@@ -172,6 +187,16 @@ static const char* host_gc_retain(IM3Runtime runtime, IM3ImportContext _ctx, uin
   (void) runtime; (void) _ctx; (void) _mem;
   h = handle_find(ptr);
   if (h) { h->refs++; }
+  m3ApiReturn(ptr);
+}
+
+static const char* host_gc_retain_ref(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(uint32_t);
+  m3ApiGetArg(uint32_t, ptr);
+  desktop_Handle *h;
+  (void) runtime; (void) _ctx; (void) _mem;
+  h = handle_find(ptr);
+  if (h && !box_is(ptr)) { h->refs++; }
   m3ApiReturn(ptr);
 }
 
@@ -337,8 +362,13 @@ static const char* host_mem_store_ptr(IM3Runtime runtime, IM3ImportContext _ctx,
 }
 
 static uint32_t box_alloc(uint32_t tag) {
-  uint32_t ptr = (uint32_t) (heap_alloc(16) - rt.mem);
+  uint8_t *mem = heap_alloc(16);
+  uint32_t ptr;
+  if (!mem) { return 0; }
+  ptr = (uint32_t) (mem - rt.mem);
   handle_push(ptr, 16);
+  rt.handles[rt.handle_count - 1].refs = 0;
+  *(uint32_t*) (rt.mem + ptr) = BOX_MAGIC;
   *(uint32_t*) (rt.mem + ptr + 4) = tag;
   return ptr;
 }
@@ -371,6 +401,7 @@ static const char* host_unbox_f64(IM3Runtime runtime, IM3ImportContext _ctx, uin
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   if (!ptr) { m3ApiReturn(0.0); }
+  if (!box_is(ptr)) { m3ApiReturn(0.0); }
   {
     uint32_t tag = *(uint32_t*) (rt.mem + ptr + 4);
     if (tag == 0 || tag == 1) { m3ApiReturn(*(double*) (rt.mem + ptr + 8)); }
@@ -383,6 +414,7 @@ static const char* host_unbox_ref(IM3Runtime runtime, IM3ImportContext _ctx, uin
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   if (!ptr) { m3ApiReturn(0); }
+  if (!box_is(ptr)) { m3ApiReturn(ptr); }
   m3ApiReturn((uint32_t) *(double*) (rt.mem + ptr + 8));
 }
 
@@ -391,6 +423,7 @@ static const char* host_unbox_tag(IM3Runtime runtime, IM3ImportContext _ctx, uin
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   if (!ptr) { m3ApiReturn(4); }
+  if (!box_is(ptr)) { m3ApiReturn(3); }
   m3ApiReturn(*(uint32_t*) (rt.mem + ptr + 4));
 }
 
@@ -399,6 +432,7 @@ static const char* host_box_tag(IM3Runtime runtime, IM3ImportContext _ctx, uint6
   m3ApiGetArg(uint32_t, ptr);
   (void) runtime; (void) _ctx; (void) _mem;
   if (!ptr) { m3ApiReturn(4.0); }
+  if (!box_is(ptr)) { m3ApiReturn(3.0); }
   m3ApiReturn((double) *(uint32_t*) (rt.mem + ptr + 4));
 }
 
@@ -668,6 +702,7 @@ static void desktop_core_link(IM3Module mod) {
     { "free",       "v(i)",   host_free },
     { "gc_alloc",   "i(i)",   host_gc_alloc },
     { "gc_retain",  "i(i)",   host_gc_retain },
+    { "gc_retain_ref", "i(i)", host_gc_retain_ref },
     { "gc_release", "i(i)",   host_gc_release },
     { "gc_free",    "v(i)",   host_gc_free },
     { "gc_refs",    "i(i)",   host_gc_refs },

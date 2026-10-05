@@ -29,6 +29,7 @@
 #include "cherry_sema.c"
 #include "cherry_wasm.c"
 #include "cherry_codegen.c"
+#include "cherry_target.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,12 +97,13 @@ static void cherry_frontend(Arena *arena, Node **root, const char *input, int *e
   if (sema_run(arena, *root, input)) { *errors = 1; }
 }
 
-unsigned char* cherry_compile(const char *input, size_t *out_size, int *errors) {
+unsigned char* cherry_compile(const char *input, size_t *out_size, int *errors,
+    const Cherry_Target *target) {
   Arena arena;
   Node *root;
   cherry_frontend(&arena, &root, input, errors);
   if (*errors) { return NULL; }
-  return codegen_build(&arena, root, input, out_size, errors);
+  return codegen_build(&arena, root, input, out_size, errors, target);
 }
 
 int cherry_dump(const char *input) {
