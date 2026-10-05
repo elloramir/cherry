@@ -18,7 +18,7 @@ nav_order: 1
 | [JSON](#json) | class | JSON text conversion: JSON.stringify(value) and JSON.parse(text). |
 | [Math](#math) | class | Mathematical constants and functions. |
 | [Number](#number) | class | 64-bit floating point number. |
-| [Object](#object) | class | Dynamic object: a bag of named properties, created by `{}` literals and `new Object()`. |
+| [Object](#object) | class | The root of every class. |
 | [RangeError](#rangeerror) | class | An index or value is outside the accepted range. |
 | [ReferenceError](#referenceerror) | class | A reference to an undefined property or variable. |
 | [RegExp](#regexp) | class | Regular expression with the AS3/JavaScript syntax: alternation, groups (capturing, `(?:...)`, lookahead `(?=...)` / `(?!...)`), classes, the shorthand classes, anchors, `\b`, back-references and the greedy/lazy quantifiers `* + ? {n,m}`. |
@@ -1121,39 +1121,48 @@ public function Number()
 ## Object
 
 ```as
-public class Object
+public dynamic class Object
 ```
 
-Dynamic object: a bag of named properties, created by `{}` literals and `new Object()`.
+The root of every class. Instances can also carry properties added at run time
+(`o.name = value`, `o["name"]`), which is what `{}` literals and `new Object()` use.
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public var __dyn:PropertyBag` | The properties added at run time. |
 
 ### Methods
+
+#### Object.toString
+
+```as
+public function toString():String
+```
+
+"[object ClassName]"; classes override it.
+
+#### Object.hasOwnProperty
+
+```as
+public function hasOwnProperty(name:*):Boolean
+```
+
+True when the object has its own property called `name`.
+
+#### Object.valueOf
+
+```as
+public function valueOf():Object
+```
+
+The object itself.
 
 #### constructor Object
 
 ```as
 public function Object()
-```
-
-#### Object.hasKey
-
-```as
-public function hasKey(key:String):Boolean
-```
-
-True when the property exists.
-
-#### Object.hasOwnProperty
-
-```as
-public function hasOwnProperty(key:String):Boolean
-```
-
-True when the property exists.
-
-#### Object.dispose
-
-```as
-public function dispose():void
 ```
 
 ## RangeError
