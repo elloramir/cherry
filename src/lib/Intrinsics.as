@@ -39,6 +39,8 @@ package {
   native function __str_addr(s:String):int;
   native function __addr_str(addr:int):String;
   native function __destroy(addr:int):void;
+  native function __obj_addr(o:Object):int;
+  native function __addr_obj(addr:int):Object;
   native function __any_addr(v:*):int;
   native function __addr_any(addr:int):*;
   native function box_tag(v:*):Number;

@@ -58,8 +58,16 @@ Assigning a reference retains it and overwriting or leaving a variable releases 
 (if it has one), releases its reference fields and is freed. A value that is created and never stored (a call result, a concatenation, a literal passed
 as an argument) is released when its statement ends.
 
-Reference cycles are not collected: a parent that holds its child while the child holds its parent keeps both alive, so break the cycle by hand
-(set one of the fields to `null`) in long running programs.
+Reference cycles are not collected: a parent that holds its child while the child holds its parent keeps both alive. Break them with a `WeakRef`,
+a reference that does not keep its target alive:
+
+```as
+public class Child {
+  private var parent:WeakRef;
+  public function Child(parent:Parent) { this.parent = new WeakRef(parent); }
+  public function owner():Parent { return Parent(parent.target); }   // null once the parent is gone
+}
+```
 
 ## What the host provides
 

@@ -33,7 +33,8 @@ package {
    *
    * Block layout: [size:u32][refs:u32] then the payload, 8-aligned. The refs word doubles as the free-list
    * link while the block is free. Managed objects (gcAlloc) have bit 31 of refs set and the count in
-   * the low 30 bits (bit 30 marks a string, whose block starts 8 bytes before the reference); blocks from mem_alloc and anything below the heap (literals) are never counted.
+   * the low 29 bits (bit 30 marks a string, whose block starts 8 bytes before the reference; bit 29 marks an
+   * object that has weak references to it); blocks from mem_alloc and anything below the heap (literals) are never counted.
    */
 
   internal function heapInit():void {
@@ -132,8 +133,8 @@ package {
     if (p < mem_load_i32(4)) { return false; }
     var rc:Number = mem_load_i32(p - 4);
     if (rc < 2147483648) { return false; }
-    if ((rc & 1073741823) <= 1) {
-      mem_store_i32(p - 4, rc & 1073741824);
+    if ((rc & 536870911) <= 1) {
+      mem_store_i32(p - 4, rc & 1610612736);
       return true;
     }
     mem_store_i32(p - 4, rc - 1);

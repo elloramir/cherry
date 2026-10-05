@@ -728,7 +728,7 @@ typedef enum {
   INTR_ABS, INTR_SQRT, INTR_FLOOR, INTR_CEIL, INTR_ROUND, INTR_MIN, INTR_MAX,
   INTR_LOAD_F64, INTR_STORE_F64, INTR_LOAD_I32, INTR_STORE_I32, INTR_LOAD_PTR, INTR_STORE_PTR,
   INTR_LOAD_U8, INTR_STORE_U8, INTR_COPY, INTR_STR_ADDR, INTR_ADDR_STR,
-  INTR_FILL, INTR_PAGES, INTR_GROW, INTR_ANY_ADDR, INTR_ADDR_ANY, INTR_DESTROY,
+  INTR_FILL, INTR_PAGES, INTR_GROW, INTR_ANY_ADDR, INTR_ADDR_ANY, INTR_DESTROY, INTR_OBJ_ADDR, INTR_ADDR_OBJ,
   INTR_COUNT
 } Intrinsic;
 
@@ -736,7 +736,7 @@ static const char *const intrinsic_names[INTR_COUNT] = {
   "abs", "sqrt", "floor", "ceil", "round", "__min", "__max",
   "mem_load_f64", "mem_store_f64", "mem_load_i32", "mem_store_i32", "mem_load_ptr", "mem_store_ptr",
   "mem_load_u8", "mem_store_u8", "mem_copy", "__str_addr", "__addr_str",
-  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any", "__destroy"
+  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any", "__destroy", "__obj_addr", "__addr_obj"
 };
 
 static int cg_intrinsic_id(String name) {
@@ -822,8 +822,8 @@ static void cg_intrinsic(Codegen *cg, Intrinsic id) {
     }
     case INTR_PAGES: cg_op(cg, 0x3F); cg_op(cg, 0x00); cg_op(cg, 0xB8); break;
     case INTR_GROW: cg_toint32(cg); cg_op(cg, 0x40); cg_op(cg, 0x00); cg_op(cg, 0xB7); break;
-    case INTR_STR_ADDR: case INTR_ANY_ADDR: cg_op(cg, 0xB8); break;
-    case INTR_ADDR_ANY: cg_toint32(cg); break;
+    case INTR_STR_ADDR: case INTR_ANY_ADDR: case INTR_OBJ_ADDR: cg_op(cg, 0xB8); break;
+    case INTR_ADDR_ANY: case INTR_ADDR_OBJ: cg_toint32(cg); break;
     case INTR_DESTROY: cg_toint32(cg); cg_op(cg, 0x10); wasm_buf_leb(&cg->cur->code, (uint32_t) cg->destroy_fn); break;
     case INTR_ADDR_STR: cg_toint32(cg); break;
     default: break;
@@ -894,9 +894,9 @@ static void cg_inline_release(Codegen *cg) {
   cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_r);
   cg_get(cg, cg->hk_r); cg_i32(cg, 0); cg_op(cg, 0x48);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_r); cg_i32(cg, 0x3FFFFFFF); cg_op(cg, 0x71); cg_i32(cg, 1); cg_op(cg, 0x4D);
+  cg_get(cg, cg->hk_r); cg_i32(cg, 0x1FFFFFFF); cg_op(cg, 0x71); cg_i32(cg, 1); cg_op(cg, 0x4D);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 0x40000000); cg_op(cg, 0x71); cg_store(cg, 0x36, 0, 2);
+  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 0x60000000); cg_op(cg, 0x71); cg_store(cg, 0x36, 0, 2);
   cg_i32(cg, 1); cg_set(cg, cg->hk_res);
   cg_op(cg, 0x05);
   cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 1); cg_op(cg, 0x6B); cg_store(cg, 0x36, 0, 2);
@@ -916,7 +916,7 @@ static void cg_inline_unretain(Codegen *cg) {
   cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_r);
   cg_get(cg, cg->hk_r); cg_i32(cg, 0); cg_op(cg, 0x48);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_r); cg_i32(cg, 0x3FFFFFFF); cg_op(cg, 0x71); cg_op(cg, 0x45); cg_op(cg, 0x45);
+  cg_get(cg, cg->hk_r); cg_i32(cg, 0x1FFFFFFF); cg_op(cg, 0x71); cg_op(cg, 0x45); cg_op(cg, 0x45);
   cg_if_begin(cg);
   cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 1); cg_op(cg, 0x6B); cg_store(cg, 0x36, 0, 2);
   cg_block_end(cg);
@@ -1192,7 +1192,7 @@ static void cg_discard(Codegen *cg, Type *t) {
   cg_get(cg, cg->cc_a); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0x4F);
   cg_if_begin(cg);
   cg_get(cg, cg->cc_a); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
-  cg_i32(cg, (int) 0xBFFFFFFFu); cg_op(cg, 0x71); cg_i32(cg, (int) 0x80000000u); cg_op(cg, 0x46);
+  cg_i32(cg, (int) 0x9FFFFFFFu); cg_op(cg, 0x71); cg_i32(cg, (int) 0x80000000u); cg_op(cg, 0x46);
   cg_if_begin(cg);
   cg_get(cg, cg->cc_a);
   cg_release_value(cg, t);
@@ -3861,12 +3861,14 @@ static void cg_constructor_prologue(Codegen *cg, Node *fn, Type *owner) {
   if (!ci) { return; }
   for (i = 0; i < ci->field_count; i++) {
     Field *f = &ci->fields[i];
+    int base = cg->ntmp;
     if ((f->flags & MOD_STATIC) || f->has_const || !f->init) { continue; }
     cg_get(cg, 0);
     cg_expr(cg, f->init);
     cg_coerce_to(cg, (Type*) f->init->stype, f->type);
     if (is_ref_type(f->type)) { cg_call(cg, cg->import_retain); }
     cg_field_store(cg, f->type, 12 + f->offset);
+    cg_flush(cg, base);
   }
   if (ci->super && !cg_has_explicit_super(fn)) {
     int fi = cg_func_index(cg, ci->super, ci->super->name);
@@ -4455,6 +4457,15 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
         int nn = wasm_add_local(cg.cur, WASM_I32) + cg.nparams;
         int ee = wasm_add_local(cg.cur, WASM_I32) + cg.nparams;
         int bo, lo;
+        int wc = cg_func_index(&cg, NULL, GetStr("weakClear"));
+        if (wc >= 0) {
+          cg_get(&cg, 0); cg_i32(&cg, -4); cg_op(&cg, 0x6A); cg_load(&cg, 0x28, 0, 2);
+          cg_i32(&cg, 0x20000000); cg_op(&cg, 0x71);
+          cg_if_begin(&cg);
+          cg_get(&cg, 0); cg_op(&cg, 0xB8);
+          cg_call(&cg, wc);
+          cg_block_end(&cg);
+        }
         cg_get(&cg, 0); cg_load(&cg, 0x28, 4, 2); cg_i32(&cg, CG_CELL_CLASS_ID); cg_op(&cg, 0x46);
         cg_if_begin(&cg);
         cg_get(&cg, 0); cg_load(&cg, 0x28, 8, 2);
@@ -4541,11 +4552,13 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       for (k = 0; k < cg.nstatics; k++) {
         Field *fd = cg.statics[k].field;
         cg.self = cg.statics[k].owner;
+        int base = cg.ntmp;
         cg_expr(&cg, fd->init);
         cg_coerce_to(&cg, (Type*) fd->init->stype, fd->type);
         if (is_ref_type(fd->type)) { cg_call(&cg, cg.import_retain); }
         cg_op(&cg, 0x24);
         wasm_buf_leb(&cg.cur->code, (uint32_t) fd->global_index);
+        cg_flush(&cg, base);
       }
       cg.self = NULL;
     }
