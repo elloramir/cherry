@@ -11,10 +11,14 @@ nav_order: 1
 | [ArgumentError](#argumenterror) | class | An argument had an invalid value. |
 | [Array](#array) | class | Ordered list of values of any type, indexed from zero. |
 | [Boolean](#boolean) | class | `true` or `false`. |
+| [ByteArray](#bytearray) | class | A growable sequence of bytes with a read/write cursor. |
 | [Date](#date) | class | A point in time with millisecond precision (UTC milliseconds since 1970-01-01). |
+| [EOFError](#eoferror) | class | A read went past the end of the data. |
+| [Endian](#endian) | class | Byte order of the multi-byte reads and writes of a ByteArray. |
 | [Error](#error) | class | Base class of every runtime error. |
 | [EvalError](#evalerror) | class | Misuse of eval(). |
 | [Function](#function) | class | A function value: a closure, or a method taken from an object. |
+| [IOError](#ioerror) | class | An input or output operation failed. |
 | [JSON](#json) | class | JSON text conversion: JSON.stringify(value) and JSON.parse(text). |
 | [Math](#math) | class | Mathematical constants and functions. |
 | [Number](#number) | class | 64-bit floating point number. |
@@ -286,6 +290,279 @@ public function valueOf():Boolean
 ```as
 public function Boolean()
 ```
+
+## ByteArray
+
+```as
+public class ByteArray
+```
+
+A growable sequence of bytes with a read/write cursor. Reads and writes use the byte order in `endian`
+(big endian unless changed, as in ActionScript 3); reading past the end throws an EOFError.
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public var position:int` | The cursor: the index of the next byte to read or write. |
+
+### Methods
+
+#### constructor ByteArray
+
+```as
+public function ByteArray()
+```
+
+#### ByteArray.length
+
+```as
+public function get length():int
+```
+
+Number of bytes. Growing fills with zeros; shrinking moves the cursor back if it was past the end.
+
+#### ByteArray.length
+
+```as
+public function set length(n:int):void
+```
+
+#### ByteArray.bytesAvailable
+
+```as
+public function get bytesAvailable():int
+```
+
+Bytes between the cursor and the end.
+
+#### ByteArray.endian
+
+```as
+public function get endian():String
+```
+
+"bigEndian" (the default) or "littleEndian".
+
+#### ByteArray.endian
+
+```as
+public function set endian(v:String):void
+```
+
+#### ByteArray.pointer
+
+```as
+public function get pointer():int
+```
+
+Address of the bytes in linear memory, for natives and textures (valid until the array grows).
+
+#### ByteArray.dispose
+
+```as
+public function dispose():void
+```
+
+#### ByteArray.clear
+
+```as
+public function clear():void
+```
+
+Empties the array and resets the cursor.
+
+#### ByteArray.readByte
+
+```as
+public function readByte():int
+```
+
+#### ByteArray.readUnsignedByte
+
+```as
+public function readUnsignedByte():int
+```
+
+#### ByteArray.readBoolean
+
+```as
+public function readBoolean():Boolean
+```
+
+#### ByteArray.readUnsignedShort
+
+```as
+public function readUnsignedShort():int
+```
+
+#### ByteArray.readShort
+
+```as
+public function readShort():int
+```
+
+#### ByteArray.readInt
+
+```as
+public function readInt():int
+```
+
+#### ByteArray.readUnsignedInt
+
+```as
+public function readUnsignedInt():uint
+```
+
+#### ByteArray.readFixed
+
+```as
+public function readFixed():Number
+```
+
+A 16.16 fixed point number (Aseprite's FIXED).
+
+#### ByteArray.readFloat
+
+```as
+public function readFloat():Number
+```
+
+#### ByteArray.readDouble
+
+```as
+public function readDouble():Number
+```
+
+#### ByteArray.readUTFBytes
+
+```as
+public function readUTFBytes(length:int):String
+```
+
+`length` bytes as text (UTF-8).
+
+#### ByteArray.readUTF
+
+```as
+public function readUTF():String
+```
+
+A string with a 16 bit length in front.
+
+#### ByteArray.readBytes
+
+```as
+public function readBytes(bytes:ByteArray, offset:int = 0, length:int = 0):void
+```
+
+Copies `length` bytes (all that remain when 0) into `bytes` at `offset`; the cursor of `bytes` is untouched.
+
+#### ByteArray.writeByte
+
+```as
+public function writeByte(v:int):void
+```
+
+#### ByteArray.writeBoolean
+
+```as
+public function writeBoolean(v:Boolean):void
+```
+
+#### ByteArray.writeShort
+
+```as
+public function writeShort(v:int):void
+```
+
+#### ByteArray.writeInt
+
+```as
+public function writeInt(v:int):void
+```
+
+#### ByteArray.writeUnsignedInt
+
+```as
+public function writeUnsignedInt(v:uint):void
+```
+
+#### ByteArray.writeFloat
+
+```as
+public function writeFloat(v:Number):void
+```
+
+#### ByteArray.writeDouble
+
+```as
+public function writeDouble(v:Number):void
+```
+
+#### ByteArray.writeUTFBytes
+
+```as
+public function writeUTFBytes(s:String):void
+```
+
+The text as UTF-8, without a length.
+
+#### ByteArray.writeUTF
+
+```as
+public function writeUTF(s:String):void
+```
+
+The text with a 16 bit length in front.
+
+#### ByteArray.writeBytes
+
+```as
+public function writeBytes(bytes:ByteArray, offset:int = 0, length:int = 0):void
+```
+
+Appends `length` bytes (all when 0) of `bytes` starting at `offset`.
+
+#### ByteArray.toString
+
+```as
+public function toString():String
+```
+
+The bytes as UTF-8 text.
+
+#### ByteArray.compress
+
+```as
+public function compress():void
+```
+
+Replaces the contents with the zlib compressed form of themselves.
+
+#### ByteArray.uncompress
+
+```as
+public function uncompress():void
+```
+
+Replaces the contents with the data decompressed from a zlib stream.
+
+#### ByteArray.deflate
+
+```as
+public function deflate():void
+```
+
+Raw deflate, without the zlib header and checksum.
+
+#### ByteArray.inflate
+
+```as
+public function inflate():void
+```
+
+Raw inflate, for data without the zlib header and checksum.
 
 ## Date
 
@@ -761,6 +1038,45 @@ public static function parse(s:String):Number
 
 Parses "YYYY-MM-DD", "YYYY-MM-DDTHH:MM:SS(.mmm)(Z)"; NaN on failure.
 
+## EOFError
+
+```as
+public class EOFError extends IOError
+```
+
+A read went past the end of the data.
+
+### Methods
+
+#### constructor EOFError
+
+```as
+public function EOFError(message:String = "", id:int = 0)
+```
+
+## Endian
+
+```as
+public class Endian
+```
+
+Byte order of the multi-byte reads and writes of a ByteArray.
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public static const BIG_ENDIAN:String = "bigEndian"` |  |
+| `public static const LITTLE_ENDIAN:String = "littleEndian"` |  |
+
+### Methods
+
+#### constructor Endian
+
+```as
+public function Endian()
+```
+
 ## Error
 
 ```as
@@ -848,6 +1164,22 @@ Calls the function with the given arguments. The closure keeps its own `this`.
 
 ```as
 public function Function()
+```
+
+## IOError
+
+```as
+public class IOError extends Error
+```
+
+An input or output operation failed.
+
+### Methods
+
+#### constructor IOError
+
+```as
+public function IOError(message:String = "", id:int = 0)
 ```
 
 ## JSON

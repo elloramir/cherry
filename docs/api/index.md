@@ -11,7 +11,7 @@ Generated from the doc comments of the standard library. Every comment written r
 
 | Package | Contents |
 |---|---|
-| [global](global.md) | ArgumentError, Array, Boolean, Date, Error, EvalError, ... |
+| [global](global.md) | ArgumentError, Array, Boolean, ByteArray, Date, EOFError, ... |
 | [cherry.collections](cherry.collections.md) | Dictionary, List |
 | [cherry.geom](cherry.geom.md) | Rect, Vec2 |
 | [cherry.gpu](cherry.gpu.md) | GPU |
