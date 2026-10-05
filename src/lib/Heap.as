@@ -323,4 +323,14 @@ package {
     if (tag == 0) { return numStr(v); }
     return null;
   }
+
+  /** A persistent eight byte buffer for byte order conversions. */
+  internal function scratch8():int {
+    var b:int = mem_load_i32(164);
+    if (b == 0) {
+      b = heapAlloc(8);
+      mem_store_i32(164, b);
+    }
+    return b;
+  }
 }

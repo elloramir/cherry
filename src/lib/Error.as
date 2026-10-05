@@ -128,4 +128,20 @@ package {
       this.name = "VerifyError";
     }
   }
+
+  /** An input or output operation failed. */
+  public class IOError extends Error {
+    public function IOError(message:String = "", id:int = 0) {
+      super(message, id);
+      this.name = "IOError";
+    }
+  }
+
+  /** A read went past the end of the data. */
+  public class EOFError extends IOError {
+    public function EOFError(message:String = "", id:int = 0) {
+      super(message, id);
+      this.name = "EOFError";
+    }
+  }
 }

@@ -728,7 +728,7 @@ typedef enum {
   INTR_ABS, INTR_SQRT, INTR_FLOOR, INTR_CEIL, INTR_ROUND, INTR_MIN, INTR_MAX,
   INTR_LOAD_F64, INTR_STORE_F64, INTR_LOAD_I32, INTR_STORE_I32, INTR_LOAD_PTR, INTR_STORE_PTR,
   INTR_LOAD_U8, INTR_STORE_U8, INTR_COPY, INTR_STR_ADDR, INTR_ADDR_STR,
-  INTR_FILL, INTR_PAGES, INTR_GROW, INTR_ANY_ADDR, INTR_ADDR_ANY, INTR_DESTROY, INTR_OBJ_ADDR, INTR_ADDR_OBJ,
+  INTR_FILL, INTR_PAGES, INTR_GROW, INTR_ANY_ADDR, INTR_ADDR_ANY, INTR_DESTROY, INTR_OBJ_ADDR, INTR_ADDR_OBJ, INTR_LOAD_F32, INTR_STORE_F32,
   INTR_COUNT
 } Intrinsic;
 
@@ -736,7 +736,7 @@ static const char *const intrinsic_names[INTR_COUNT] = {
   "abs", "sqrt", "floor", "ceil", "round", "__min", "__max",
   "mem_load_f64", "mem_store_f64", "mem_load_i32", "mem_store_i32", "mem_load_ptr", "mem_store_ptr",
   "mem_load_u8", "mem_store_u8", "mem_copy", "__str_addr", "__addr_str",
-  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any", "__destroy", "__obj_addr", "__addr_obj"
+  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any", "__destroy", "__obj_addr", "__addr_obj", "mem_load_f32", "mem_store_f32"
 };
 
 static int cg_intrinsic_id(String name) {
@@ -822,6 +822,15 @@ static void cg_intrinsic(Codegen *cg, Intrinsic id) {
     }
     case INTR_PAGES: cg_op(cg, 0x3F); cg_op(cg, 0x00); cg_op(cg, 0xB8); break;
     case INTR_GROW: cg_toint32(cg); cg_op(cg, 0x40); cg_op(cg, 0x00); cg_op(cg, 0xB7); break;
+    case INTR_LOAD_F32: cg_toint32(cg); cg_load(cg, 0x2A, 0, 2); cg_op(cg, 0xBB); break;
+    case INTR_STORE_F32:
+      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      cg_set(cg, t);
+      cg_toint32(cg);
+      cg_get(cg, t);
+      cg_op(cg, 0xB6);
+      cg_store(cg, 0x38, 0, 2);
+      break;
     case INTR_STR_ADDR: case INTR_ANY_ADDR: case INTR_OBJ_ADDR: cg_op(cg, 0xB8); break;
     case INTR_ADDR_ANY: case INTR_ADDR_OBJ: cg_toint32(cg); break;
     case INTR_DESTROY: cg_toint32(cg); cg_op(cg, 0x10); wasm_buf_leb(&cg->cur->code, (uint32_t) cg->destroy_fn); break;

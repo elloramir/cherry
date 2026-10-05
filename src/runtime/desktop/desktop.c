@@ -303,6 +303,7 @@ static void desktop_core_link(IM3Module mod) {
 
 #define SOKOL_NO_ENTRY
 #undef any
+#include "desktop_fs.c"
 #include "desktop_gpu.c"
 #include "desktop_window.c"
 
@@ -359,6 +360,7 @@ static int desktop_start(uint8_t *wasm, uint32_t size) {
   result = m3_LoadModule(desktop_runtime.runtime, desktop_runtime.module);
   if (result) { return fail("load", result); }
   desktop_core_link(desktop_runtime.module);
+  desktop_fs_link(desktop_runtime.module);
   desktop_gpu_link(desktop_runtime.module);
   desktop_window_link(desktop_runtime.module);
   desktop_runtime.mem = m3_GetMemory(desktop_runtime.runtime,
