@@ -33,7 +33,7 @@ package {
    *
    * Block layout: [size:u32][refs:u32] then the payload, 8-aligned. The refs word doubles as the free-list
    * link while the block is free. Managed objects (gcAlloc) have bit 31 of refs set and the count in
-   * the other bits; blocks from mem_alloc and anything below the heap (literals) are never counted.
+   * the low 30 bits (bit 30 marks a string, whose block starts 8 bytes before the reference); blocks from mem_alloc and anything below the heap (literals) are never counted.
    */
 
   internal function heapInit():void {
@@ -132,12 +132,29 @@ package {
     if (p < mem_load_i32(4)) { return false; }
     var rc:Number = mem_load_i32(p - 4);
     if (rc < 2147483648) { return false; }
-    if (rc - 2147483648 <= 1) {
-      mem_store_i32(p - 4, 0);
+    if ((rc & 1073741823) <= 1) {
+      mem_store_i32(p - 4, rc & 1073741824);
       return true;
     }
     mem_store_i32(p - 4, rc - 1);
     return false;
+  }
+
+  /** Frees an object whose count reached zero: strings carry a length word before the block, boxes release what they hold. */
+  internal function gcFree(p:int):void {
+    if (p < mem_load_i32(4)) { return; }
+    if (mem_load_i32(p - 4) == 1073741824) {
+      heapFree(p - 8);
+      return;
+    }
+    if (mem_load_i32(p) == 1112496177) {
+      var tag:int = mem_load_i32(p + 4);
+      if (tag == 2 || tag == 3) {
+        var inner:int = mem_load_f64(p + 8);
+        if (gcRelease(inner)) { gcFree(inner); }
+      }
+    }
+    heapFree(p);
   }
 
   /*
@@ -166,7 +183,7 @@ package {
 
   internal function boxRef(ref:int, tag:int):int {
     var p:int = boxAlloc(tag);
-    mem_store_f64(p + 8, ref);
+    mem_store_f64(p + 8, tag == 2 || tag == 3 ? gcRetain(ref) : ref);
     return p;
   }
 

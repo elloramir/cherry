@@ -30,11 +30,11 @@ package {
 
     private function find(key:String):int {
       var kp:int = __str_addr(key);
-      var len:int = mem_load_i32(kp - 4);
+      var len:int = mem_load_i32(kp - 8);
       var i:int = 0;
       while (i < n) {
         var p:int = mem_load_i32(keys + i * 4);
-        if (p == kp || (mem_load_i32(p - 4) == len && __strEqual(__addr_str(p), key))) { return i; }
+        if (p == kp || (mem_load_i32(p - 8) == len && __strEqual(__addr_str(p), key))) { return i; }
         i += 1;
       }
       return -1;
@@ -56,7 +56,7 @@ package {
           keys = nk;
           cap = nc;
         }
-        mem_store_i32(keys + n * 4, __str_addr(key));
+        mem_store_i32(keys + n * 4, gcRetain(__str_addr(key)));
         n += 1;
         values.__push(value);
       } else {
@@ -77,6 +77,8 @@ package {
     public function remove(key:String):Boolean {
       var i:int = find(key);
       if (i < 0) { return false; }
+      var old:int = mem_load_i32(keys + i * 4);
+      if (gcRelease(old)) { gcFree(old); }
       mem_copy(keys + i * 4, keys + (i + 1) * 4, (n - i - 1) * 4);
       n -= 1;
       values.splice(i, 1);

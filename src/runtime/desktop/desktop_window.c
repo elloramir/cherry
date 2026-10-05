@@ -180,7 +180,7 @@ static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, u
 
 static void desktop_window_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
-    { "open", "v(iiFF)", win_open }, { "close", "v(i)", win_close },
+    { "__open", "v(iiFF)", win_open }, { "close", "v(i)", win_close },
     { "width", "F(i)", win_width }, { "height", "F(i)", win_height },
     { "deltaTime", "F(i)", win_delta_time },
     { "isKeyDown", "i(F)", sys_key_down },

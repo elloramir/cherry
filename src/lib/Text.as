@@ -26,17 +26,18 @@ package {
    * built on byte loads and stores, so the host only has to provide memory.
    */
 
-  /** Length in bytes: strings are [length:u32][bytes][NUL] and a reference points at the bytes. */
+  /** Length in bytes: strings are [length:u32][refs:u32][bytes][NUL] and a reference points at the bytes. */
   internal function strLen(s:String):int {
     var p:int = __str_addr(s);
     if (p == 0) { return 0; }
-    return mem_load_i32(p - 4);
+    return mem_load_i32(p - 8);
   }
 
   /** A new string of `n` bytes whose contents the caller fills in; returns the address of the bytes. */
   internal function strAlloc(n:int):int {
-    var p:int = mem_alloc(n + 5) + 4;
-    mem_store_i32(p - 4, n);
+    var p:int = mem_alloc(n + 9) + 8;
+    mem_store_i32(p - 8, n);
+    mem_store_i32(p - 4, 3221225472);
     mem_store_u8(p + n, 0);
     return p;
   }

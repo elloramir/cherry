@@ -24,7 +24,12 @@ package cherry.system {
   /** Base class of a game: extend it, open a window in the constructor and override the callbacks. */
   public class Window {
     /** Opens the window. */
-    public native function open(title:String = "cherry", width:int = 960, height:int = 540):void;
+    public function open(title:String = "cherry", width:int = 960, height:int = 540):void {
+      gc_retain_ref(this);
+      __open(title, width, height);
+    }
+
+    private native function __open(title:String, width:int, height:int):void;
     /** Closes the window and ends the program. */
     public native function close():void;
     /** Client width in pixels. */
