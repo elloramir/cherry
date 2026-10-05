@@ -32,7 +32,7 @@ package {
       this.open("cherry cube", 960, 540);
     }
 
-    public function onFrame():void {
+    override public function onFrame():void {
       var dt:Number = this.deltaTime();
       if (dt > 0.05) { dt = 0.05; }
       if (Keyboard.isKeyDown(Keyboard.LEFT)) { angle -= 120 * dt; }

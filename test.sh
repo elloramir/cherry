@@ -9,18 +9,20 @@ RT="$ROOT/bin/cherry"
 OUT=$(mktemp -d)
 fail=0
 
-for f in "$ROOT"/tests/*.as; do
+for f in "$ROOT"/tests/*.as "$ROOT"/tests/errors/*.as; do
   name=$(basename "$f")
   [ "$name" = "errors.as" ] && continue
   want=$(sed -n 's|^// error: ||p' "$f")
   if [ -n "$want" ]; then
-    # Compile-error test: must be rejected, and the message must contain the expected text.
+    # Compile-error test: must be rejected, and every expected message must appear.
     if "$CHERRY" -q "$f" -o "$OUT/t.wasm" 2>"$OUT/err"; then
       echo "FAIL(compile) $name (should be rejected)"; fail=1
-    elif ! grep -qF "$want" "$OUT/err"; then
-      echo "FAIL(message) $name"; cat "$OUT/err"; fail=1
     else
-      echo "ok $name (rejected)"
+      miss=0
+      printf '%s\n' "$want" | while IFS= read -r line; do
+        grep -qF -- "$line" "$OUT/err" || { echo "FAIL(message) $name: $line"; cat "$OUT/err"; exit 1; }
+      done || miss=1
+      if [ "$miss" -eq 1 ]; then fail=1; else echo "ok $name (rejected)"; fi
     fi
     continue
   fi

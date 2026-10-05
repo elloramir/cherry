@@ -238,11 +238,11 @@ package {
       update(dt);
       render();
     }
-    public function onInit():void {
+    override public function onInit():void {
       setup();
     }
 
-    public function onFrame():void {
+    override public function onFrame():void {
       tick();
     }
   }

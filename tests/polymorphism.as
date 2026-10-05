@@ -27,7 +27,7 @@ package {
   }
   public class Dog extends Animal {
     public function Dog() { super(); }
-    public function speak():String { return "woof"; }
+    override public function speak():String { return "woof"; }
   }
   public class Main {
     public function Main() {
