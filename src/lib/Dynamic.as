@@ -1,0 +1,146 @@
+/*
+** Copyright (c) 2026 Elloramir
+**
+** Permission is hereby granted, free of charge, to any person obtaining a copy
+** of this software and associated documentation files (the "Software"), to
+** deal in the Software without restriction, including without limitation the
+** rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+** sell copies of the Software, and to permit persons to whom the Software is
+** furnished to do so, subject to the following conditions:
+**
+** The above copyright notice and this permission notice shall be included in
+** all copies or substantial portions of the Software.
+**
+** THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+** IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+** FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+** AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+** LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+** FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+** IN THE SOFTWARE.
+*/
+
+package {
+  import cherry.collections.Dictionary;
+
+  /*
+   * Property access on values whose class is not known when the program is compiled:
+   * `x.name`, `x[key]`, `key in x`, `delete x.name` where x is untyped (*), plus for-in.
+   * Fields of a class are found by name; anything else lives in the object's property bag.
+   */
+
+  internal function bagOf(o:*, create:Boolean):PropertyBag {
+    var b:* = __reflect_get(o, "__dyn");
+    if (b is PropertyBag) { return PropertyBag(b); }
+    if (!create) { return null; }
+    var nb:PropertyBag = new PropertyBag();
+    __reflect_set(o, "__dyn", nb);
+    return nb;
+  }
+
+  internal function hasField(o:*, name:String):Boolean {
+    return name != "__dyn" && __reflect_names(o).split(",").indexOf(name) >= 0;
+  }
+
+  /** x[key] on an untyped value. */
+  public function __dynGet(o:*, key:*):* {
+    if (o is Array) { var a:Array = o; return a.__get(key); }
+    if (o is Dictionary) { var d:Dictionary = o; return d.get(key); }
+    return __dynMember(o, String(key));
+  }
+
+  /** x[key] = value on an untyped value. */
+  public function __dynSet(o:*, key:*, value:*):void {
+    if (o is Array) { var a:Array = o; a.__set(key, value); return; }
+    if (o is Dictionary) { var d:Dictionary = o; d.set(key, value); return; }
+    var name:String = String(key);
+    if (hasField(o, name)) { __reflect_set(o, name, value); return; }
+    bagOf(o, true).set(name, value);
+  }
+
+  /** x.name on an untyped value. */
+  public function __dynMember(o:*, name:String):* {
+    if (o == null) { throw new TypeError("Cannot access a property or method of a null object reference."); }
+    if (o is Array) {
+      var a:Array = o;
+      if (name == "length") { return a.length; }
+      if (name == "index") { return a.index; }
+      if (name == "input") { return a.input; }
+      return null;
+    }
+    if (o is String) { return name == "length" ? String(o).length : null; }
+    if (o is Dictionary) { var d:Dictionary = o; return name == "count" ? d.count : d.get(name); }
+    var v:* = __reflect_get(o, name);
+    if (v != null) { return v; }
+    var bag:PropertyBag = bagOf(o, false);
+    return bag == null ? null : bag.get(name);
+  }
+
+  /** key in x */
+  public function __dynIn(o:*, key:*):Boolean {
+    if (o is Array) { var a:Array = o; var i:int = key; return i >= 0 && i < a.length; }
+    if (o is Dictionary) { var d:Dictionary = o; return d.has(key); }
+    return __hasOwn(o, key);
+  }
+
+  /** delete x[key] */
+  public function __dynDelete(o:*, key:*):Boolean {
+    if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, null); return true; } return false; }
+    if (o is Dictionary) { var d:Dictionary = o; var had:Boolean = d.has(key); d.remove(key); return had; }
+    var bag:PropertyBag = bagOf(o, false);
+    return bag != null && bag.remove(String(key));
+  }
+
+  /** x.hasOwnProperty(key) */
+  public function __hasOwn(o:*, key:*):Boolean {
+    if (o == null) { return false; }
+    if (o is Array) { var a:Array = o; var i:int = key; return i >= 0 && i < a.length; }
+    if (o is Dictionary) { var d:Dictionary = o; return d.has(key); }
+    var name:String = String(key);
+    if (hasField(o, name)) { return true; }
+    var bag:PropertyBag = bagOf(o, false);
+    return bag != null && bag.has(name);
+  }
+
+  /** The keys for a for-in loop (array indices are numbers). */
+  public function __keys(o:*):Array {
+    var out:Array = new Array();
+    if (o is Array) {
+      var a:Array = o;
+      var i:int = 0;
+      while (i < a.length) { out.push(i); i += 1; }
+    } else if (o is Dictionary) {
+      var d:Dictionary = o;
+      var j:int = 0;
+      while (j < d.count) { out.push(d.keyAt(j)); j += 1; }
+    } else if (o != null) {
+      var names:Array = __reflect_names(o).split(",");
+      var k:int = 0;
+      while (k < names.length) {
+        var n:String = String(names[k]);
+        if (n.length > 0 && n.slice(0, 2) != "__") { out.push(n); }
+        k += 1;
+      }
+      var bag:PropertyBag = bagOf(o, false);
+      if (bag != null) {
+        var b:int = 0;
+        while (b < bag.count) { out.push(bag.keyAt(b)); b += 1; }
+      }
+    }
+    return out;
+  }
+
+  /** The values for a for-each loop. */
+  public function __values(o:*):Array {
+    var keys:Array = __keys(o);
+    var out:Array = new Array();
+    var i:int = 0;
+    while (i < keys.length) {
+      if (o is Array) { out.push(Array(o).__get(keys[i])); }
+      else if (o is Dictionary) { out.push(Dictionary(o).valueAt(i)); }
+      else { out.push(__dynMember(o, String(keys[i]))); }
+      i += 1;
+    }
+    return out;
+  }
+}

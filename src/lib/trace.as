@@ -24,7 +24,10 @@ package {
   /** Text used by trace() and string concatenation for any value. */
   public function __str(v:*):String {
     if (v == null) { return "null"; }
-    return __object_to_string(v);
+    if (v is String) { var s:String = v; return s; }
+    if (v is Number) { var n:Number = v; return "" + n; }
+    if (v is Boolean) { var b:Boolean = v; return b ? "true" : "false"; }
+    return Object(v).toString();
   }
 
   /** Prints the values separated by spaces, followed by a newline. */

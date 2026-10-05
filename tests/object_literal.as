@@ -29,8 +29,8 @@ package {
       trace(o.c);
       o.a = 42;
       trace(o.a);
-      trace(o.hasKey("b"));
-      trace(o.hasKey("z"));
+      trace(o.hasOwnProperty("b"));
+      trace(o.hasOwnProperty("z"));
     }
   }
 }

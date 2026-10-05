@@ -70,22 +70,22 @@ package {
     public static native function pow(x:Number, y:Number):Number;
     /** Angle in radians of the point (x, y), measured from the positive x axis. */
     public static native function atan2(y:Number, x:Number):Number;
-    public static native function __min2(a:Number, b:Number):Number;
-    public static native function __max2(a:Number, b:Number):Number;
+    public static native function __min(a:Number, b:Number):Number;
+    public static native function __max(a:Number, b:Number):Number;
 
     /** Largest of the arguments (-Infinity when there are none). */
     public static function max(a:Number = -Infinity, b:Number = -Infinity, ...rest):Number {
-      var m:Number = __max2(a, b);
+      var m:Number = __max(a, b);
       var i:int = 0;
-      while (i < rest.length) { m = __max2(m, rest[i]); i += 1; }
+      while (i < rest.length) { m = __max(m, rest[i]); i += 1; }
       return m;
     }
 
     /** Smallest of the arguments (Infinity when there are none). */
     public static function min(a:Number = Infinity, b:Number = Infinity, ...rest):Number {
-      var m:Number = __min2(a, b);
+      var m:Number = __min(a, b);
       var i:int = 0;
-      while (i < rest.length) { m = __min2(m, rest[i]); i += 1; }
+      while (i < rest.length) { m = __min(m, rest[i]); i += 1; }
       return m;
     }
     /** Pseudo-random number in [0, 1). */

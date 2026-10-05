@@ -1,0 +1,67 @@
+/*
+** Copyright (c) 2026 Elloramir
+**
+** Permission is hereby granted, free of charge, to any person obtaining a copy
+** of this software and associated documentation files (the "Software"), to
+** deal in the Software without restriction, including without limitation the
+** rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+** sell copies of the Software, and to permit persons to whom the Software is
+** furnished to do so, subject to the following conditions:
+**
+** The above copyright notice and this permission notice shall be included in
+** all copies or substantial portions of the Software.
+**
+** THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+** IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+** FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+** AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+** LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+** FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+** IN THE SOFTWARE.
+*/
+
+package {
+  /** The named properties of a dynamic object (internal). */
+  internal class PropertyBag {
+    private var keys:Array = [];
+    private var values:Array = [];
+
+    private function find(key:String):int {
+      var i:int = 0;
+      while (i < keys.length) {
+        if (keys[i] == key) { return i; }
+        i += 1;
+      }
+      return -1;
+    }
+
+    public function get(key:String):* {
+      var i:int = find(key);
+      return i < 0 ? null : values[i];
+    }
+
+    public function set(key:String, value:*):void {
+      var i:int = find(key);
+      if (i < 0) {
+        keys.__push(key);
+        values.__push(value);
+      } else {
+        values[i] = value;
+      }
+    }
+
+    public function has(key:String):Boolean { return find(key) >= 0; }
+
+    public function remove(key:String):Boolean {
+      var i:int = find(key);
+      if (i < 0) { return false; }
+      keys.splice(i, 1);
+      values.splice(i, 1);
+      return true;
+    }
+
+    public function get count():int { return keys.length; }
+    public function keyAt(i:int):String { return keys[i]; }
+    public function valueAt(i:int):* { return values[i]; }
+  }
+}

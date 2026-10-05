@@ -21,82 +21,27 @@
 */
 
 package {
-  /** Dynamic object: a bag of named properties, created by `{}` literals and `new Object()`. */
-  public class Object {
-    private var keys:Array;
-    private var values:Array;
+  /**
+   * The root of every class. Instances can also carry properties added at run time
+   * (`o.name = value`, `o["name"]`), which is what `{}` literals and `new Object()` use.
+   */
+  public dynamic class Object {
+    /** The properties added at run time. */
+    public var __dyn:PropertyBag;
 
-    public function Object() {
-      keys = new Array();
-      values = new Array();
+    /** "[object ClassName]"; classes override it. */
+    public function toString():String {
+      return "[object " + __className(this) + "]";
     }
 
-    /** Sets the property `key` (used by `o.key = v` and `o["key"] = v`). */
-    public function __setKey(key:String, value:*):void {
-      var i:int = 0;
-      while (i < keys.length) {
-        if ((keys[i] == key)) { values[i] = value; return; }
-        i += 1;
-      }
-      keys.__push(key);
-      values.__push(value);
+    /** True when the object has its own property called `name`. */
+    public function hasOwnProperty(name:*):Boolean {
+      return __hasOwn(this, name);
     }
 
-    /** Reads the property `key`, or null. */
-    public function __getKey(key:String):* {
-      var i:int = 0;
-      while (i < keys.length) {
-        if ((keys[i] == key)) { return values[i]; }
-        i += 1;
-      }
-      return null;
-    }
-
-    /** True when the property exists. */
-    public function hasKey(key:String):Boolean {
-      var i:int = 0;
-      while (i < keys.length) {
-        if ((keys[i] == key)) { return true; }
-        i += 1;
-      }
-      return false;
-    }
-
-    /** Index access: o["name"] reads a property. */
-    public function __get(key:*):* { return __getKey(String(key)); }
-
-    /** Index access: o["name"] = v writes a property. */
-    public function __set(key:*, value:*):void { __setKey(String(key), value); }
-
-    /** Number of own properties. */
-    public function __count():int { return keys.length; }
-
-    /** Name of the i-th property. */
-    public function __keyAt(i:int):String { return keys[i]; }
-
-    /** Value of the i-th property. */
-    public function __valueAt(i:int):* { return values[i]; }
-
-    /** True when the property exists. */
-    public function hasOwnProperty(key:String):Boolean { return hasKey(key); }
-
-    /** Removes a property. */
-    public function __delete(key:String):Boolean {
-      var i:int = 0;
-      while (i < keys.length) {
-        if ((keys[i] == key)) {
-          keys.splice(i, 1);
-          values.splice(i, 1);
-          return true;
-        }
-        i += 1;
-      }
-      return false;
-    }
-
-    public function dispose():void {
-      if (__release(keys)) { keys.dispose(); ref_free(keys); }
-      if (__release(values)) { values.dispose(); ref_free(values); }
+    /** The object itself. */
+    public function valueOf():Object {
+      return this;
     }
   }
 }

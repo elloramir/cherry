@@ -190,7 +190,7 @@ typedef struct Codegen {
   int ngvars;
   int cgvars;
   int init_statics;
-  int tostring_fn;
+  int classname_fn;
   int reflect_get_fn;
   int reflect_set_fn;
   int reflect_names_fn;
@@ -808,7 +808,7 @@ static void cg_to_string(Codegen *cg, Type *t, unsigned char wt) {
     cg_op(cg, 0x1B);
     return;
   }
-  cg_call(cg, cg->tostring_fn);
+  cg_call(cg, cg_func_index(cg, NULL, GetStr("__str")));
 }
 
 static unsigned char cg_combine(Codegen *cg, Type *target, Type *vtype, TokenType bop,
@@ -1260,10 +1260,8 @@ static int cg_is_closure_call(Codegen *cg, Node *n) {
       if (class_find_method(ot, callee->as.member.name)) { return 0; }
       f = class_find_field(ot, callee->as.member.name);
       if (f) { return f->type && (f->type->kind == TYPE_FUNCTION || f->type->kind == TYPE_ANY); }
-      /* Object / dynamic class: a function stored in a property */
-      if (string_equal_cstr(callee->as.member.name, "hasOwnProperty") || string_equal_cstr(callee->as.member.name, "toString")) { return 0; }
-      if (ot->kind == TYPE_CLASS && (class_find_method(ot, GetStr("__getKey")) || class_find_field(ot, GetStr("__dyn")))) { return 1; }
-      return 0;
+      /* a dynamic class: a function stored in a property */
+      return ot->kind == TYPE_CLASS && ot->info && ot->info->dynamic;
     }
     case NODE_SUPER: case NODE_THIS:
       return 0;
@@ -1638,35 +1636,55 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         cg_i32(cg, 0);
         return WASM_I32;
       }
-      if (target->type == NODE_MEMBER && target->as.member.obj->stype && !compound &&
+      if (target->type == NODE_MEMBER && target->as.member.obj->stype &&
           (((Type*) target->as.member.obj->stype)->kind == TYPE_ANY ||
            (((Type*) target->as.member.obj->stype)->kind == TYPE_CLASS &&
             !class_find_field((Type*) target->as.member.obj->stype, target->as.member.name) &&
             !class_find_accessor((Type*) target->as.member.obj->stype, target->as.member.name, MOD_SET) &&
-            class_find_field((Type*) target->as.member.obj->stype, GetStr("__dyn"))))) {
-        /* Property write on an untyped value: by name at run time. */
+            ((Type*) target->as.member.obj->stype)->info && ((Type*) target->as.member.obj->stype)->info->dynamic))) {
+        /* Property write on an untyped or dynamic value: by name at run time. */
         int di = cg_func_index(cg, NULL, GetStr("__dynSet"));
         Type *vt = (Type*) n->as.assign.value->stype;
         int vl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+        int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+        Type *eff = (vt && vt->kind == TYPE_STRING && bop == TOK_ADD) ? &t_string : &t_number;
+        unsigned char rw = compound ? wasm_type_of(eff) : WASM_I32;
+        int res = wasm_add_local(cg->cur, rw) + cg->nparams;
         cg_expr(cg, target->as.member.obj);
+        cg_set(cg, recv);
+        cg_get(cg, recv);
         cg_i32(cg, cg_string(cg, target->as.member.name));
         cg_i32(cg, 2);
         cg_call(cg, cg->import_box_ref);
-        cg_expr(cg, n->as.assign.value);
-        if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
+        if (compound) {
+          int mi = cg_func_index(cg, NULL, GetStr("__dynMember"));
+          cg_get(cg, recv);
+          cg_i32(cg, cg_string(cg, target->as.member.name));
+          cg_call(cg, mi);
+          cg_coerce_to(cg, &t_any, eff);
+          wt = cg_expr(cg, n->as.assign.value);
+          cg_combine(cg, eff, vt, bop, wt, 1);
+          cg_tee(cg, res);
+          cg_coerce_to(cg, eff, &t_any);
+        } else {
+          cg_expr(cg, n->as.assign.value);
+          if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
+        }
         cg_tee(cg, vl);
         cg_call(cg, di);
         cg_exc_check(cg);
+        if (compound) { cg_get(cg, res); return rw; }
         cg_get(cg, vl);
         return WASM_I32;
       }
       if (target->type == NODE_MEMBER && !compound && target->as.member.obj->stype &&
           ((Type*) target->as.member.obj->stype)->kind == TYPE_CLASS &&
-          string_equal_cstr(((Type*) target->as.member.obj->stype)->name, "Array") &&
-          string_equal_cstr(target->as.member.name, "length")) {
-        /* array.length = n resizes (new slots are null) */
+          class_find_field((Type*) target->as.member.obj->stype, target->as.member.name) &&
+          class_find_method((Type*) target->as.member.obj->stype,
+            string_concat(GetStr("__set_"), target->as.member.name))) {
+        /* A field with a __set_<name> method in its class: the write goes through it (Array.length). */
         Type *at = (Type*) target->as.member.obj->stype;
-        int rz = cg_func_index(cg, at, GetStr("__resize"));
+        int rz = cg_func_index(cg, at, string_concat(GetStr("__set_"), target->as.member.name));
         int vl = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
         cg_expr(cg, target->as.member.obj);
         wt = cg_expr(cg, n->as.assign.value);
@@ -1715,25 +1733,6 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
             }
             return wt;
           }
-          {
-            Method *sk = class_find_method(ot, GetStr("__setKey"));
-            if (sk) {
-              int fi = cg_func_index(cg, ot, GetStr("__setKey"));
-              tmp = cg->scratch2;
-              wt = cg_expr(cg, n->as.assign.value);
-              if (sk->decl->as.function.params.count > 1) {
-                wt = cg_coerce_to(cg, (Type*) n->as.assign.value->stype,
-                  (Type*) sk->decl->as.function.params.items[1]->stype);
-              }
-              cg_set(cg, tmp);
-              cg_expr(cg, target->as.member.obj);
-              cg_i32(cg, cg_string(cg, target->as.member.name));
-              cg_get(cg, tmp);
-              cg_call(cg, fi);
-              cg_get(cg, tmp);
-              return WASM_I32;
-            }
-          }
           cg_error_name(cg, n, "cannot assign to unknown property", target->as.member.name);
           cg_i32(cg, 0);
           return WASM_I32;
@@ -1773,7 +1772,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         Method *sm = class_find_method(ot, GetStr("__set"));
         int fi = cg_func_index(cg, ot, GetStr("__set"));
         int tmp;
-        if (ot && ot->kind == TYPE_ANY && !compound) {
+        if (ot && (ot->kind == TYPE_ANY || (fi < 0 && ot->kind == TYPE_CLASS && ot->info && ot->info->dynamic)) && !compound) {
           int di = cg_func_index(cg, NULL, GetStr("__dynSet"));
           Type *it = (Type*) target->as.index.index->stype;
           Type *vt = (Type*) n->as.assign.value->stype;
@@ -2253,11 +2252,9 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         if (which == 1) { cg_i32(cg, 0); }
         return WASM_I32;
       }
-      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__object_to_string")) {
-        Type *at = (Type*) n->as.call.args.items[0]->stype;
+      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__className")) {
         cg_expr(cg, n->as.call.args.items[0]);
-        if (at && at->kind != TYPE_ANY && !is_ref_type(at)) { cg_coerce_to(cg, at, &t_any); }
-        cg_call(cg, cg->tostring_fn);
+        cg_call(cg, cg->classname_fn);
         return WASM_I32;
       }
       if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__retain_t")) {
@@ -2325,33 +2322,15 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         cg_exc_check(cg);
         return WASM_I32;
       }
-      if (callee->type == NODE_MEMBER && n->as.call.args.count == 1 &&
-          string_equal_cstr(callee->as.member.name, "hasOwnProperty") &&
-          callee->as.member.obj->type != NODE_SUPER &&
-          !(callee->as.member.obj->stype && class_find_method((Type*) callee->as.member.obj->stype, callee->as.member.name))) {
-        Type *ot = (Type*) callee->as.member.obj->stype;
-        Node *a0 = n->as.call.args.items[0];
-        Type *at = (Type*) a0->stype;
-        int hi = cg_func_index(cg, NULL, GetStr("__hasOwn"));
-        cg_expr(cg, callee->as.member.obj);
-        if (ot && ot->kind != TYPE_ANY && !is_ref_type(ot)) { cg_coerce_to(cg, ot, &t_any); }
-        cg_expr(cg, a0);
-        if (at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
-        cg_call(cg, hi);
-        cg_exc_check(cg);
-        return WASM_I32;
-      }
       if (callee->type == NODE_MEMBER && n->as.call.args.count == 0 &&
           string_equal_cstr(callee->as.member.name, "toString") &&
-          callee->as.member.obj->type != NODE_SUPER) {
-        Type *ot = (Type*) callee->as.member.obj->stype;
-        if (!ot || !class_find_method(ot, GetStr("toString"))) {
-          int si = cg_func_index(cg, NULL, GetStr("__str"));
-          cg_expr(cg, callee->as.member.obj);
-          if (ot && ot->kind != TYPE_ANY) { cg_coerce_to(cg, ot, &t_any); }
-          cg_call(cg, si);
-          return WASM_I32;
-        }
+          callee->as.member.obj->stype && ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) {
+        /* x.toString() on an untyped value: boxes print as values, objects through their toString() */
+        int si = cg_func_index(cg, NULL, GetStr("__str"));
+        cg_expr(cg, callee->as.member.obj);
+        cg_call(cg, si);
+        cg_exc_check(cg);
+        return WASM_I32;
       }
       if (callee->type == NODE_MEMBER && callee->as.member.obj->stype &&
           ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) {
@@ -2375,21 +2354,18 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
         Node *obj = callee->as.member.obj;
         Type *ot = (Type*) obj->stype;
         Method *m = class_find_method(ot, callee->as.member.name);
-        if (m && ot && n->as.call.args.count == 2 && string_equal_cstr(ot->name, "Math") &&
-            (string_equal_cstr(callee->as.member.name, "max") || string_equal_cstr(callee->as.member.name, "min"))) {
-          int fi2 = cg_func_index(cg, ot, string_from_cstr(string_equal_cstr(callee->as.member.name, "max") ? "__max2" : "__min2"));
-          if (fi2 >= 0) {
-            cg_emit_args(cg, &n->as.call.args, cg_func_decl(cg, fi2));
-            return cg_call_typed(cg, fi2, m->type);
+        if (m && ot && obj->type != NODE_SUPER && m->decl && n->as.call.args.count > 0) {
+          /* A method taking ...rest may have a fixed-arity sibling called __<name>: used when the
+             number of arguments matches its parameters. */
+          NodeList *ps = &m->decl->as.function.params;
+          if (ps->count && ps->items[ps->count - 1]->as.param.rest) {
+            Method *fast = class_find_method(ot, string_concat(GetStr("__"), callee->as.member.name));
+            if (fast && fast->decl && fast->decl->as.function.params.count == n->as.call.args.count &&
+                (fast->flags & MOD_STATIC) == (m->flags & MOD_STATIC)) { m = fast; }
           }
         }
-        if (m && ot && n->as.call.args.count == 1 && string_equal_cstr(ot->name, "Array") &&
-            string_equal_cstr(callee->as.member.name, "push")) {
-          Method *fast = class_find_method(ot, GetStr("__push"));
-          if (fast) { m = fast; }
-        }
         if (m && (m->flags & MOD_STATIC) && cg_is_class_ref(cg, obj)) {
-          int fi = cg_func_index(cg, ot, callee->as.member.name);
+          int fi = cg_func_index(cg, ot, m->name);
           cg_emit_args(cg, &n->as.call.args, m->decl);
           return cg_call_typed(cg, fi, m->type);
         }
@@ -2526,21 +2502,13 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           return cg_thunk_value(cg, mfi, mm->owner, mm->decl, tl);
         }
       }
-      if (ot && ot->kind == TYPE_CLASS && class_find_field(ot, GetStr("__dyn"))) {
+      if (ot && ot->kind == TYPE_CLASS && ot->info && ot->info->dynamic) {
         /* dynamic class: a name it does not declare lives in the property bag */
         int di = cg_func_index(cg, NULL, GetStr("__dynMember"));
         cg_i32(cg, cg_string(cg, n->as.member.name));
         cg_call(cg, di);
         cg_exc_check(cg);
         return WASM_I32;
-      }
-      {
-        Method *gk = class_find_method(ot, GetStr("__getKey"));
-        if (gk) {
-          int fi = cg_func_index(cg, ot, GetStr("__getKey"));
-          cg_i32(cg, cg_string(cg, n->as.member.name));
-          return cg_call_typed(cg, fi, gk->type);
-        }
       }
       cg_error_name(cg, n, "unknown member", n->as.member.name);
       cg_i32(cg, 0);
@@ -2549,7 +2517,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     case NODE_INDEX: {
       Type *ot = (Type*) n->as.index.obj->stype;
       int fi = cg_func_index(cg, ot, GetStr("__get"));
-      if (ot && ot->kind == TYPE_ANY) {
+      if (ot && (ot->kind == TYPE_ANY || (fi < 0 && ot->kind == TYPE_CLASS && ot->info && ot->info->dynamic))) {
         int di = cg_func_index(cg, NULL, GetStr("__dynGet"));
         Type *it = (Type*) n->as.index.index->stype;
         cg_expr(cg, n->as.index.obj);
@@ -2574,13 +2542,11 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
     case NODE_OBJECT: {
       Type *ct = (Type*) n->stype;
       ClassInfo *ci = ct ? ct->info : NULL;
-      Method *sm;
       int ctor, setk, i;
       int ol = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
       if (!ci) { cg_error(cg, n, "object type"); cg_i32(cg, 0); return WASM_I32; }
       ctor = cg_func_index(cg, ct, ct->name);
-      sm = class_find_method(ct, GetStr("__setKey"));
-      setk = cg_func_index(cg, ct, GetStr("__setKey"));
+      setk = cg_func_index(cg, NULL, GetStr("__dynSet"));
       cg_i32(cg, 12 + ci->size);
       cg_call(cg, cg->import_alloc);
       cg_tee(cg, ol);
@@ -2591,13 +2557,15 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
       for (i = 0; i < n->as.object.props.count; i++) {
         Node *pr = n->as.object.props.items[i];
         Node *val = pr->as.property.value;
+        Type *vt = (Type*) val->stype;
         cg_get(cg, ol);
         cg_i32(cg, cg_string(cg, pr->as.property.key));
+        cg_i32(cg, 2);
+        cg_call(cg, cg->import_box_ref);
         cg_expr(cg, val);
-        if (sm && sm->decl->as.function.params.count > 1) {
-          cg_coerce_to(cg, (Type*) val->stype, (Type*) sm->decl->as.function.params.items[1]->stype);
-        }
-        if (setk >= 0) { cg_call(cg, setk); }
+        if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
+        cg_call(cg, setk);
+        cg_exc_check(cg);
       }
       cg_get(cg, ol);
       return WASM_I32;
@@ -2657,7 +2625,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           lit.as.array.items = n->as.new_.args;
           return cg_expr(cg, &lit);
         } else {
-          int resize = cg_func_index(cg, ct, GetStr("__resize"));
+          int resize = cg_func_index(cg, ct, GetStr("__set_length"));
           int al = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
           cg_expr(cg, &lit);
           cg_set(cg, al);
@@ -3773,7 +3741,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       }
     }
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
-    cg.tostring_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    cg.classname_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32_i32, 2, 1, WASM_I32), NULL);
     cg.reflect_get_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     {
@@ -3922,82 +3890,30 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       }
     }
     {
-      /* __object_to_string: boxes print as values, objects through their toString(). */
+      /* __className: the name of the class of an instance, from the class id in its header. */
       Type *seen[256];
       int nseen = 0, k, j;
-      cg_begin_function(&cg, cg.tostring_fn, 1);
+      cg_begin_function(&cg, cg.classname_fn, 1);
       cg.cur_ret = &t_string;
       cg.cur_has_result = 1;
       cg.cur_ret_wtype = WASM_I32;
       cg.cur_is_closure = 0;
-      cg_get(&cg, 0);
-      cg_op(&cg, 0x45);
-      cg_if_begin(&cg);
-      cg_i32(&cg, cg_string(&cg, GetStr("null")));
-      cg_op(&cg, 0x0F);
-      cg_block_end(&cg);
-      cg_get(&cg, 0);
-      cg_load(&cg, 0x28, 0, 2);
-      cg_i32(&cg, 0x424f5831);
-      cg_op(&cg, 0x46);
-      cg_if_begin(&cg);
-      /* a box holding an object (tag 3): continue with the object itself */
-      cg_get(&cg, 0);
-      cg_call(&cg, cg.import_box_tag);
-      cg_f64(&cg, 3);
-      cg_op(&cg, 0x61);
-      cg_if_begin(&cg);
-      cg_get(&cg, 0);
-      cg_call(&cg, cg.import_unbox_ref);
-      cg_set(&cg, 0);
-      cg_get(&cg, 0);
-      cg_op(&cg, 0x45);
-      cg_if_begin(&cg);
-      cg_i32(&cg, cg_string(&cg, GetStr("null")));
-      cg_op(&cg, 0x0F);
-      cg_block_end(&cg);
-      cg_op(&cg, 0x05);
-      cg_get(&cg, 0);
-      cg_call(&cg, cg.import_str_of_box);
-      cg_op(&cg, 0x0F);
-      cg_block_end(&cg);
-      cg_block_end(&cg);
       for (k = 0; k < cg.nfuncs && nseen < 256; k++) {
         Type *o = cg.funcs[k].owner;
-        Method *tm;
-        int tfi;
-        if (!o || !o->info || o->info->is_interface) { continue; }
+        if (!o || !o->info || o->info->is_interface || strstr(o->name.c_str, ".<") != NULL) { continue; }
         for (j = 0; j < nseen; j++) { if (seen[j] == o) { break; } }
         if (j < nseen) { continue; }
         seen[nseen++] = o;
-        tm = class_find_method(o, GetStr("toString"));
-        if (!tm || (tm->flags & MOD_STATIC) || tm->decl->as.function.params.count != 0) {
-          /* no toString(): "[object ClassName]" */
-          if (!o->is_lib && strstr(o->name.c_str, ".<") == NULL) {
-            cg_get(&cg, 0);
-            cg_load(&cg, 0x28, 4, 2);
-            cg_i32(&cg, o->info->id);
-            cg_op(&cg, 0x46);
-            cg_if_begin(&cg);
-            cg_i32(&cg, cg_string(&cg, string_concat(string_concat(GetStr("[object "), o->name), GetStr("]"))));
-            cg_op(&cg, 0x0F);
-            cg_block_end(&cg);
-          }
-          continue;
-        }
-        tfi = cg_func_index(&cg, tm->owner, tm->name);
-        if (tfi < 0) { continue; }
         cg_get(&cg, 0);
         cg_load(&cg, 0x28, 4, 2);
         cg_i32(&cg, o->info->id);
         cg_op(&cg, 0x46);
         cg_if_begin(&cg);
-        cg_get(&cg, 0);
-        cg_call(&cg, tfi);
+        cg_i32(&cg, cg_string(&cg, o->name));
         cg_op(&cg, 0x0F);
         cg_block_end(&cg);
       }
-      cg_i32(&cg, cg_string(&cg, GetStr("[object Object]")));
+      cg_i32(&cg, cg_string(&cg, GetStr("Object")));
       cg_op(&cg, 0x0F);
     }
     if (cg.init_statics >= 0) {

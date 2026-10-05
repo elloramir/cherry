@@ -84,17 +84,6 @@ package {
         while (i < a.length) { parts.push(inner + write(a[i], indent, inner)); i += 1; }
         return "[" + nl + parts.join(sep) + nl + cur + "]";
       }
-      if (v is Object) {
-        var o:Object = v;
-        if (o.__count() == 0) { return "{}"; }
-        var fields:Array = new Array();
-        var k:int = 0;
-        while (k < o.__count()) {
-          fields.push(inner + quote(o.__keyAt(k)) + colon + write(o.__valueAt(k), indent, inner));
-          k += 1;
-        }
-        return "{" + nl + fields.join(sep) + nl + cur + "}";
-      }
       if (v is Dictionary) {
         var dict:Dictionary = v;
         if (dict.count == 0) { return "{}"; }
@@ -106,12 +95,13 @@ package {
         }
         return "{" + nl + dfields.join(sep) + nl + cur + "}";
       }
-      var names:Array = __reflect_names(v).split(",");
-      if (names.length == 0 || String(names[0]).length == 0) { return "{}"; }
+      var names:Array = __keys(v);
+      if (names.length == 0) { return "{}"; }
       var cf:Array = new Array();
       var n2:int = 0;
       while (n2 < names.length) {
-        cf.push(inner + quote(String(names[n2])) + colon + write(__reflect_get(v, String(names[n2])), indent, inner));
+        var key:String = String(names[n2]);
+        cf.push(inner + quote(key) + colon + write(__dynMember(v, key), indent, inner));
         n2 += 1;
       }
       return "{" + nl + cf.join(sep) + nl + cur + "}";
@@ -219,7 +209,7 @@ package {
         skipSpace();
         if (text.charCodeAt(pos) != 58) { fail("expected :"); }
         pos += 1;
-        out.__setKey(key, readValue());
+        __dynSet(out, key, readValue());
         skipSpace();
         var c:int = text.charCodeAt(pos);
         pos += 1;

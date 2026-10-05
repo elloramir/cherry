@@ -80,6 +80,7 @@ package {
 
     /** Appends a value and returns the new length. */
     public function __push(value:T):int {
+      checkFixed();
       if (length >= cap) { grow(length + 1); }
       __cell_store(data + length * 8, __retain_t(value));
       length += 1;

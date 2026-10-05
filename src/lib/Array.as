@@ -85,7 +85,7 @@ package {
     }
 
     /** Sets the length, filling new slots with null. */
-    public function __resize(n:int):void {
+    public function __set_length(n:int):void {
       if (n < 0) { throw new RangeError("invalid array length " + n); }
       while (length < n) { pushOwned(null); }
       while (length > n) { length -= 1; var old:* = rawGet(length); if (__release(old)) { ref_free(old); } }
@@ -326,7 +326,7 @@ package {
       else if (compareOrOptions != null) { options = compareOrOptions; }
       if (length < 2) { return this; }
       var tmp:Array = new Array();
-      tmp.__resize(length);
+      tmp.__set_length(length);
       mergeSort(tmp, 0, length, compare, options);
       return this;
     }

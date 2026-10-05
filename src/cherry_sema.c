@@ -70,6 +70,10 @@ struct ClassInfo {
   int vtable_base;
   int vtable_size;
   int is_interface;
+  int dynamic;
+  int structured;
+  Node *node;
+  Node *pkgnode;
   Type **ifaces;
   int iface_count;
   int iface_cap;
@@ -103,6 +107,9 @@ typedef struct Scope {
   int cap;
   int is_var_scope;
 } Scope;
+
+/* The Object class: root of every class, and where interfaces find toString() and friends. */
+static Type *g_object_type;
 
 typedef struct PendingInst {
   Type *t;
@@ -196,6 +203,7 @@ static Type* builtin_type(String name) {
 }
 
 static void sema_class(Sema *s, Node *n, int is_interface);
+static void set_superclass(Sema *s, Type *ct, Node *n, int is_iface);
 
 static int subst_ident_char(int c) {
   return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
@@ -560,6 +568,7 @@ static Type* new_type(Sema *s, String pkg, String name, int declared) {
     else if (string_equal_cstr(name, "Boolean")) { t->value_of = &t_bool; }
     else if (string_equal_cstr(name, "Function")) { t->value_of = &t_func; }
   }
+  if (pkg.size == 0 && string_equal_cstr(name, "Object")) { g_object_type = t; }
   t->info = arena_alloc_t(s->arena, ClassInfo);
   memset(t->info, 0, sizeof(ClassInfo));
   t->info->type = t;
@@ -881,6 +890,7 @@ static Method* class_find_method(Type *ct, String name) {
     if (string_equal(ci->methods[i].name, name)) { return &ci->methods[i]; }
   }
   if (ci->super) { return class_find_method(ci->super, name); }
+  if (ci->is_interface && g_object_type && ct != g_object_type) { return class_find_method(g_object_type, name); }
   return NULL;
 }
 
@@ -942,16 +952,6 @@ static Field* class_add_field(Sema *s, ClassInfo *ci, String name, Type *t, int 
   return f;
 }
 
-/* Instances of a dynamic class carry a property bag for names the class does not declare. */
-static void add_dynamic_bag(Sema *s, ClassInfo *ci, int class_flags) {
-  int i;
-  if (!(class_flags & MOD_DYNAMIC)) { return; }
-  for (i = 0; i < ci->field_count; i++) {
-    if (string_equal_cstr(ci->fields[i].name, "__dyn")) { return; }
-  }
-  class_add_field(s, ci, GetStr("__dyn"), type_ref(s, GetStr("Object")), MOD_PUBLIC);
-}
-
 static int slot_of(Sema *s, String name) {
   int i;
   for (i = 0; i < s->nslots; i++) {
@@ -1006,10 +1006,8 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
   ci->is_interface = is_interface;
   declare(s, is_interface ? n->as.interface_.name : n->as.class_.name, SYM_CLASS, ct, n,
     is_interface ? n->as.interface_.flags : n->as.class_.flags);
-  if (!is_interface && n->as.class_.superclass) {
-    ci->super = type_ref(s, n->as.class_.superclass->as.ident.name);
-    if (!ci->field_count) { ci->size = ci->super && ci->super->info ? ci->super->info->size : 0; }
-  }
+  if (!is_interface) { ci->dynamic = (n->as.class_.flags & MOD_DYNAMIC) != 0; }
+  set_superclass(s, ct, n, is_interface);
   for (i = 0; i < list->count; i++) {
     Type *it = type_ref(s, list->items[i]->as.ident.name);
     if (ci->iface_count == ci->iface_cap) {
@@ -1045,7 +1043,6 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
       }
     }
   }
-  if (!is_interface) { add_dynamic_bag(s, ci, n->as.class_.flags); }
   scope_push(s, 1);
   s->self = ct;
   for (i = 0; i < ci->field_count; i++) {
@@ -1364,12 +1361,6 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           (string_equal_cstr(n->as.member.name, "call") || string_equal_cstr(n->as.member.name, "apply"))) {
         return &t_any;
       }
-      if (string_equal_cstr(n->as.member.name, "hasOwnProperty") && in_callee && !class_find_method(look, n->as.member.name)) {
-        return &t_bool;
-      }
-      if (string_equal_cstr(n->as.member.name, "toString") && in_callee && !class_find_method(look, n->as.member.name)) {
-        return &t_string;
-      }
       f = class_find_field(o, n->as.member.name);
       if (f) { return f->type; }
       {
@@ -1380,16 +1371,12 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         Method *m = class_find_method(look, n->as.member.name);
         if (m) { return in_callee ? m->type : &t_func; }
       }
-      {
-        Method *gk = class_find_method(o, GetStr("__getKey"));
-        if (gk) { return gk->type; }
-      }
       if (n->as.member.obj->type == NODE_THIS || n->as.member.obj->type == NODE_SUPER) {
         Field *self = s->self ? class_find_field(s->self, n->as.member.name) : NULL;
         if (self) { return self->type; }
       }
       if (o->kind == TYPE_ANY) { return &t_any; }
-      if (o->kind == TYPE_CLASS && class_find_field(o, GetStr("__dyn"))) { return &t_any; }
+      if (o->kind == TYPE_CLASS && o->info && o->info->dynamic) { return &t_any; }
       return &t_unknown;
     }
     case NODE_INDEX: {
@@ -1398,7 +1385,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       sema_expr(s, n->as.index.index);
       m = class_find_method(o, GetStr("__get"));
       if (m) { return m->type; }
-      if (o->kind == TYPE_ANY) { return &t_any; }
+      if (o->kind == TYPE_ANY || (o->kind == TYPE_CLASS && o->info && o->info->dynamic)) { return &t_any; }
       return &t_unknown;
     }
     case NODE_CALL: {
@@ -1435,7 +1422,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         return s->elem_type ? s->elem_type : &t_unknown;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
-          (string_equal_cstr(n->as.call.callee->as.ident.name, "__object_to_string") ||
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__className") ||
            string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_names"))) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_string;
@@ -1557,6 +1544,89 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
   }
 }
 
+static void structure_class(Sema *s, Node *n);
+
+/* Gives a class its superclass (Object when none is written) and the size of the superclass part. */
+static void set_superclass(Sema *s, Type *ct, Node *n, int is_iface) {
+  ClassInfo *ci = ct->info;
+  if (is_iface) { return; }
+  if (n->as.class_.superclass) {
+    ci->super = type_ref(s, n->as.class_.superclass->as.ident.name);
+  } else if (g_object_type && ct != g_object_type && !ct->value_of) {
+    ci->super = g_object_type;
+  }
+  if (ci->super && ci->super->info) {
+    ClassInfo *si = ci->super->info;
+    if (si->node && !si->structured) {
+      /* the superclass may be written after this class, or in another package */
+      Node *saved = s->cur_pkgnode;
+      enter_package(s, si->pkgnode);
+      structure_class(s, si->node);
+      enter_package(s, saved);
+    }
+    if (!ci->field_count) { ci->size = si->size; }
+  }
+}
+
+/* Lays out the fields and methods of one class (its superclass first). */
+static void structure_class(Sema *s, Node *n) {
+  int i;
+    int is_iface = n->type == NODE_INTERFACE;
+    Type *ct;
+    ClassInfo *ci;
+    Node *body;
+    NodeList *list;
+    if (!is_iface && n->as.class_.tparams.count > 0) { return; }
+    if (n->stype && ((Type*) n->stype)->info && ((Type*) n->stype)->info->structured) { return; }
+    ct = type_decl(s, is_iface ? n->as.interface_.name : n->as.class_.name);
+    n->stype = ct;
+    ci = ct->info;
+    ci->is_interface = is_iface;
+    declare(s, is_iface ? n->as.interface_.name : n->as.class_.name, SYM_CLASS, ct, n, 0);
+    ci->structured = 1;
+    ci->node = n;
+    ci->pkgnode = s->cur_pkgnode;
+    if (!is_iface) { ci->dynamic = (n->as.class_.flags & MOD_DYNAMIC) != 0; }
+    set_superclass(s, ct, n, is_iface);
+    list = is_iface ? &n->as.interface_.extends : &n->as.class_.interfaces;
+    for (i = 0; i < list->count; i++) {
+      Type *it = type_ref(s, list->items[i]->as.ident.name);
+      if (ci->iface_count == ci->iface_cap) {
+        int cap = ci->iface_cap ? ci->iface_cap * 2 : 4;
+        Type **items = arena_alloc(s->arena, sizeof(Type*) * (size_t) cap, ARENA_ALIGN);
+        if (ci->iface_count) { memcpy(items, ci->ifaces, sizeof(Type*) * (size_t) ci->iface_count); }
+        ci->ifaces = items;
+        ci->iface_cap = cap;
+      }
+      ci->ifaces[ci->iface_count++] = it;
+    }
+    body = is_iface ? n->as.interface_.body : n->as.class_.body;
+    if (body && body->type == NODE_BLOCK && !ci->field_count && !ci->method_count) {
+      for (i = 0; i < body->as.block.stmts.count; i++) {
+        Node *m = body->as.block.stmts.items[i];
+        if (m->type == NODE_VAR) {
+          int j;
+          for (j = 0; j < m->as.var.decls.count; j++) {
+            Node *d = m->as.var.decls.items[j];
+            Type *ft = type_ref(s, d->as.vardecl.type);
+            Field *fld;
+            d->stype = ft;
+            fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
+            fld->init = d->as.vardecl.init;
+            if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
+              Node *iv = d->as.vardecl.init;
+              if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
+              else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
+            }
+          }
+        } else if (m->type == NODE_FUNCTION && m->as.function.name.size) {
+          class_add_method(s, ci, m->as.function.name,
+            type_ref(s, m->as.function.rettype), m, m->as.function.flags);
+        }
+      }
+    }
+}
+
 static void sema_structure(Sema *s, Node *n) {
   int i;
   if (!n) { return; }
@@ -1576,62 +1646,9 @@ static void sema_structure(Sema *s, Node *n) {
       for (i = 0; i < n->as.block.stmts.count; i++) { sema_structure(s, n->as.block.stmts.items[i]); }
       break;
     case NODE_CLASS:
-    case NODE_INTERFACE: {
-      int is_iface = n->type == NODE_INTERFACE;
-      Type *ct;
-      ClassInfo *ci;
-      Node *body;
-      NodeList *list;
-      if (!is_iface && n->as.class_.tparams.count > 0) { break; }
-      ct = type_decl(s, is_iface ? n->as.interface_.name : n->as.class_.name);
-      n->stype = ct;
-      ci = ct->info;
-      ci->is_interface = is_iface;
-      declare(s, is_iface ? n->as.interface_.name : n->as.class_.name, SYM_CLASS, ct, n, 0);
-      if (!is_iface && n->as.class_.superclass) {
-        ci->super = type_ref(s, n->as.class_.superclass->as.ident.name);
-        ci->size = ci->super && ci->super->info ? ci->super->info->size : 0;
-      }
-      list = is_iface ? &n->as.interface_.extends : &n->as.class_.interfaces;
-      for (i = 0; i < list->count; i++) {
-        Type *it = type_ref(s, list->items[i]->as.ident.name);
-        if (ci->iface_count == ci->iface_cap) {
-          int cap = ci->iface_cap ? ci->iface_cap * 2 : 4;
-          Type **items = arena_alloc(s->arena, sizeof(Type*) * (size_t) cap, ARENA_ALIGN);
-          if (ci->iface_count) { memcpy(items, ci->ifaces, sizeof(Type*) * (size_t) ci->iface_count); }
-          ci->ifaces = items;
-          ci->iface_cap = cap;
-        }
-        ci->ifaces[ci->iface_count++] = it;
-      }
-      body = is_iface ? n->as.interface_.body : n->as.class_.body;
-      if (body && body->type == NODE_BLOCK && !ci->field_count && !ci->method_count) {
-        for (i = 0; i < body->as.block.stmts.count; i++) {
-          Node *m = body->as.block.stmts.items[i];
-          if (m->type == NODE_VAR) {
-            int j;
-            for (j = 0; j < m->as.var.decls.count; j++) {
-              Node *d = m->as.var.decls.items[j];
-              Type *ft = type_ref(s, d->as.vardecl.type);
-              Field *fld;
-              d->stype = ft;
-              fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
-              fld->init = d->as.vardecl.init;
-              if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
-                Node *iv = d->as.vardecl.init;
-                if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
-                else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
-              }
-            }
-          } else if (m->type == NODE_FUNCTION && m->as.function.name.size) {
-            class_add_method(s, ci, m->as.function.name,
-              type_ref(s, m->as.function.rettype), m, m->as.function.flags);
-          }
-        }
-        if (!is_iface) { add_dynamic_bag(s, ci, n->as.class_.flags); }
-      }
+    case NODE_INTERFACE:
+      structure_class(s, n);
       break;
-    }
     default:
       break;
   }
@@ -1675,12 +1692,17 @@ static void sema_predeclare_types(Sema *s, Node *n) {
         s->tmpl_pkg[s->ntemplates] = s->cur_pkgnode;
         s->ntemplates++;
       } else {
-        type_decl(s, n->as.class_.name);
+        Type *dt = type_decl(s, n->as.class_.name);
+        dt->info->node = n;
+        dt->info->pkgnode = s->cur_pkgnode;
       }
       break;
-    case NODE_INTERFACE:
-      type_decl(s, n->as.interface_.name);
+    case NODE_INTERFACE: {
+      Type *it = type_decl(s, n->as.interface_.name);
+      it->info->node = n;
+      it->info->pkgnode = s->cur_pkgnode;
       break;
+    }
     default:
       break;
   }
