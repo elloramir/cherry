@@ -328,6 +328,7 @@ package {
       var tmp:Array = new Array();
       tmp.__set_length(length);
       mergeSort(tmp, 0, length, compare, options);
+      tmp.forget();
       return this;
     }
 
@@ -371,6 +372,11 @@ package {
       while (j < hi) { tmp.rawSet(k, rawGet(j)); j += 1; k += 1; }
       k = lo;
       while (k < hi) { rawSet(k, tmp.rawGet(k)); k += 1; }
+    }
+
+    /** Empties the array without releasing the elements: they were only borrowed from another array. */
+    private function forget():void {
+      length = 0;
     }
 
     public function dispose():void {

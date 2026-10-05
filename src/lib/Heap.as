@@ -153,6 +153,8 @@ package {
         var inner:int = mem_load_f64(p + 8);
         if (gcRelease(inner)) { gcFree(inner); }
       }
+    } else {
+      __destroy(p);
     }
     heapFree(p);
   }
@@ -285,9 +287,9 @@ package {
   }
 
   /** Whole numbers are written here; everything else goes to the host. */
-  internal function numStr(v:Number):int {
+  internal function numStr(v:Number):String {
     if (v == Math.floor(v) && v > -1000000000000000 && v < 1000000000000000) {
-      if (v == 0) { return __str_addr("0"); }
+      if (v == 0) { return "0"; }
       var neg:Boolean = v < 0;
       var m:Number = neg ? -v : v;
       var digits:int = 0;
@@ -303,21 +305,21 @@ package {
         i -= 1;
       }
       if (neg) { mem_store_u8(p, 45); }
-      return p;
+      return __addr_str(p);
     }
-    return __str_addr(numFormat(0, v, 0));
+    return numFormat(0, v, 0);
   }
 
-  /** The string behind a box (or a plain reference), as an address. */
-  internal function strOfBox(p:int):int {
-    if (p == 0) { return 0; }
-    if (!isBox(p)) { return __str_addr("[object Object]"); }
+  /** The string behind a box (or a plain reference). */
+  internal function strOfBox(p:int):String {
+    if (p == 0) { return null; }
+    if (!isBox(p)) { return "[object Object]"; }
     var tag:int = mem_load_i32(p + 4);
     var v:Number = mem_load_f64(p + 8);
-    if (tag == 2) { return int(v); }
-    if (tag == 1) { return __str_addr(v != 0 ? "true" : "false"); }
-    if (tag == 4) { return __str_addr("null"); }
+    if (tag == 2) { return __addr_str(int(v)); }
+    if (tag == 1) { return v != 0 ? "true" : "false"; }
+    if (tag == 4) { return "null"; }
     if (tag == 0) { return numStr(v); }
-    return 0;
+    return null;
   }
 }

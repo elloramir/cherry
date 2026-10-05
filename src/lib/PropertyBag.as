@@ -28,6 +28,18 @@ package {
     private var n:int;
     private var values:Array = [];
 
+    public function dispose():void {
+      var i:int = 0;
+      while (i < n) {
+        var k:int = mem_load_i32(keys + i * 4);
+        if (gcRelease(k)) { gcFree(k); }
+        i += 1;
+      }
+      mem_free(keys);
+      keys = 0;
+      n = 0;
+    }
+
     private function find(key:String):int {
       var kp:int = __str_addr(key);
       var len:int = mem_load_i32(kp - 8);

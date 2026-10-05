@@ -38,6 +38,7 @@ package {
   native function num_format(mode:int, v:Number, digits:Number, buf:int):int;
   native function __str_addr(s:String):int;
   native function __addr_str(addr:int):String;
+  native function __destroy(addr:int):void;
   native function __any_addr(v:*):int;
   native function __addr_any(addr:int):*;
   native function box_tag(v:*):Number;

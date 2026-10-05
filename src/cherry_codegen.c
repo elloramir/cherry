@@ -151,6 +151,8 @@ typedef struct Codegen {
   int rel_tmp;
   int hk_t, hk_a, hk_r, hk_res, hk_n, hk_b;
   int cc_a, cc_b, cc_r;
+  int release_from;
+  Node *skip_note;
   int pool[32];
   Type *pool_type[32];
   int npool;
@@ -197,6 +199,7 @@ typedef struct Codegen {
   int cgvars;
   int init_statics;
   int classname_fn;
+  int destroy_fn;
   int reflect_get_fn;
   int reflect_set_fn;
   int reflect_names_fn;
@@ -721,7 +724,7 @@ typedef enum {
   INTR_ABS, INTR_SQRT, INTR_FLOOR, INTR_CEIL, INTR_ROUND, INTR_MIN, INTR_MAX,
   INTR_LOAD_F64, INTR_STORE_F64, INTR_LOAD_I32, INTR_STORE_I32, INTR_LOAD_PTR, INTR_STORE_PTR,
   INTR_LOAD_U8, INTR_STORE_U8, INTR_COPY, INTR_STR_ADDR, INTR_ADDR_STR,
-  INTR_FILL, INTR_PAGES, INTR_GROW, INTR_ANY_ADDR, INTR_ADDR_ANY,
+  INTR_FILL, INTR_PAGES, INTR_GROW, INTR_ANY_ADDR, INTR_ADDR_ANY, INTR_DESTROY,
   INTR_COUNT
 } Intrinsic;
 
@@ -729,7 +732,7 @@ static const char *const intrinsic_names[INTR_COUNT] = {
   "abs", "sqrt", "floor", "ceil", "round", "__min", "__max",
   "mem_load_f64", "mem_store_f64", "mem_load_i32", "mem_store_i32", "mem_load_ptr", "mem_store_ptr",
   "mem_load_u8", "mem_store_u8", "mem_copy", "__str_addr", "__addr_str",
-  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any"
+  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any", "__destroy"
 };
 
 static int cg_intrinsic_id(String name) {
@@ -817,6 +820,7 @@ static void cg_intrinsic(Codegen *cg, Intrinsic id) {
     case INTR_GROW: cg_toint32(cg); cg_op(cg, 0x40); cg_op(cg, 0x00); cg_op(cg, 0xB7); break;
     case INTR_STR_ADDR: case INTR_ANY_ADDR: cg_op(cg, 0xB8); break;
     case INTR_ADDR_ANY: cg_toint32(cg); break;
+    case INTR_DESTROY: cg_toint32(cg); cg_op(cg, 0x10); wasm_buf_leb(&cg->cur->code, (uint32_t) cg->destroy_fn); break;
     case INTR_ADDR_STR: cg_toint32(cg); break;
     default: break;
   }
@@ -830,7 +834,7 @@ typedef struct { const char *native; const char *fn; const char *args; char ret;
 enum {
   HOOK_ALLOC, HOOK_RETAIN, HOOK_RELEASE, HOOK_FREE, HOOK_BOX_F64, HOOK_BOX_REF, HOOK_UNBOX_F64,
   HOOK_UNBOX_REF, HOOK_BOX_TAG, HOOK_TRUTHY, HOOK_VALUE_EQUAL, HOOK_VALUE_HASH, HOOK_STR_OF_BOX,
-  HOOK_NUMSTR, HOOK_COUNT
+  HOOK_NUMSTR, HOOK_HEAP_FREE, HOOK_COUNT
 };
 static const HookDef hook_defs[HOOK_COUNT] = {
   { NULL, "gcAlloc", "i", 'i', 0 },
@@ -845,8 +849,9 @@ static const HookDef hook_defs[HOOK_COUNT] = {
   { NULL, "valueTruthy", "i", 'b' },
   { "value_equal", "valueEqual", "ii", 'b' },
   { "value_hash", "valueHash", "i", 'F' },
-  { NULL, "strOfBox", "i", 'i', 1 },
-  { NULL, "numStr", "F", 'i' }
+  { NULL, "strOfBox", "i", 'b', 1 },
+  { NULL, "numStr", "F", 'b' },
+  { NULL, "heapFree", "i", 'v' }
 };
 
 static int cg_hook_id(String name) {
@@ -946,26 +951,30 @@ static void cg_inline_alloc(Codegen *cg) {
   cg_get(cg, cg->hk_res);
 }
 
-/* gcFree with plain small blocks handled in place; strings and boxes holding a reference take the lib. */
+/* gcFree with plain objects handled in place; strings and boxes holding a reference take the lib. */
 static void cg_inline_free(Codegen *cg) {
   cg_set(cg, cg->hk_t);
   cg_get(cg, cg->hk_t); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0x4F);
   cg_if_begin(cg);
   cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
-  cg_i32(cg, 0x40000000); cg_op(cg, 0x46); cg_set(cg, cg->hk_r);
-  cg_get(cg, cg->hk_r); cg_op(cg, 0x45);
-  cg_if_begin(cg);
-  cg_get(cg, cg->hk_t); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x424F5831); cg_op(cg, 0x46);
-  cg_if_begin(cg);
-  cg_get(cg, cg->hk_t); cg_load(cg, 0x28, 4, 2); cg_i32(cg, 2); cg_op(cg, 0x6B); cg_i32(cg, 1); cg_op(cg, 0x4D);
-  cg_set(cg, cg->hk_r);
-  cg_block_end(cg);
-  cg_block_end(cg);
-  cg_get(cg, cg->hk_r);
+  cg_i32(cg, 0x40000000); cg_op(cg, 0x46);
   cg_if_begin(cg);
   cg_get(cg, cg->hk_t);
   cg_hook_plain(cg, HOOK_FREE);
   cg_op(cg, 0x05);
+  cg_get(cg, cg->hk_t); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x424F5831); cg_op(cg, 0x46);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_t); cg_load(cg, 0x28, 4, 2); cg_i32(cg, 2); cg_op(cg, 0x6B); cg_i32(cg, 1); cg_op(cg, 0x4D);
+  cg_if_begin(cg);
+  cg_get(cg, cg->hk_t);
+  cg_hook_plain(cg, HOOK_FREE);
+  cg_op(cg, 0x05);
+  cg_get(cg, cg->hk_t);
+  cg_hook_plain(cg, HOOK_HEAP_FREE);
+  cg_block_end(cg);
+  cg_op(cg, 0x05);
+  cg_get(cg, cg->hk_t);
+  cg_op(cg, 0x10); wasm_buf_leb(&cg->cur->code, (uint32_t) cg->destroy_fn);
   cg_get(cg, cg->hk_t); cg_i32(cg, -8); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
   cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_n);
   cg_get(cg, cg->hk_n); cg_i32(cg, 256); cg_op(cg, 0x4D);
@@ -976,7 +985,8 @@ static void cg_inline_free(Codegen *cg) {
   cg_get(cg, cg->hk_b); cg_get(cg, cg->hk_a); cg_store(cg, 0x36, 0, 2);
   cg_op(cg, 0x05);
   cg_get(cg, cg->hk_t);
-  cg_hook_plain(cg, HOOK_FREE);
+  cg_hook_plain(cg, HOOK_HEAP_FREE);
+  cg_block_end(cg);
   cg_block_end(cg);
   cg_block_end(cg);
   cg_block_end(cg);
@@ -1140,9 +1150,9 @@ static void cg_to_string(Codegen *cg, Type *t, unsigned char wt) {
   cg_call(cg, cg_func_index(cg, NULL, GetStr("__str")));
 }
 
-/* Temporaries: a fresh value (call result, new, literal, box, concatenation) that nobody has stored has a
-   count of zero. Each one is kept in a pool local and, when its statement ends, freed if it is still
-   unowned. Anything the statement stored has a count above zero and is left alone. */
+/* Temporaries: a fresh value (call result, new, literal, box, concatenation) is kept in a pool local and
+   holds one reference until its statement ends, so a callee that retains and releases it cannot free it
+   under the caller. Whatever the statement stored has its own references and survives the release. */
 static void cg_note(Codegen *cg, Type *t) {
   if (cg->ntmp >= 32 || !is_ref_type(t)) { return; }
   if (cg->npool <= cg->ntmp) {
@@ -1150,25 +1160,40 @@ static void cg_note(Codegen *cg, Type *t) {
   }
   cg->pool_type[cg->ntmp] = t;
   cg_tee(cg, cg->pool[cg->ntmp]);
+  cg_retain(cg);
   cg->ntmp++;
 }
 
-static void cg_flush(Codegen *cg, int base) {
+static void cg_flush_from(Codegen *cg, int base, int zero) {
   int i;
   for (i = cg->ntmp - 1; i >= base; i--) {
     int l = cg->pool[i];
-    cg_get(cg, l); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0x4F);
-    cg_if_begin(cg);
-    cg_get(cg, l); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
-    cg_i32(cg, (int) 0xBFFFFFFFu); cg_op(cg, 0x71); cg_i32(cg, (int) 0x80000000u); cg_op(cg, 0x46);
+    cg_get(cg, l);
     cg_if_begin(cg);
     cg_get(cg, l);
     cg_release_value(cg, cg->pool_type[i]);
     cg_block_end(cg);
-    cg_block_end(cg);
-    cg_i32(cg, 0); cg_set(cg, l);
+    if (zero) { cg_i32(cg, 0); cg_set(cg, l); }
   }
+}
+
+static void cg_flush(Codegen *cg, int base) {
+  cg_flush_from(cg, base, 1);
   cg->ntmp = base;
+}
+
+/* A result nobody uses: freed on the spot when it is a fresh value. */
+static void cg_discard(Codegen *cg, Type *t) {
+  cg_set(cg, cg->cc_a);
+  cg_get(cg, cg->cc_a); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0x4F);
+  cg_if_begin(cg);
+  cg_get(cg, cg->cc_a); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
+  cg_i32(cg, (int) 0xBFFFFFFFu); cg_op(cg, 0x71); cg_i32(cg, (int) 0x80000000u); cg_op(cg, 0x46);
+  cg_if_begin(cg);
+  cg_get(cg, cg->cc_a);
+  cg_release_value(cg, t);
+  cg_block_end(cg);
+  cg_block_end(cg);
 }
 
 static void cg_clear_pool(Codegen *cg) {
@@ -1575,6 +1600,7 @@ static void cg_closure_body(Codegen *cg, int id) {
     cg_set(cg, li);
   }
   first_local = cg->nparams + cg->cur->nlocals;
+  cg->release_from = first_local;
   cg_collect(cg, c.fn->as.function.body);
   ast_walk(c.fn->as.function.body, cb_mark, cg);
   ast_walk(c.fn->as.function.body, cb_hoist, cg);
@@ -1777,7 +1803,9 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
   unsigned char wt = cg_expr_raw(cg, n);
   if (wt == WASM_I32 && n->stype) {
     switch (n->type) {
-      case NODE_NEW: case NODE_CALL: case NODE_ARRAY: case NODE_OBJECT: cg_note(cg, (Type*) n->stype); break;
+      case NODE_NEW: case NODE_CALL: case NODE_ARRAY: case NODE_OBJECT:
+        if (n == cg->skip_note) { cg->skip_note = NULL; } else { cg_note(cg, (Type*) n->stype); }
+        break;
       default: break;
     }
   }
@@ -2039,6 +2067,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_i32(cg, cg_string(cg, target->as.member.name));
         cg_i32(cg, 2);
         cg_call(cg, cg->import_box_ref);
+        cg_note(cg, &t_any);
         if (compound) {
           int mi = cg_func_index(cg, NULL, GetStr("__dynMember"));
           cg_get(cg, recv);
@@ -2946,6 +2975,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_i32(cg, cg_string(cg, pr->as.property.key));
         cg_i32(cg, 2);
         cg_call(cg, cg->import_box_ref);
+        cg_note(cg, &t_any);
         cg_expr(cg, val);
         if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
         cg_call(cg, setk);
@@ -3109,7 +3139,11 @@ static int cg_stmt(Codegen *cg, Node *n) {
         unsigned char vt;
         int base = cg->ntmp;
         if (!d->as.vardecl.init) { continue; }
+        if (d->stype && d->as.vardecl.init->stype && ((Type*) d->stype)->kind == ((Type*) d->as.vardecl.init->stype)->kind) {
+          cg->skip_note = d->as.vardecl.init;
+        }
         vt = cg_expr(cg, d->as.vardecl.init);
+        cg->skip_note = NULL;
         (void) vt;
         if (l) {
           Type *dt = (Type*) d->stype;
@@ -3130,8 +3164,14 @@ static int cg_stmt(Codegen *cg, Node *n) {
       return 0;
     case NODE_EXPRSTMT: {
       int base = cg->ntmp;
-      cg_expr(cg, n->as.exprstmt.expr);
-      cg_op(cg, 0x1A);
+      Node *ex = n->as.exprstmt.expr;
+      Type *et = (Type*) ex->stype;
+      int fresh = (ex->type == NODE_CALL || ex->type == NODE_NEW) && et && is_ref_type(et);
+      unsigned char ewt;
+      if (fresh) { cg->skip_note = ex; }
+      ewt = cg_expr(cg, ex);
+      cg->skip_note = NULL;
+      if (fresh && ewt == WASM_I32) { cg_discard(cg, et); } else { cg_op(cg, 0x1A); }
       cg_flush(cg, base);
       cg_exc_check(cg);
       return 0;
@@ -3228,15 +3268,27 @@ static int cg_stmt(Codegen *cg, Node *n) {
     }
     case NODE_RETURN: {
       int ret_slot = -1;
+      int ret_ref = 0;
       int base = cg->ntmp;
       if (n->as.ret.value) {
         cg_expr(cg, n->as.ret.value);
         if (cg->cur_ret) { cg_coerce_to(cg, (Type*) n->as.ret.value->stype, cg->cur_ret); }
+        if (cg->cur_ret_wtype == WASM_I32 && (cg->cur_is_closure || is_ref_type(cg->cur_ret))) {
+          cg_retain(cg);
+          ret_ref = 1;
+        }
         ret_slot = wasm_add_local(cg->cur, cg->cur_ret_wtype) + cg->nparams;
         cg_set(cg, ret_slot);
       }
+      cg_flush_from(cg, 0, 0);
       cg->ntmp = base;
       cg_emit_finally_from(cg, 0);
+      cg_release_locals(cg, cg->release_from);
+      if (ret_ref) {
+        cg_get(cg, ret_slot);
+        cg_inline_unretain(cg);
+        cg_op(cg, 0x1A);
+      }
       if (ret_slot >= 0) { cg_get(cg, ret_slot); }
       else if (cg->cur_is_closure) { cg_i32(cg, 0); }
       cg_op(cg, 0x0F);
@@ -3379,7 +3431,11 @@ static int cg_stmt(Codegen *cg, Node *n) {
       int base = cg->ntmp;
       cg_expr(cg, n->as.throw_.value);
       if (vt && vt->kind != TYPE_ANY) { cg_box(cg, vt); }
+      cg_retain(cg);
+      cg_set(cg, cg->vtmp);
+      cg_flush_from(cg, 0, 0);
       cg->ntmp = base;
+      cg_get(cg, cg->vtmp);
       cg_gset(cg, cg->exc_global);
       cg_exc_check(cg);
       return 0;
@@ -3703,15 +3759,10 @@ static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int i
 }
 
 static void cg_release_value(Codegen *cg, Type *t) {
-  Method *dm = (t && t->info) ? class_find_method(t, GetStr("dispose")) : NULL;
-  int fi = dm ? cg_func_index(cg, t, GetStr("dispose")) : -1;
+  (void) t;
   cg_tee(cg, cg->rel_tmp);
   cg_call(cg, cg->import_release);
   cg_if_begin(cg);
-  if (fi >= 0) {
-    cg_get(cg, cg->rel_tmp);
-    cg_call(cg, fi);
-  }
   cg_get(cg, cg->rel_tmp);
   cg_call(cg, cg->import_gc_free);
   cg_block_end(cg);
@@ -3886,6 +3937,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
   }
 
   if (cg->cur_is_main && cg->init_statics >= 0) { cg_call(cg, cg->init_statics); }
+  cg->release_from = cg->nparams;
   cg_collect(cg, fn->as.function.body);
   ast_walk(fn->as.function.body, cb_mark, cg);
   ast_walk(fn->as.function.body, cb_hoist, cg);
@@ -4150,6 +4202,8 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     }
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
     cg.classname_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 0, 0), NULL);
+    cg.destroy_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     /* string primitives live in the lib (Text.as) */
     cg.import_concat = cg_func_index(&cg, NULL, GetStr("__strConcat"));
     cg.import_str_eq = cg_func_index(&cg, NULL, GetStr("__strEqual"));
@@ -4327,6 +4381,70 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       }
       cg_i32(&cg, cg_string(&cg, GetStr("Object")));
       cg_op(&cg, 0x0F);
+    }
+    {
+      /* __destroy: releases the reference fields of an instance whose count reached zero. */
+      Type **cls = NULL;
+      int ncls = 0, ccls = 0, k, j, minid = 0, maxid = -1, span, *idx, end_idx;
+      Type **by_id;
+      cg_begin_function(&cg, cg.destroy_fn, 1);
+      cg.cur_ret = NULL;
+      cg.cur_has_result = 0;
+      cg.cur_ret_wtype = 0;
+      cg.cur_is_closure = 0;
+      for (k = 0; k < cg.nfuncs; k++) {
+        Type *o = cg.funcs[k].owner;
+        if (!o || !o->info || o->info->is_interface) { continue; }
+        for (j = 0; j < ncls; j++) { if (cls[j] == o) { break; } }
+        if (j < ncls) { continue; }
+        if (ncls == ccls) { ccls = ccls ? ccls * 2 : 16; cls = realloc(cls, sizeof(Type*) * (size_t) ccls); }
+        cls[ncls++] = o;
+      }
+      for (k = 0; k < ncls; k++) {
+        if (maxid < 0 || cls[k]->info->id < minid) { minid = cls[k]->info->id; }
+        if (cls[k]->info->id > maxid) { maxid = cls[k]->info->id; }
+      }
+      span = maxid - minid + 1;
+      if (ncls > 0) {
+        by_id = calloc((size_t) span, sizeof(Type*));
+        idx = malloc(sizeof(int) * (size_t) span);
+        for (k = 0; k < ncls; k++) { by_id[cls[k]->info->id - minid] = cls[k]; }
+        cg_block_begin(&cg, 0); end_idx = cg.nlabels - 1;
+        for (k = span - 1; k >= 0; k--) { cg_block_begin(&cg, 0); idx[k] = cg.nlabels - 1; }
+        cg_get(&cg, 0);
+        cg_load(&cg, 0x28, 4, 2);
+        cg_i32(&cg, minid);
+        cg_op(&cg, 0x6B);
+        cg_op(&cg, 0x0E);
+        wasm_buf_leb(&cg.cur->code, (uint32_t) span);
+        for (k = 0; k < span; k++) { wasm_buf_leb(&cg.cur->code, (uint32_t) k); }
+        wasm_buf_leb(&cg.cur->code, (uint32_t) span);
+        for (k = 0; k < span; k++) {
+          Type *c = by_id[k];
+          cg_block_end(&cg);
+          if (c) {
+            Method *dm = class_find_method(c, GetStr("dispose"));
+            if (dm && dm->decl && !(dm->flags & MOD_STATIC) && dm->decl->as.function.params.count == 0) {
+              int di = cg_func_index(&cg, dm->owner, dm->name);
+              if (di >= 0) { cg_get(&cg, 0); cg_call(&cg, di); }
+            }
+          }
+          for (; c; c = c->info ? c->info->super : NULL) {
+            for (j = 0; j < c->info->field_count; j++) {
+              Field *f = &c->info->fields[j];
+              if ((f->flags & MOD_STATIC) || !is_ref_type(f->type)) { continue; }
+              cg_get(&cg, 0);
+              cg_field_load(&cg, f->type, 12 + f->offset);
+              cg_release_value(&cg, f->type);
+            }
+          }
+          cg_br(&cg, end_idx);
+        }
+        cg_block_end(&cg);
+        free(by_id);
+        free(idx);
+      }
+      free(cls);
     }
     if (cg.init_statics >= 0) {
       int k;

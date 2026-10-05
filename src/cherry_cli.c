@@ -57,7 +57,7 @@ typedef enum { TARGET_WASM, TARGET_DESKTOP, TARGET_WEB } TargetKind;
 
 static const struct { const char *name; TargetKind kind; const char *help; } target_table[] = {
   { "wasm",    TARGET_WASM,    "a .wasm module, for any host that provides the cherry imports" },
-  { "desktop", TARGET_DESKTOP, "a standalone executable with the desktop runtime (wasm3 + sokol)" },
+  { "desktop", TARGET_DESKTOP, "a standalone executable with the desktop runtime" },
   { "web",     TARGET_WEB,     "a web page and loader (not implemented yet)" },
 };
 
