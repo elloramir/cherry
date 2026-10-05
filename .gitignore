@@ -6,3 +6,4 @@
 src/cherry_lib.inc
 cherry-desktop
 _site/
+tests/*.out
