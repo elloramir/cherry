@@ -27,37 +27,37 @@ package {
    */
   public final class String {
     /** Number of characters (bytes: strings are UTF-8). */
-    public native function get length():int;
+    public function get length():int { return strLen(this); }
 
     /** The character at `index` as a string, or "" when out of range. */
-    public native function charAt(index:int = 0):String;
+    public function charAt(index:int = 0):String { return strCharAt(this, index); }
 
     /** The code of the character at `index`. */
-    public native function charCodeAt(index:int = 0):int;
+    public function charCodeAt(index:int = 0):int { return strCharCodeAt(this, index); }
 
     /** Substring of `len` characters starting at `start`. */
-    public native function substr(start:int = 0, len:int = 2147483647):String;
+    public function substr(start:int = 0, len:int = 2147483647):String { return strSubstr(this, start, len); }
 
     /** Substring from `start` up to (not including) `end`. */
-    public native function substring(start:int = 0, end:int = 2147483647):String;
+    public function substring(start:int = 0, end:int = 2147483647):String { return strSubstring(this, start, end); }
 
     /** Upper-case copy. */
-    public native function toUpperCase():String;
+    public function toUpperCase():String { return strCase(this, true); }
 
     /** Lower-case copy. */
-    public native function toLowerCase():String;
+    public function toLowerCase():String { return strCase(this, false); }
 
     /** Copy without leading and trailing white space. */
-    public native function trim():String;
+    public function trim():String { return strTrim(this); }
 
     /** Index of the first occurrence of `sub`, or -1. */
-    private native function find(sub:String):int;
+    private function find(sub:String):int { return strFind(this, sub); }
 
     /** The one-character string for a character code. */
-    public static native function fromCode(code:Number):String;
+    public static function fromCode(code:Number):String { return strFromCode(code); }
 
     /** A string holding the single raw byte `code` (for decoding UTF-8 byte by byte). */
-    public static native function fromByte(code:Number):String;
+    public static function fromByte(code:Number):String { return strFromByte(code); }
 
     public function toLocaleUpperCase():String { return toUpperCase(); }
     public function toLocaleLowerCase():String { return toLowerCase(); }

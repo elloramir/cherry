@@ -30,6 +30,11 @@ package {
   native function mem_store_i32(ptr:int, value:int):void;
   native function mem_load_ptr(ptr:int):*;
   native function mem_store_ptr(ptr:int, value:*):void;
+  native function mem_load_u8(ptr:int):int;
+  native function mem_store_u8(ptr:int, value:int):void;
+  native function mem_copy(dst:int, src:int, n:int):void;
+  native function __str_addr(s:String):int;
+  native function __addr_str(addr:int):String;
   native function box_tag(v:*):Number;
   native function value_equal(a:*, b:*):Boolean;
   native function value_hash(v:*):int;

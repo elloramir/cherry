@@ -205,6 +205,8 @@ static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int i
 static void cg_call(Codegen *cg, int func_index);
 static void cg_i32(Codegen *cg, int value);
 static void cg_f64(Codegen *cg, double value);
+static void cg_load(Codegen *cg, unsigned char op, int offset, int align);
+static void cg_store(Codegen *cg, unsigned char op, int offset, int align);
 static unsigned char cg_coerce_to(Codegen *cg, Type *from, Type *to);
 static unsigned char cg_box(Codegen *cg, Type *from);
 static unsigned char cg_unbox(Codegen *cg, Type *to);
@@ -690,7 +692,95 @@ static unsigned char cg_coerce_to(Codegen *cg, Type *from, Type *to) {
   return wasm_type_of(to);
 }
 
+/* Natives that are plain wasm instructions: no host import, the call site emits them. */
+#define CG_INTRINSIC_BASE 0x40000000
+typedef enum {
+  INTR_ABS, INTR_SQRT, INTR_FLOOR, INTR_CEIL, INTR_ROUND, INTR_MIN, INTR_MAX,
+  INTR_LOAD_F64, INTR_STORE_F64, INTR_LOAD_I32, INTR_STORE_I32, INTR_LOAD_PTR, INTR_STORE_PTR,
+  INTR_LOAD_U8, INTR_STORE_U8, INTR_COPY, INTR_STR_ADDR, INTR_ADDR_STR,
+  INTR_COUNT
+} Intrinsic;
+
+static const char *const intrinsic_names[INTR_COUNT] = {
+  "abs", "sqrt", "floor", "ceil", "round", "__min", "__max",
+  "mem_load_f64", "mem_store_f64", "mem_load_i32", "mem_store_i32", "mem_load_ptr", "mem_store_ptr",
+  "mem_load_u8", "mem_store_u8", "mem_copy", "__str_addr", "__addr_str"
+};
+
+static int cg_intrinsic_id(String name) {
+  int i;
+  for (i = 0; i < INTR_COUNT; i++) { if (string_equal_cstr(name, intrinsic_names[i])) { return i; } }
+  return -1;
+}
+
+static void cg_intrinsic(Codegen *cg, Intrinsic id) {
+  int t;
+  switch (id) {
+    case INTR_ABS: cg_op(cg, 0x99); break;
+    case INTR_SQRT: cg_op(cg, 0x9F); break;
+    case INTR_FLOOR: cg_op(cg, 0x9C); break;
+    case INTR_CEIL: cg_op(cg, 0x9B); break;
+    case INTR_ROUND: cg_f64(cg, 0.5); cg_op(cg, 0xA0); cg_op(cg, 0x9C); break;
+    case INTR_MIN: cg_op(cg, 0xA4); break;
+    case INTR_MAX: cg_op(cg, 0xA5); break;
+    case INTR_LOAD_F64: cg_toint32(cg); cg_load(cg, 0x2B, 0, 3); break;
+    case INTR_LOAD_I32: cg_toint32(cg); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0xB8); break;
+    case INTR_LOAD_PTR: cg_toint32(cg); cg_load(cg, 0x28, 0, 2); break;
+    case INTR_STORE_F64:
+      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      cg_set(cg, t);
+      cg_toint32(cg);
+      cg_get(cg, t);
+      cg_store(cg, 0x39, 0, 3);
+      break;
+    case INTR_STORE_I32:
+      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      cg_set(cg, t);
+      cg_toint32(cg);
+      cg_get(cg, t);
+      cg_toint32(cg);
+      cg_store(cg, 0x36, 0, 2);
+      break;
+    case INTR_STORE_PTR:
+      t = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+      cg_set(cg, t);
+      cg_toint32(cg);
+      cg_get(cg, t);
+      cg_store(cg, 0x36, 0, 2);
+      break;
+    case INTR_LOAD_U8: cg_toint32(cg); cg_load(cg, 0x2D, 0, 0); cg_op(cg, 0xB8); break;
+    case INTR_STORE_U8:
+      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      cg_set(cg, t);
+      cg_toint32(cg);
+      cg_get(cg, t);
+      cg_toint32(cg);
+      cg_store(cg, 0x3A, 0, 0);
+      break;
+    case INTR_COPY: {
+      int tn = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      int ts = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
+      cg_set(cg, tn);
+      cg_set(cg, ts);
+      cg_toint32(cg);
+      cg_get(cg, ts);
+      cg_toint32(cg);
+      cg_get(cg, tn);
+      cg_toint32(cg);
+      cg_op(cg, 0xFC);
+      cg_op(cg, 0x0A);
+      cg_op(cg, 0x00);
+      cg_op(cg, 0x00);
+      break;
+    }
+    case INTR_STR_ADDR: cg_op(cg, 0xB8); break;
+    case INTR_ADDR_STR: cg_toint32(cg); break;
+    default: break;
+  }
+}
+
 static void cg_call(Codegen *cg, int func_index) {
+  if (func_index >= CG_INTRINSIC_BASE) { cg_intrinsic(cg, (Intrinsic) (func_index - CG_INTRINSIC_BASE)); return; }
   wasm_buf_u8(&cg->cur->code, 0x10);
   wasm_buf_leb(&cg->cur->code, (uint32_t) func_index);
 }
@@ -1952,6 +2042,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
           if (sop == TOK_NE || sop == TOK_SNE) { cg_op(cg, 0x45); }
         } else {
           cg_call(cg, cg->import_strcmp);
+          cg_toint32(cg);
           cg_i32(cg, 0);
           cg_op(cg, cg_cmp_op(sop, WASM_I32));
         }
@@ -3506,6 +3597,10 @@ static int cg_native(Codegen *cg, Node *fn, Type *owner) {
     has_result = 1;
     result = wasm_type_from_name(fn->as.function.rettype);
   }
+  if (!(owner && owner->value_of)) {
+    int id = cg_intrinsic_id(fn->as.function.name);
+    if (id >= 0) { return CG_INTRINSIC_BASE + id; }
+  }
   ti = cg_sig(cg, params, nparams, has_result, result);
   if (owner && owner->value_of) {
     /* natives of String / Number are bound to host functions named str_<method> / num_<method> */
@@ -3654,12 +3749,10 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   t_numstr = cg_sig(&cg, p_f64, 1, 1, WASM_I32);
   cg.import_trace = wasm_add_import(&cg.wasm, "env", "trace", t_trace);
   cg.import_trace_num = wasm_add_import(&cg.wasm, "env", "trace_num", t_trace_num);
-  cg.import_strlen = wasm_add_import(&cg.wasm, "env", "strlen", t_strlen);
   cg.import_alloc = wasm_add_import(&cg.wasm, "env", "gc_alloc", t_alloc);
   cg.import_retain = wasm_add_import(&cg.wasm, "env", "gc_retain", t_ref);
   cg.import_release = wasm_add_import(&cg.wasm, "env", "gc_release", t_refs);
   cg.import_gc_free = wasm_add_import(&cg.wasm, "env", "gc_free", cg_sig(&cg, p_i32, 1, 0, 0));
-  cg.import_concat = wasm_add_import(&cg.wasm, "env", "str_concat", t_concat);
   cg.import_numstr = wasm_add_import(&cg.wasm, "env", "str_of_num", t_numstr);
   cg.import_str_of_box = wasm_add_import(&cg.wasm, "env", "str_of_box", cg_sig(&cg, p_i32, 1, 1, WASM_I32));
   {
@@ -3672,8 +3765,6 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     cg.import_box_tag = wasm_add_import(&cg.wasm, "env", "box_tag", cg_sig(&cg, p_i32, 1, 1, WASM_F64));
     cg.import_truthy = wasm_add_import(&cg.wasm, "env", "value_truthy", cg_sig(&cg, p_i32, 1, 1, WASM_I32));
     cg.import_value_equal = wasm_add_import(&cg.wasm, "env", "value_equal", t_concat);
-    cg.import_str_eq = wasm_add_import(&cg.wasm, "env", "str_equal", t_concat);
-    cg.import_strcmp = wasm_add_import(&cg.wasm, "env", "strcmp", t_concat);
     cg.import_unbox_f64 = wasm_add_import(&cg.wasm, "env", "unbox_f64", t_unboxf);
     cg.import_unbox_ref = wasm_add_import(&cg.wasm, "env", "unbox_ref", t_unboxr);
   }
@@ -3742,6 +3833,10 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     }
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
     cg.classname_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    /* string primitives live in the lib (Text.as) */
+    cg.import_concat = cg_func_index(&cg, NULL, GetStr("__strConcat"));
+    cg.import_str_eq = cg_func_index(&cg, NULL, GetStr("__strEqual"));
+    cg.import_strcmp = cg_func_index(&cg, NULL, GetStr("__strCompare"));
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32_i32, 2, 1, WASM_I32), NULL);
     cg.reflect_get_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     {
