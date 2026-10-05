@@ -35,6 +35,8 @@ typedef struct Cherry_Target {
 } Cherry_Target;
 
 #define CG_PAGE_BYTES 0x10000
+#define CG_CELL_CLASS_ID 0x3FFFFFF1
+#define CG_CELL_VALUE 12
 #define CG_DATA_BASE  0x200
 
 typedef struct CGLocal {
@@ -43,6 +45,7 @@ typedef struct CGLocal {
   unsigned char wtype;
   int is_ref;
   int is_cell;
+  int owns_cell;
   Type *type;
 } CGLocal;
 
@@ -361,6 +364,7 @@ static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_re
   cg->locals[cg->nlocals].wtype = wtype;
   cg->locals[cg->nlocals].is_ref = is_ref;
   cg->locals[cg->nlocals].is_cell = 0;
+  cg->locals[cg->nlocals].owns_cell = 0;
   cg->locals[cg->nlocals].type = type;
   cg->nlocals++;
   return index;
@@ -1258,8 +1262,8 @@ static void cg_is_check(Codegen *cg, Type *ct) {
 static void cg_local_get(Codegen *cg, CGLocal *l) {
   cg_get(cg, l->index);
   if (!l->is_cell) { return; }
-  if (l->wtype == WASM_F64) { cg_load(cg, 0x2B, 0, 3); }
-  else { cg_load(cg, 0x28, 0, 2); }
+  if (l->wtype == WASM_F64) { cg_load(cg, 0x2B, CG_CELL_VALUE, 3); }
+  else { cg_load(cg, 0x28, CG_CELL_VALUE, 2); }
 }
 
 static void cg_local_set(Codegen *cg, CGLocal *l) {
@@ -1269,8 +1273,8 @@ static void cg_local_set(Codegen *cg, CGLocal *l) {
   cg_set(cg, tmp);
   cg_get(cg, l->index);
   cg_get(cg, tmp);
-  if (l->wtype == WASM_F64) { cg_store(cg, 0x39, 0, 3); }
-  else { cg_store(cg, 0x36, 0, 2); }
+  if (l->wtype == WASM_F64) { cg_store(cg, 0x39, CG_CELL_VALUE, 3); }
+  else { cg_store(cg, 0x36, CG_CELL_VALUE, 2); }
 }
 
 static void cg_local_tee(Codegen *cg, CGLocal *l) {
@@ -1350,15 +1354,28 @@ static void cg_cellify(Codegen *cg, CGLocal *l) {
   int cell;
   if (l->is_cell) { return; }
   cell = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
-  cg_i32(cg, 8);
+  cg_i32(cg, CG_CELL_VALUE + 8);
   cg_call(cg, cg->import_alloc);
+  cg_call(cg, cg->import_retain);
   cg_set(cg, cell);
   cg_get(cg, cell);
+  cg_i32(cg, CG_CELL_CLASS_ID);
+  cg_store(cg, 0x36, 4, 2);
+  if (l->is_ref) {
+    cg_get(cg, cell);
+    cg_i32(cg, 1);
+    cg_store(cg, 0x36, 8, 2);
+  }
+  cg_get(cg, cell);
   cg_get(cg, l->index);
-  if (l->wtype == WASM_F64) { cg_store(cg, 0x39, 0, 3); }
-  else { cg_store(cg, 0x36, 0, 2); }
+  if (l->wtype == WASM_F64) { cg_store(cg, 0x39, CG_CELL_VALUE, 3); }
+  else {
+    if (l->is_ref) { cg_retain(cg); }
+    cg_store(cg, 0x36, CG_CELL_VALUE, 2);
+  }
   l->index = cell;
   l->is_cell = 1;
+  l->owns_cell = 1;
 }
 
 static int cb_mark(Node *n, void *ud) {
@@ -1449,8 +1466,12 @@ static void cg_emit_closure_object(Codegen *cg, int id, const int *outer, int th
     for (k = 0; k < c->ncaps; k++) {
       cg_get(cg, cg->env_tmp);
       cg_get(cg, outer[k]);
+      cg_retain(cg);
       cg_store(cg, 0x36, 4 * k, 2);
     }
+    cg_get(cg, cg->clo_tmp);
+    cg_i32(cg, c->ncaps);
+    cg_store(cg, 0x36, 8, 2);
     cg_get(cg, cg->clo_tmp);
     cg_get(cg, cg->env_tmp);
     cg_store(cg, 0x36, 16, 2);
@@ -1462,6 +1483,7 @@ static void cg_emit_closure_object(Codegen *cg, int id, const int *outer, int th
     cg_store(cg, 0x36, 20, 2);
   }
   cg_get(cg, cg->clo_tmp);
+  cg_note(cg, &t_func);
 }
 
 static unsigned char cg_closure_from_fn(Codegen *cg, Node *fn) {
@@ -1567,6 +1589,11 @@ static void cg_closure_body(Codegen *cg, int id) {
     cg_exc_check(cg);
     if (cg_ret_is_void(d)) { cg_i32(cg, 0); }
     else { cg_coerce_to(cg, (Type*) d->stype, &t_any); }
+    cg_retain(cg);
+    cg_set(cg, cg->vtmp);
+    cg_flush_from(cg, 0, 0);
+    cg_get(cg, cg->vtmp);
+    cg_inline_unretain(cg);
     cg_op(cg, 0x0F);
     cg->cur_is_closure = 0;
     return;
@@ -1595,8 +1622,9 @@ static void cg_closure_body(Codegen *cg, int id) {
   for (i = 0; i < c.fn->as.function.params.count; i++) {
     Node *p = c.fn->as.function.params.items[i];
     Type *pt = (Type*) p->stype;
-    int li = cg_add_local(cg, p->as.param.name, wasm_type_of(pt), 0, pt);
+    int li = cg_add_local(cg, p->as.param.name, wasm_type_of(pt), p->as.param.rest != 0, pt);
     cg_arg_value(cg, p, i);
+    if (p->as.param.rest) { cg_retain(cg); }
     cg_set(cg, li);
   }
   first_local = cg->nparams + cg->cur->nlocals;
@@ -2073,6 +2101,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           cg_get(cg, recv);
           cg_i32(cg, cg_string(cg, target->as.member.name));
           cg_call(cg, mi);
+          cg_note(cg, &t_any);
           cg_coerce_to(cg, &t_any, eff);
           wt = cg_expr(cg, n->as.assign.value);
           cg_combine(cg, eff, vt, bop, wt, 1);
@@ -2732,6 +2761,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           cg_i32(cg, 0);
         }
         cg_call(cg, ai);
+        cg_note(cg, &t_any);
         cg_exc_check(cg);
         return WASM_I32;
       }
@@ -2887,6 +2917,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_expr(cg, n->as.member.obj);
         cg_i32(cg, cg_string(cg, n->as.member.name));
         cg_call(cg, di);
+        cg_note(cg, &t_any);
         cg_exc_check(cg);
         return WASM_I32;
       }
@@ -2920,6 +2951,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         int di = cg_func_index(cg, NULL, GetStr("__dynMember"));
         cg_i32(cg, cg_string(cg, n->as.member.name));
         cg_call(cg, di);
+        cg_note(cg, &t_any);
         cg_exc_check(cg);
         return WASM_I32;
       }
@@ -2937,6 +2969,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_expr(cg, n->as.index.index);
         if (it && it->kind != TYPE_ANY) { cg_coerce_to(cg, it, &t_any); }
         cg_call(cg, di);
+        cg_note(cg, &t_any);
         cg_exc_check(cg);
         return WASM_I32;
       }
@@ -3317,6 +3350,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
         int ki = cg_func_index(cg, NULL, string_from_cstr(n->as.forin.each ? "__values" : "__keys"));
         if (itype && itype->kind != TYPE_ANY) { cg_coerce_to(cg, itype, &t_any); }
         cg_call(cg, ki);
+        cg_note(cg, (Type*) cg_func_decl(cg, ki)->stype);
         cg_exc_check(cg);
         ct = (Type*) cg_func_decl(cg, ki)->stype;
       }
@@ -3474,6 +3508,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
           alias.wtype = wasm_type_of(ctp);
           alias.is_ref = is_ref_type(ctp);
           alias.is_cell = 0;
+          alias.owns_cell = 0;
           alias.type = ctp;
           if (cg->nlocals == cg->clocals) {
             cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
@@ -3916,6 +3951,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     cg->locals[cg->nlocals].wtype = cg_this_wtype(owner);
     cg->locals[cg->nlocals].is_ref = 0;
     cg->locals[cg->nlocals].is_cell = 0;
+  cg->locals[cg->nlocals].owns_cell = 0;
     cg->locals[cg->nlocals].type = NULL;
     cg->nlocals++;
   }
@@ -3932,6 +3968,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     cg->locals[cg->nlocals].wtype = params[i + (has_this ? 1 : 0)];
     cg->locals[cg->nlocals].is_ref = is_ref_type(pt);
     cg->locals[cg->nlocals].is_cell = 0;
+  cg->locals[cg->nlocals].owns_cell = 0;
     cg->locals[cg->nlocals].type = pt;
     cg->nlocals++;
   }
@@ -3954,7 +3991,14 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
 static void cg_release_locals(Codegen *cg, int from) {
   int i;
   for (i = cg->nlocals - 1; i >= 0; i--) {
-    if (!cg->locals[i].is_ref || cg->locals[i].is_cell || cg->locals[i].index < from) { continue; }
+    if (cg->locals[i].index < from) { continue; }
+    if (cg->locals[i].is_cell) {
+      if (!cg->locals[i].owns_cell) { continue; }
+      cg_get(cg, cg->locals[i].index);
+      cg_release_value(cg, &t_any);
+      continue;
+    }
+    if (!cg->locals[i].is_ref) { continue; }
     cg_get(cg, cg->locals[i].index);
     cg_release_value(cg, cg->locals[i].type);
   }
@@ -4257,6 +4301,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       if (cg.init_statics >= 0) { cg_call(&cg, cg.init_statics); }
       cg_i32(&cg, 12 + ci->size);
       cg_call(&cg, cg.import_alloc);
+      cg_call(&cg, cg.import_retain);
       cg_tee(&cg, obj);
       cg_i32(&cg, 0);
       cg_store(&cg, 0x36, 0, 2);
@@ -4405,6 +4450,46 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
         if (cls[k]->info->id > maxid) { maxid = cls[k]->info->id; }
       }
       span = maxid - minid + 1;
+      {
+        int kk = wasm_add_local(cg.cur, WASM_I32) + cg.nparams;
+        int nn = wasm_add_local(cg.cur, WASM_I32) + cg.nparams;
+        int ee = wasm_add_local(cg.cur, WASM_I32) + cg.nparams;
+        int bo, lo;
+        cg_get(&cg, 0); cg_load(&cg, 0x28, 4, 2); cg_i32(&cg, CG_CELL_CLASS_ID); cg_op(&cg, 0x46);
+        cg_if_begin(&cg);
+        cg_get(&cg, 0); cg_load(&cg, 0x28, 8, 2);
+        cg_if_begin(&cg);
+        cg_get(&cg, 0); cg_load(&cg, 0x28, CG_CELL_VALUE, 2);
+        cg_release_value(&cg, &t_any);
+        cg_block_end(&cg);
+        cg_op(&cg, 0x0F);
+        cg_block_end(&cg);
+        cg_get(&cg, 0); cg_load(&cg, 0x28, 4, 2); cg_i32(&cg, CG_CLOSURE_CLASS_ID); cg_op(&cg, 0x46);
+        cg_if_begin(&cg);
+        cg_get(&cg, 0); cg_load(&cg, 0x28, 16, 2); cg_set(&cg, ee);
+        cg_get(&cg, 0); cg_load(&cg, 0x28, 8, 2); cg_set(&cg, nn);
+        cg_i32(&cg, 0); cg_set(&cg, kk);
+        cg_get(&cg, ee);
+        cg_if_begin(&cg);
+        cg_block_begin(&cg, 0); bo = cg.nlabels - 1;
+        cg_block_begin(&cg, 1); lo = cg.nlabels - 1;
+        cg_get(&cg, kk); cg_get(&cg, nn); cg_op(&cg, 0x4F);
+        cg_br_if(&cg, bo);
+        cg_get(&cg, ee); cg_get(&cg, kk); cg_i32(&cg, 2); cg_op(&cg, 0x74); cg_op(&cg, 0x6A);
+        cg_load(&cg, 0x28, 0, 2);
+        cg_release_value(&cg, &t_any);
+        cg_get(&cg, kk); cg_i32(&cg, 1); cg_op(&cg, 0x6A); cg_set(&cg, kk);
+        cg_br(&cg, lo);
+        cg_block_end(&cg);
+        cg_block_end(&cg);
+        cg_get(&cg, ee);
+        cg_hook_plain(&cg, HOOK_HEAP_FREE);
+        cg_block_end(&cg);
+        cg_get(&cg, 0); cg_load(&cg, 0x28, 20, 2);
+        cg_release_value(&cg, &t_any);
+        cg_op(&cg, 0x0F);
+        cg_block_end(&cg);
+      }
       if (ncls > 0) {
         by_id = calloc((size_t) span, sizeof(Type*));
         idx = malloc(sizeof(int) * (size_t) span);
