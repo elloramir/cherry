@@ -30,6 +30,7 @@ nav_order: 1
 | [UnsupportedError](#unsupportederror) | class | An operation is not supported by this object. |
 | [Vector](#vector) | class | Typed, dense list: `Vector.<int>`, `Vector.<String>`, ... |
 | [VerifyError](#verifyerror) | class | Invalid bytecode. |
+| [WeakRef](#weakref) | class | A reference that does not keep its target alive. |
 | [int](#int) | class | Constants of the 32-bit signed integer type. |
 | [uint](#uint) | class | Constants of the 32-bit unsigned integer type. |
 | [clearInterval](#clearinterval) | function | Cancels a setInterval(). |
@@ -47,6 +48,7 @@ nav_order: 1
 | [setTimeout](#settimeout) | function | Calls `closure(args)` once after `delay` milliseconds; returns an id for clearTimeout(). |
 | [trace](#trace) | function | Prints the values separated by spaces, followed by a newline. |
 | [unescape](#unescape) | function | Reverses escape. |
+| [weakClear](#weakclear) | function | Called when `target` is freed: every weak reference to it becomes null. |
 
 ## ArgumentError
 
@@ -1735,6 +1737,38 @@ Invalid bytecode.
 public function VerifyError(message:String = "", id:int = 0)
 ```
 
+## WeakRef
+
+```as
+public final class WeakRef
+```
+
+A reference that does not keep its target alive. `target` gives the object back while somebody else
+still holds it and null once it has been freed. Use it for the back-pointer of a parent/child pair:
+reference cycles are not collected, a weak link is what breaks them.
+
+### Methods
+
+#### constructor WeakRef
+
+```as
+public function WeakRef(target:Object)
+```
+
+#### WeakRef.target
+
+```as
+public function get target():Object
+```
+
+The object, or null when it is gone.
+
+#### WeakRef.dispose
+
+```as
+public function dispose():void
+```
+
 ## int
 
 ```as
@@ -1900,4 +1934,12 @@ public function unescape(s:String):String
 ```
 
 Reverses escape.
+
+## weakClear()
+
+```as
+public function weakClear(target:int):void
+```
+
+Called when `target` is freed: every weak reference to it becomes null.
 
