@@ -1,7 +1,7 @@
 ---
 title: cherry.graphics
 parent: API Reference
-nav_order: 5
+nav_order: 6
 ---
 
 # package `cherry.graphics`

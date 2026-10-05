@@ -13,6 +13,7 @@ Generated from the doc comments of the standard library. Every comment written r
 |---|---|
 | [global](global.md) | ArgumentError, Array, Boolean, ByteArray, Date, EOFError, ... |
 | [cherry.collections](cherry.collections.md) | Dictionary, List |
+| [cherry.fs](cherry.fs.md) | FS, File, FileMode, FileStream, Path |
 | [cherry.geom](cherry.geom.md) | Rect, Vec2 |
 | [cherry.gpu](cherry.gpu.md) | GPU |
 | [cherry.graphics](cherry.graphics.md) | Color, Draw, Texture |

@@ -1,7 +1,7 @@
 ---
 title: cherry.geom
 parent: API Reference
-nav_order: 3
+nav_order: 4
 ---
 
 # package `cherry.geom`

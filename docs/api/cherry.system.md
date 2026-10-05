@@ -1,7 +1,7 @@
 ---
 title: cherry.system
 parent: API Reference
-nav_order: 6
+nav_order: 7
 ---
 
 # package `cherry.system`
