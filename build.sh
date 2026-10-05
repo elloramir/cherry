@@ -6,7 +6,7 @@ CFLAGS="${CFLAGS:--std=c99 -O2 -w}"
 
 BIN=bin
 OUT=$BIN/cherry
-SRC=src/runtime/desktop/desktop_main.c
+SRC=src/cherry_cli.c
 LIB_INC=src/cherry_lib.inc
 
 INCS="-Isrc/runtime/desktop -Isrc/runtime/desktop/sokol"

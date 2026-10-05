@@ -96,22 +96,3 @@ static void cherry_frontend(Arena *arena, Node **root, const char *input, int *e
   if (!parse_file(arena, *root, input)) { *errors = 1; return; }
   *errors = sema_run(arena, *root, input);
 }
-
-unsigned char* cherry_compile(const char *input, size_t *out_size, int *errors,
-    const Cherry_Target *target) {
-  Arena arena;
-  Node *root;
-  cherry_frontend(&arena, &root, input, errors);
-  if (*errors) { return NULL; }
-  return codegen_build(&arena, root, input, out_size, errors, target);
-}
-
-int cherry_dump(const char *input) {
-  Arena arena;
-  Node *root;
-  int errors;
-  cherry_frontend(&arena, &root, input, &errors);
-  if (errors) { return 0; }
-  node_dump(root);
-  return 1;
-}

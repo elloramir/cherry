@@ -38,20 +38,23 @@ typedef struct ArgOption {
   const char *help;
 } ArgOption;
 
-typedef struct ArgParse {
+typedef struct ArgParse ArgParse;
+struct ArgParse {
   const char *prog;
   const char *usage;
   const char *description;
   const char *positional_label;
   const char *command;
   const char *command_help;
-  ArgCommand commands[8];
+  ArgCommand commands[12];
   int ncommands;
-  ArgOption options[16];
+  ArgOption options[24];
   int noptions;
   const char *positionals[32];
   int npositionals;
-} ArgParse;
+  /* when set, replaces the built-in help text; `out` is stdout for --help and stderr for errors */
+  void (*help)(struct ArgParse *p, FILE *out);
+};
 
 static void arg_init(ArgParse *p, const char *prog) {
   memset(p, 0, sizeof *p);
@@ -82,31 +85,46 @@ static const char* arg_value(ArgParse *p, const char *name) {
   return NULL;
 }
 
-static void arg_usage(ArgParse *p) {
+static int arg_flag(ArgParse *p, const char *name) {
   int i;
-  if (p->usage) {
-    fprintf(stderr, "usage: %s\n", p->usage);
-  } else {
-    fprintf(stderr, "usage: %s", p->prog);
-    if (p->ncommands) { fprintf(stderr, " <command>"); }
-    fprintf(stderr, " [options]%s\n", p->positional_label);
+  for (i = 0; i < p->noptions; i++) {
+    if (strcmp(p->options[i].name, name) == 0) { return p->options[i].present; }
   }
-  if (p->description) { fprintf(stderr, "\n%s\n", p->description); }
+  return 0;
+}
+
+static void arg_usage_to(ArgParse *p, FILE *out);
+
+static void arg_usage(ArgParse *p) {
+  arg_usage_to(p, stderr);
+}
+
+static void arg_usage_to(ArgParse *p, FILE *out) {
+  int i;
+  if (p->help) { p->help(p, out); return; }
+  if (p->usage) {
+    fprintf(out, "usage: %s\n", p->usage);
+  } else {
+    fprintf(out, "usage: %s", p->prog);
+    if (p->ncommands) { fprintf(out, " <command>"); }
+    fprintf(out, " [options]%s\n", p->positional_label);
+  }
+  if (p->description) { fprintf(out, "\n%s\n", p->description); }
   if (p->ncommands) {
-    fprintf(stderr, "\ncommands:\n");
+    fprintf(out, "\ncommands:\n");
     for (i = 0; i < p->ncommands; i++) {
-      fprintf(stderr, "  %-10s %s\n", p->commands[i].name, p->commands[i].help);
+      fprintf(out, "  %-10s %s\n", p->commands[i].name, p->commands[i].help);
     }
   }
-  fprintf(stderr, "\noptions:\n");
+  fprintf(out, "\noptions:\n");
   for (i = 0; i < p->noptions; i++) {
     char label[48];
     ArgOption *o = &p->options[i];
     if (o->short_name) { snprintf(label, sizeof label, "-%c, %s", o->short_name, o->name); }
     else { snprintf(label, sizeof label, "%s", o->name); }
-    fprintf(stderr, "  %-14s %s\n", label, o->help);
+    fprintf(out, "  %-14s %s\n", label, o->help);
   }
-  fprintf(stderr, "  %-14s %s\n", "-h, --help", "show this help");
+  fprintf(out, "  %-14s %s\n", "-h, --help", "show this help");
 }
 
 static int arg_parse(ArgParse *p, int argc, char **argv) {
@@ -129,7 +147,7 @@ static int arg_parse(ArgParse *p, int argc, char **argv) {
     const char *eq;
     int o, matched = 0;
     if (strcmp(a, "-h") == 0 || strcmp(a, "--help") == 0) {
-      arg_usage(p);
+      arg_usage_to(p, stdout);
       exit(EXIT_SUCCESS);
     }
     if (a[0] != '-' || !a[1]) {

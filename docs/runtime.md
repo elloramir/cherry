@@ -56,4 +56,4 @@ Closures keep the variables they capture in heap cells that are not freed either
 
 ## Standalone executables
 
-`cherry build game.as -o game` copies the runtime and appends the compiled module to it. The result has no dependencies besides the system libraries.
+`cherry build game.as --target=desktop -o game` copies the runtime and appends the compiled module to it. The result has no dependencies besides the system libraries.

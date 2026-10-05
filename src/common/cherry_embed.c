@@ -20,7 +20,7 @@
 ** IN THE SOFTWARE.
 */
 
-/* Self-embedding for the desktop runtime. A standalone executable is a copy
+/* Self-embedding. A standalone executable is a copy
 ** of this binary with the compiled module glued to its tail:
 **
 **   [binary][wasm bytes][size:u32]["CHRY"]
