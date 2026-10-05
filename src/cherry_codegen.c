@@ -1212,6 +1212,34 @@ static int cg_needs_destroy(Type *t) {
   return 0;
 }
 
+/* A constructor that never lets `this` escape (no calls, no bare this, no closures) cannot free the new object
+   under itself, so `new` can skip the construction reference. */
+static int cb_this_escapes(Node *n, void *ud) {
+  int *bad = ud;
+  switch (n->type) {
+    case NODE_CALL: case NODE_FUNCTION: case NODE_THIS: case NODE_SUPER: *bad = 1; return 1;
+    case NODE_MEMBER:
+      if (n->as.member.obj && n->as.member.obj->type == NODE_THIS) { return 1; }
+      return 0;
+    default: return 0;
+  }
+}
+
+static int cg_ctor_simple(Type *t) {
+  Type *c;
+  for (c = t; c && c->info; c = c->info->super) {
+    Method *m = class_find_method(c, c->name);
+    int bad = 0, j;
+    if (m && m->decl && m->owner == c) { ast_walk(m->decl->as.function.body, cb_this_escapes, &bad); }
+    for (j = 0; j < c->info->field_count && !bad; j++) {
+      Field *f = &c->info->fields[j];
+      if (!(f->flags & MOD_STATIC) && f->init) { ast_walk(f->init, cb_this_escapes, &bad); }
+    }
+    if (bad) { return 0; }
+  }
+  return 1;
+}
+
 static void cg_note(Codegen *cg, Type *t) {
   if (cg->ntmp >= 32 || !is_ref_type(t)) { return; }
   if (cg->npool <= cg->ntmp) {
@@ -3120,6 +3148,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       Type *ct = (Type*) callee->stype;
       ClassInfo *ci = ct ? ct->info : NULL;
       int fi;
+      int simple_ctor = ct && ct->kind == TYPE_CLASS && cg_ctor_simple(ct);
       if (ct && ct->kind == TYPE_CLASS && string_equal_cstr(ct->name, "Array") && n->as.new_.args.count > 0) {
         /* new Array(n) sizes the array; new Array(a, b, ...) is the literal [a, b, ...]. */
         Node lit;
@@ -3157,7 +3186,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       }
       cg_i32(cg, 12 + ci->size);
       cg_call(cg, cg->import_alloc);
-      cg_call(cg, cg->import_retain);
+      if (!simple_ctor) { cg_call(cg, cg->import_retain); }
       cg_tee(cg, obj);
       cg_i32(cg, cg_needs_destroy(ct));
       cg_store(cg, 0x36, 0, 2);
@@ -3184,7 +3213,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       cg_emit_args(cg, &n->as.new_.args, cg_func_decl(cg, fi));
       cg_call(cg, fi);
       cg_get(cg, obj);
-      cg_inline_unretain(cg);
+      if (!simple_ctor) { cg_inline_unretain(cg); }
       return WASM_I32;
     }
     default:
