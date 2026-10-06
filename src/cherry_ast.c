@@ -72,9 +72,11 @@ struct Node {
   int leaf;
   int inl;
   int inl_size;
+  int known_call;
   void *infer;
   int infer_off;
   void *stype;
+  void *rtype;
   union {
     struct { NodeList body; } program;
     struct { String name; Node *body; int flags; } package;

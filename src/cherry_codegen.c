@@ -38,6 +38,8 @@ typedef struct Cherry_Target {
 #define CG_CELL_CLASS_ID 0x3FFFFFF1
 #define CG_CELL_VALUE 12
 #define CG_DATA_BASE  0x200
+/* Pointers to locals are held while an expression is generated, and writing a body at a call adds locals: the array must not move then. */
+#define CG_LOCALS_MIN 4096
 
 typedef struct CGLocal {
   String name;
@@ -49,6 +51,7 @@ typedef struct CGLocal {
   int nn;
   int narrow;
   int is_uint;
+  Node *known_fn;
   Type *type;
 } CGLocal;
 
@@ -411,6 +414,41 @@ static int cb_count_writes(Node *n, void *ud) {
   return 0;
 }
 
+static int cg_is_numeric_t(Type *t);
+
+typedef struct { String name; int decls; Node *fn; } KnownScan;
+
+static int cb_known_count(Node *n, void *ud) {
+  KnownScan *k = ud;
+  switch (n->type) {
+    case NODE_VARDECL: if (string_equal(n->as.vardecl.name, k->name)) { k->decls++; } break;
+    case NODE_PARAM: if (string_equal(n->as.param.name, k->name)) { k->decls++; } break;
+    case NODE_CATCH: if (string_equal(n->as.catch_.name, k->name)) { k->decls++; } break;
+    case NODE_FUNCTION: if (string_equal(n->as.function.name, k->name)) { k->decls++; } break;
+    default: break;
+  }
+  return 0;
+}
+
+/* The calls of a variable that only holds a function literal are typed by what the literal returns, when that is a number: they are
+** written as the literal's body, and a call that is not written that way converts the value it gets back. */
+static int cb_known_type(Node *n, void *ud) {
+  KnownScan *k = ud;
+  if (n->type == NODE_CALL && n->as.call.callee->type == NODE_IDENT && string_equal(n->as.call.callee->as.ident.name, k->name) &&
+      n->as.call.args.count == k->fn->as.function.params.count) { n->stype = k->fn->rtype; n->known_call = 1; }
+  return 0;
+}
+
+static void cg_type_known_calls(Codegen *cg, Node *fn, String name) {
+  KnownScan k;
+  k.name = name;
+  k.decls = 0;
+  k.fn = fn;
+  if (!cg_is_numeric_t((Type*) fn->rtype)) { return; }
+  ast_walk(cg->fn_body, cb_known_count, &k);
+  if (k.decls == 1) { ast_walk(cg->fn_body, cb_known_type, &k); }
+}
+
 /* Whether the body never assigns the variable (its declaration is the only write). */
 static int cg_assigned_once(Node *body, String name) {
   String probe = name;
@@ -421,7 +459,7 @@ static int cg_assigned_once(Node *body, String name) {
 static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_ref, Type *type) {
   int index;
   if (cg->nlocals == cg->clocals) {
-    cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
+    cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
     cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
   }
   index = wasm_add_local(cg->cur, wtype);
@@ -435,6 +473,7 @@ static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_re
   cg->locals[cg->nlocals].nn = 0;
   cg->locals[cg->nlocals].narrow = 0;
   cg->locals[cg->nlocals].is_uint = 0;
+  cg->locals[cg->nlocals].known_fn = NULL;
   cg->locals[cg->nlocals].type = type;
   cg->nlocals++;
   return index;
@@ -444,7 +483,7 @@ static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_re
 static void cg_add_local_at(Codegen *cg, String name, unsigned char wtype, int is_ref, Type *type, int index) {
   CGLocal *l;
   if (cg->nlocals == cg->clocals) {
-    cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
+    cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
     cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
   }
   l = &cg->locals[cg->nlocals++];
@@ -2369,6 +2408,20 @@ static int cg_reflects_method(Codegen *cg, Type *owner, Method *m) {
   return strstr(m->name.c_str, "::") != NULL || cg_method_name_ambiguous(cg, m->name) || cg_defaults_differ(cg, m->name, 0);
 }
 
+static int cg_inlinable(Node *decl);
+
+/* A call of a variable that only holds this function literal, with one argument for each parameter, can have the body written at it. */
+static int cg_known_call_ok(Node *f, Node *call) {
+  NodeList *ps = &f->as.function.params;
+  int i;
+  if (call->as.call.args.count != ps->count || !cg_inlinable(f)) { return 0; }
+  if (!cg_ret_is_void(f) && !f->rtype) { return 0; }
+  for (i = 0; i < ps->count; i++) {
+    if (ps->items[i]->as.param.rest || ps->items[i]->as.param.value || !ps->items[i]->stype) { return 0; }
+  }
+  return 1;
+}
+
 /* Does this call go through a function value instead of a declared function? */
 static int cg_is_closure_call(Codegen *cg, Node *n) {
   Node *callee = n->as.call.callee;
@@ -3675,7 +3728,24 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
     }
     case NODE_CALL: {
       Node *callee = n->as.call.callee;
-      if (cg_is_closure_call(cg, n)) { return cg_closure_call(cg, n); }
+      if (callee->type == NODE_IDENT && !cg->no_devirt) {
+        CGLocal *kl = cg_local(cg, callee->as.ident.name);
+        Node *kf = kl ? kl->known_fn : NULL;
+        if (kf && cg_known_call_ok(kf, n)) {
+          int r = cg_inline(cg, cg->self, kf, 0, NULL, &n->as.call.args);
+          if (r) {
+            if (r == 1) { cg_i32(cg, 0); r = WASM_I32; }
+            else if (n->stype != kf->rtype) { r = cg_coerce_to(cg, (Type*) kf->rtype, &t_any); }
+            cg->check_pos = (int) cg->cur->code.len;
+            return r;
+          }
+        }
+      }
+      if (cg_is_closure_call(cg, n)) {
+        unsigned char cw = cg_closure_call(cg, n);
+        /* a call that was given the type of a closure written at it elsewhere still gets its value as the closure returns it */
+        return n->known_call ? cg_coerce_to(cg, &t_any, (Type*) n->stype) : cw;
+      }
       if (callee->type == NODE_IDENT && n->as.call.args.count == 1) {
         Node *a0 = n->as.call.args.items[0];
         Type *at = (Type*) a0->stype;
@@ -4379,6 +4449,8 @@ static int cg_stmt(Codegen *cg, Node *n) {
             cg_release_value(cg, dt);
           }
           cg_local_set(cg, l);
+          if (d->as.vardecl.init->type == NODE_FUNCTION && d->as.vardecl.init->is_closure && !d->as.vardecl.init->as.function.name.size &&
+              cg_assigned_once(cg->fn_body, d->as.vardecl.name)) { l->known_fn = d->as.vardecl.init; cg_type_known_calls(cg, l->known_fn, d->as.vardecl.name); }
           if (n == cg->top_stmt && d->as.vardecl.init->type == NODE_NEW && l->wtype == WASM_I32 && !l->is_cell && cg_assigned_once(cg->fn_body, d->as.vardecl.name)) { l->nn = 1; }
         }
         cg_flush(cg, base);
@@ -4772,7 +4844,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
           alias.owns_cell = 0;
           alias.type = ctp;
           if (cg->nlocals == cg->clocals) {
-            cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
+            cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
             cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
           }
           cg->locals[cg->nlocals++] = alias;
@@ -5209,13 +5281,13 @@ static int cg_alias_of(Codegen *cg, Node *a, NodeList *args) {
 static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, Node *recv, NodeList *args) {
   NodeList *ps = &decl->as.function.params;
   CGInline ic;
-  int is_static = (decl->as.function.flags & MOD_STATIC) || !owner;
+  int is_static = (decl->as.function.flags & MOD_STATIC) || !owner || decl->is_closure;
   int saved_nlocals = cg->nlocals, i;
   int this_local = -1;
   int plocal[16], alias[16], pnarrow[16];
   int alias_this = -1, need_null = 0;
   int void_ret = cg_ret_is_void(decl), direct;
-  unsigned char rwt = void_ret ? WASM_I32 : wasm_type_of((Type*) decl->stype);
+  unsigned char rwt = void_ret ? WASM_I32 : wasm_type_of(decl->is_closure ? (Type*) decl->rtype : (Type*) decl->stype);
   Type *saved_self = cg->self;
   int saved_release = cg->release_from;
   CGScr saved_scr;
@@ -5297,14 +5369,14 @@ static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, No
   memset(&ic, 0, sizeof ic);
   ic.up = cg->inl;
   ic.decl = decl;
-  ic.ret = (Type*) decl->stype;
+  ic.ret = decl->is_closure ? (Type*) decl->rtype : (Type*) decl->stype;
   ic.is_void = void_ret;
-  direct = !void_ret && !is_ref_type((Type*) decl->stype) && decl->as.function.body->type == NODE_BLOCK &&
+  direct = !void_ret && !is_ref_type(ic.ret) && decl->as.function.body->type == NODE_BLOCK &&
            decl->as.function.body->as.block.stmts.count == 1 && decl->as.function.body->as.block.stmts.items[0]->type == NODE_RETURN &&
            decl->as.function.body->as.block.stmts.items[0]->as.ret.value;
   ic.result = void_ret || direct ? -1 : wasm_add_local(cg->cur, rwt) + cg->nparams;
   ic.tmp_base = cg->ntmp;
-  ic.local_base = saved_nlocals;
+  ic.local_base = decl->is_closure ? (cg->inl ? cg->inl->local_base : 0) : saved_nlocals;
   if (!void_ret && !direct) {
     /* a body that ends with a return gives the result on every way out: no starting value is needed */
     Node *body = decl->as.function.body;
@@ -5629,7 +5701,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
   cg->cur_is_closure = 0;
   if (has_this) {
     if (cg->nlocals == cg->clocals) {
-      cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
+      cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
       cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
     }
     cg->locals[cg->nlocals].name = GetStr("this");
@@ -5641,6 +5713,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     cg->locals[cg->nlocals].nn = 0;
     cg->locals[cg->nlocals].narrow = 0;
     cg->locals[cg->nlocals].is_uint = 0;
+    cg->locals[cg->nlocals].known_fn = NULL;
     cg->locals[cg->nlocals].type = NULL;
     cg->nlocals++;
   }
@@ -5649,7 +5722,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     Node *p = fn->as.function.params.items[i];
     Type *pt = (Type*) p->stype;
     if (cg->nlocals == cg->clocals) {
-      cg->clocals = cg->clocals ? cg->clocals * 2 : 8;
+      cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
       cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
     }
     cg->locals[cg->nlocals].name = p->as.param.name;
@@ -5661,6 +5734,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     cg->locals[cg->nlocals].nn = 0;
     cg->locals[cg->nlocals].narrow = 0;
     cg->locals[cg->nlocals].is_uint = 0;
+    cg->locals[cg->nlocals].known_fn = NULL;
     cg->locals[cg->nlocals].type = pt;
     cg->nlocals++;
   }

@@ -1270,6 +1270,7 @@ static void sema_function_run(Sema *s, Node *n) {
   int i;
   int seen_default = 0;
   n->stype = ret;
+  n->rtype = ret;
   if (!n->is_closure) {
     s->in_static = (n->as.function.flags & MOD_STATIC) != 0;
     s->in_ctor = s->self && !(n->as.function.flags & (MOD_STATIC | MOD_GET | MOD_SET)) && string_equal(n->as.function.name, s->self->name);
