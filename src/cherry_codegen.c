@@ -2793,7 +2793,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             !class_find_accessor((Type*) target->as.member.obj->stype, target->as.member.name, MOD_SET) &&
             ((Type*) target->as.member.obj->stype)->info && ((Type*) target->as.member.obj->stype)->info->dynamic))) {
         /* Property write on an untyped or dynamic value: by name at run time. */
-        int di = cg_dyn_fn(cg, target->as.member.name, "__dynSet");
+        int di = cg_dyn_fn(cg, target->as.member.name, "__dynSetName");
         Type *vt = (Type*) n->as.assign.value->stype;
         int vl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
         int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
@@ -2804,9 +2804,6 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_set(cg, recv);
         cg_get(cg, recv);
         cg_i32(cg, cg_string(cg, cg_dyn_key(target->as.member.name)));
-        cg_i32(cg, 2);
-        cg_call(cg, cg->import_box_ref);
-        cg_note(cg, &t_any);
         if (compound) {
           int mi = cg_dyn_fn(cg, target->as.member.name, "__dynMember");
           cg_get(cg, recv);
@@ -3836,7 +3833,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       int ol = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
       if (!ci) { cg_error(cg, n, "object type"); cg_i32(cg, 0); return WASM_I32; }
       ctor = cg_func_index(cg, ct, ct->name);
-      setk = cg_func_index(cg, NULL, GetStr("__dynSet"));
+      setk = cg_func_index(cg, NULL, GetStr("__dynSetName"));
       cg_i32(cg, 12 + ci->size);
       cg_call(cg, cg->import_alloc);
       cg_tee(cg, ol);
@@ -3850,9 +3847,6 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         Type *vt = (Type*) val->stype;
         cg_get(cg, ol);
         cg_i32(cg, cg_string(cg, pr->as.property.key));
-        cg_i32(cg, 2);
-        cg_call(cg, cg->import_box_ref);
-        cg_note(cg, &t_any);
         cg_expr(cg, val);
         if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
         cg_call(cg, setk);
@@ -4050,7 +4044,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
         int pure = 1;
         for (i = 0; i < n->as.var.decls.count; i++) {
           Node *init = n->as.var.decls.items[i]->as.vardecl.init;
-          if (init && init->type != NODE_CALL && init->type != NODE_NEW && !cg_expr_pure(init)) { pure = 0; }
+          if (init && init->type != NODE_CALL && init->type != NODE_NEW && !cg_expr_pure_in(cg, init)) { pure = 0; }
         }
         if (!pure) { cg_exc_check(cg); }
       }
@@ -4290,6 +4284,11 @@ static int cg_stmt(Codegen *cg, Node *n) {
         if (lv) {
           Type *vt = (Type*) n->as.forin.decl->as.var.decls.items[0]->stype;
           cg_coerce_to(cg, gm ? gm->type : NULL, vt);
+          if (is_ref_type(vt)) {
+            cg_retain(cg);
+            cg_local_get(cg, lv);
+            cg_release_value(cg, vt);
+          }
           cg_local_set(cg, lv);
         } else { cg_op(cg, 0x1A); }
       }
@@ -4576,6 +4575,7 @@ static void cg_catch_match(Codegen *cg, Type *type) {
 typedef struct LeafUd {
   int ok;
   Codegen *cg;
+  int stmt;
 } LeafUd;
 
 static int cb_leaf(Node *n, void *ud) {
@@ -4595,6 +4595,10 @@ static int cb_leaf(Node *n, void *ud) {
       }
       return 0;
     case NODE_BINARY: case NODE_ASSIGN: case NODE_UNARY: case NODE_UPDATE: case NODE_COND: case NODE_LOGICAL:
+      if (((LeafUd*) ud)->stmt) {
+        Node *tg = n->type == NODE_ASSIGN ? n->as.assign.target : (n->type == NODE_UPDATE ? n->as.unary.operand : NULL);
+        if (tg && tg->type == NODE_INDEX) { *ok = 0; return 1; }
+      }
       t = (Type*) n->stype;
       if (!t || t->kind == TYPE_ANY || t->kind == TYPE_UNKNOWN || t->kind == TYPE_CLASS || t->kind == TYPE_OBJECT || t->kind == TYPE_ARRAY ||
           (n->type == NODE_BINARY && (n->as.binary.op == TOK_IN || n->as.binary.op == TOK_INSTANCEOF || n->as.binary.op == TOK_IS || n->as.binary.op == TOK_AS))) {
@@ -4615,7 +4619,7 @@ static int cb_leaf(Node *n, void *ud) {
 static int cg_is_leaf(Node *decl) {
   if (!decl || decl->type != NODE_FUNCTION || !decl->as.function.body) { return 0; }
   if (!decl->leaf) {
-    LeafUd u = { 1, NULL };
+    LeafUd u = { 1, NULL, 0 };
     ast_walk(decl->as.function.body, cb_leaf, &u);
     decl->leaf = u.ok ? 1 : 2;
   }
@@ -4624,14 +4628,14 @@ static int cg_is_leaf(Node *decl) {
 
 /* An expression that cannot leave an exception pending: the statement that holds it need not look at the flag afterwards. */
 static int cg_expr_pure(Node *e) {
-  LeafUd u = { 1, NULL };
+  LeafUd u = { 1, NULL, 0 };
   if (!e) { return 1; }
   ast_walk(e, cb_leaf, &u);
   return u.ok;
 }
 
 static int cg_expr_pure_in(Codegen *cg, Node *e) {
-  LeafUd u = { 1, cg };
+  LeafUd u = { 1, cg, 1 };
   if (!e) { return 1; }
   ast_walk(e, cb_leaf, &u);
   return u.ok;

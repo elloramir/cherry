@@ -117,6 +117,38 @@ package {
     return __dynMember(o, String(key));
   }
 
+  internal var objectId:int = 0;
+
+  /** The property bag of an instance of Object itself (it has no fields, so the bag is all there is), or null for any other value. */
+  internal function plainBag(o:*, create:Boolean):PropertyBag {
+    if (box_tag(o) != 3) { return null; }
+    var a:int = __any_addr(o);
+    if (objectId == 0) {
+      var probe:Object = new Object();
+      objectId = mem_load_i32(__any_addr(probe) + 4);
+    }
+    if (mem_load_i32(a + 4) != objectId) { return null; }
+    var b:* = mem_load_ptr(a + 12);
+    if (b != null) { return PropertyBag(b); }
+    if (!create) { return null; }
+    var nb:PropertyBag = new PropertyBag();
+    mem_store_ptr(a + 12, gc_retain_ref(nb));
+    mem_store_i32(a, 1);
+    return nb;
+  }
+
+  /** x.name = value on an untyped value. */
+  public function __dynSetName(o:*, name:String, value:*):void {
+    var bag:PropertyBag = plainBag(o, true);
+    if (bag != null) { bag.set(name, value); return; }
+    __dynSet(o, name, value);
+  }
+
+  /** x.name = value, written in another package than the declaration of an internal property of that name. */
+  public function __dynSetNameOut(o:*, name:String, value:*):void {
+    __dynSetOut(o, name, value);
+  }
+
   /** x[key] = value on an untyped value. */
   public function __dynSet(o:*, key:*, value:*):void {
     if (o is Array) { var a:Array = o; a.__set(key, value); return; }
@@ -161,6 +193,11 @@ package {
   /** x.name on an untyped value. */
   public function __dynMember(o:*, name:String):* {
     if (o == null) { throw new TypeError("Cannot access a property or method of a null object reference."); }
+    var plain:PropertyBag = plainBag(o, false);
+    if (plain != null) {
+      var at:int = plain.find(name);
+      if (at >= 0) { return plain.valueAt(at); }
+    }
     var bag:PropertyBag = bagOf(o, false);
     if (bag != null && bag.has(name)) { return bag.get(name); }
     if (name.indexOf(",") >= 0) { return __dynMember(o, pickName(o, name)); }

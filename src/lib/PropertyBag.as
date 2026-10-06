@@ -59,7 +59,7 @@ package {
       return h;
     }
 
-    private function find(key:String):int {
+    public function find(key:String):int {
       var kp:int = __str_addr(key);
       var len:int = mem_load_i32(kp - 8);
       var h:int = hashOf(kp);
