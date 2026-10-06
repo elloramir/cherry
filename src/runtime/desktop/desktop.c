@@ -355,30 +355,6 @@ static int fail(const char *where, M3Result result) {
   return EXIT_FAILURE;
 }
 
-/* Runs the program's setTimeout / setInterval timers; returns ms until the next one or -1. */
-static double desktop_run_timers(void) {
-  IM3Function fn;
-  double wait = -1;
-  if (m3_FindFunction(&fn, rt.runtime, "__cherry_timers")) { return -1; }
-  if (m3_CallV(fn)) { return -1; }
-  if (m3_GetResultsV(fn, &wait)) { return -1; }
-  return wait;
-}
-
-/* Without a window the program lives as long as it has timers. */
-static void desktop_run_timers_until_done(void) {
-  if (W[0].used) { return; }
-  for (;;) {
-    double wait = desktop_run_timers();
-    struct timespec ts;
-    if (wait < 0) { return; }
-    if (wait > 1000) { wait = 1000; }
-    ts.tv_sec = (time_t) (wait / 1000);
-    ts.tv_nsec = (long) ((wait - (double) ts.tv_sec * 1000) * 1000000);
-    nanosleep(&ts, NULL);
-  }
-}
-
 static int desktop_start(uint8_t *wasm, uint32_t size) {
   IM3Function fn;
   M3Result result;
@@ -401,7 +377,6 @@ static int desktop_start(uint8_t *wasm, uint32_t size) {
   result = m3_CallV(fn);
   if (result) { return fail("run", result); }
   desktop_window_run();
-  desktop_run_timers_until_done();
 
   m3_FreeRuntime(desktop_runtime.runtime);
   m3_FreeEnvironment(desktop_runtime.env);

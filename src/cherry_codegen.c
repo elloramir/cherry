@@ -5793,7 +5793,6 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       const char *exp = NULL;
       if (f->decl->as.function.flags & MOD_NATIVE) { continue; }
       if (i == prepass_main && !ctor_entry) { exp = "main"; }
-      if (!f->owner && string_equal_cstr(f->name, "__runTimers")) { exp = "__cherry_timers"; }
       f->index = cg_declare(&cg, f->decl, f->owner, exp);
       if (f->owner && f->owner->info) {
         int k;

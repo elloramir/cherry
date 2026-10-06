@@ -527,21 +527,6 @@ An untyped value can be `undefined` as well as `null`: they are equal with `==` 
 `+` adds numbers and joins text, so `x + 1` is `"a1"` when `x` is `"a"`. A method that the value does not have, a property that is not visible, or
 a call with too few arguments throws the error AS3 throws; see [ActionScript 3](as3.md) for the list.
 
-## Timers
-
-`setTimeout` and `setInterval` run functions later. A program without a window keeps running while timers are pending; with a window
-the timers run between frames.
-
-```as
-var ticks:int = 0;
-var id:uint = setInterval(function():void {
-  ticks++;
-  trace("tick", ticks);
-  if (ticks == 3) clearInterval(id);
-}, 100);
-setTimeout(function(msg:String):void { trace(msg); }, 450, "later");
-```
-
 ## Memory
 
 Objects are reference counted: one is freed as soon as nothing refers to it, so there are no collection pauses. Cycles (a parent and a

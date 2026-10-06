@@ -41,4 +41,6 @@ On an untyped (`*`) value the same mistakes throw when they run: `ReferenceError
 * Functions as constructors and `prototype`. A function inside a method uses the `this` of the method.
 * Namespaces as values: `use namespace`, `ns::name`, `namespace ns = "uri"` work at compile time; a namespace cannot be stored, returned
   or used as `x.ns::[expr]`.
+* An event loop. `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval` and anything else that runs code later do not exist. A program
+  runs `Main`, and with a window the frame callback, then ends; use `getTimer()` in the frame to measure time.
 * `eval`, `with`, E4X, `Proxy`, a class inside a function, `float` and `float4`.

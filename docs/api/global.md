@@ -39,8 +39,6 @@ nav_order: 1
 | [WeakRef](#weakref) | class | A reference that does not keep its target alive. |
 | [int](#int) | class | Constants of the 32-bit signed integer type. |
 | [uint](#uint) | class | Constants of the 32-bit unsigned integer type. |
-| [clearInterval](#clearinterval) | function | Cancels a setInterval(). |
-| [clearTimeout](#cleartimeout) | function | Cancels a setTimeout(). |
 | [decodeURI](#decodeuri) | function | Reverses encodeURI (reserved characters stay escaped). |
 | [decodeURIComponent](#decodeuricomponent) | function | Reverses encodeURIComponent. |
 | [encodeURI](#encodeuri) | function | Escapes a whole URI: like encodeURIComponent but keeps ; / ? : @ & = + $ , #. |
@@ -50,8 +48,6 @@ nav_order: 1
 | [isFinite](#isfinite) | function | True when `n` is neither NaN nor infinite. |
 | [isNaN](#isnan) | function | True when `n` is NaN. |
 | [print](#print) | function | Same as trace(). |
-| [setInterval](#setinterval) | function | Calls `closure(args)` every `delay` milliseconds until clearInterval(); returns the id. |
-| [setTimeout](#settimeout) | function | Calls `closure(args)` once after `delay` milliseconds; returns an id for clearTimeout(). |
 | [trace](#trace) | function | Prints the values separated by spaces, followed by a newline. |
 | [unescape](#unescape) | function | Reverses escape. |
 | [weakClear](#weakclear) | function | Called when `target` is freed: every weak reference to it becomes null. |
@@ -2189,22 +2185,6 @@ Constants of the 32-bit unsigned integer type.
 public function uint()
 ```
 
-## clearInterval()
-
-```as
-public function clearInterval(id:uint):void
-```
-
-Cancels a setInterval().
-
-## clearTimeout()
-
-```as
-public function clearTimeout(id:uint):void
-```
-
-Cancels a setTimeout().
-
 ## decodeURI()
 
 ```as
@@ -2276,22 +2256,6 @@ public function print(...args):void
 ```
 
 Same as trace().
-
-## setInterval()
-
-```as
-public function setInterval(closure:Function, delay:Number, ...args):uint
-```
-
-Calls `closure(args)` every `delay` milliseconds until clearInterval(); returns the id.
-
-## setTimeout()
-
-```as
-public function setTimeout(closure:Function, delay:Number, ...args):uint
-```
-
-Calls `closure(args)` once after `delay` milliseconds; returns an id for clearTimeout().
 
 ## trace()
 

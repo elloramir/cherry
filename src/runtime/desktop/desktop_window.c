@@ -104,10 +104,7 @@ static void window_event(const sapp_event *e) {
   window_call(DESKTOP_CALLBACK_EVENT);
 }
 
-static double desktop_run_timers(void);
-
 static void window_frame(void) {
-  desktop_run_timers();
   gpu_frame_begin();
   window_call(DESKTOP_CALLBACK_FRAME);
   W[0].wx = 0;
