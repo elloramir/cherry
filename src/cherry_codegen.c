@@ -254,6 +254,8 @@ static int cg_stmt(Codegen *cg, Node *n);
 static unsigned char cg_expr(Codegen *cg, Node *n);
 static int types_numeric_kind(Type *t) { return t->kind == TYPE_INT || t->kind == TYPE_UINT || t->kind == TYPE_NUMBER; }
 static void cg_release_locals(Codegen *cg, int from);
+static int cg_has_release(Codegen *cg, int from);
+static int cg_is_cell_load(Node *n);
 static int cg_func_index(Codegen *cg, Type *owner, String name);
 static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int is_lib);
 static void cg_call(Codegen *cg, int func_index);
@@ -4517,15 +4519,16 @@ static int cg_stmt(Codegen *cg, Node *n) {
           Node *rv = n->as.ret.value;
           /* a new object has no owner yet: nothing can free it while the body ends, so it is neither held nor released */
           int fresh = !ic->is_void && rv->type == NODE_NEW && rv->stype && ic->ret && ((Type*) rv->stype)->kind == ic->ret->kind;
+          int borrowed = !ic->is_void && cg_is_cell_load(rv) && rv->stype && ic->ret && is_ref_type((Type*) rv->stype) && ((Type*) rv->stype)->kind == ic->ret->kind;
           cg->skipped = 0;
-          if (fresh) { cg->skip_note = rv; }
+          if (fresh || borrowed) { cg->skip_note = rv; }
           cg_expr(cg, rv);
           cg->skip_note = NULL;
           fresh = fresh && cg->skipped;
           if (ic->is_void) { cg_op(cg, 0x1A); }
           else {
             if (ic->ret) { cg_coerce_to(cg, (Type*) rv->stype, ic->ret); }
-            if (!fresh && wasm_type_of(ic->ret) == WASM_I32 && is_ref_type(ic->ret)) {
+            if (!fresh && wasm_type_of(ic->ret) == WASM_I32 && is_ref_type(ic->ret) && (cg->ntmp != ic->tmp_base || cg_has_release(cg, ic->first_local))) {
               int konst = cg_last_ins(cg, LI_CONST) && cg->cur->code.p[cg->li_pos] == 0x41 && cg->li_idx >= 0 && cg->li_idx < 65536;
               cg_retain(cg);
               ret_ref = !konst;
@@ -4550,13 +4553,15 @@ static int cg_stmt(Codegen *cg, Node *n) {
       } else if (n->as.ret.value) {
         Node *rv = n->as.ret.value;
         int fresh = rv->type == NODE_NEW && rv->stype && cg->cur_ret && !cg->cur_is_closure && ((Type*) rv->stype)->kind == cg->cur_ret->kind;
+        int borrowed = cg_is_cell_load(rv) && rv->stype && cg->cur_ret && !cg->cur_is_closure && is_ref_type((Type*) rv->stype) && ((Type*) rv->stype)->kind == cg->cur_ret->kind;
         cg->skipped = 0;
-        if (fresh) { cg->skip_note = rv; }
+        if (fresh || borrowed) { cg->skip_note = rv; }
         cg_expr(cg, rv);
         cg->skip_note = NULL;
         fresh = fresh && cg->skipped;
         if (cg->cur_ret) { cg_coerce_to(cg, (Type*) rv->stype, cg->cur_ret); }
-        if (!fresh && cg->cur_ret_wtype == WASM_I32 && (cg->cur_is_closure || is_ref_type(cg->cur_ret))) {
+        if (!fresh && cg->cur_ret_wtype == WASM_I32 && (cg->cur_is_closure || is_ref_type(cg->cur_ret)) &&
+            (cg->ntmp != 0 || cg->nfinally != 0 || cg->ncatch != 0 || cg_has_release(cg, cg->release_from))) {
           cg_retain(cg);
           ret_ref = 1;
         }
@@ -5678,6 +5683,19 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
     if (result == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); }
     cg_op(cg, 0x0F);
   }
+}
+
+static int cg_is_cell_load(Node *n) {
+  return n->type == NODE_CALL && n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_load");
+}
+
+static int cg_has_release(Codegen *cg, int from) {
+  int i;
+  for (i = 0; i < cg->nlocals; i++) {
+    if (cg->locals[i].index < from) { continue; }
+    if (cg->locals[i].is_cell ? cg->locals[i].owns_cell : cg->locals[i].is_ref) { return 1; }
+  }
+  return 0;
 }
 
 /* Emit a release for every ref-typed local with index >= from. */
