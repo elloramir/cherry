@@ -110,6 +110,29 @@ typedef struct CGPatch {
   int id;
 } CGPatch;
 
+/* The locals that the generated code uses as scratch space. They are given to a function when it first uses one, and a body
+** written at a call has a set of its own, so that it cannot spoil a value that the code around the call keeps in one. */
+enum { LI_NONE, LI_GET, LI_SET, LI_TEE, LI_CONST };
+
+typedef struct CGScr {
+  int scratch, scratch2, scratch_f, vtmp, vtmp2, fmod_a, fmod_b, obj_tmp, rel_tmp;
+  int hk_t, hk_a, hk_r, hk_res, hk_n, hk_b, cc_a, cc_b, cc_r;
+  int cell_tmp_i, cell_tmp_f, clo_tmp, env_tmp;
+} CGScr;
+
+/* A function whose body is being written where it is called. */
+typedef struct CGInline {
+  struct CGInline *up;
+  Node *decl;
+  int result;
+  int label;
+  int first_local;
+  int local_base;
+  int tmp_base;
+  Type *ret;
+  int is_void;
+} CGInline;
+
 typedef struct Codegen {
   Arena *arena;
   String pkg;
@@ -147,17 +170,8 @@ typedef struct Codegen {
   int main_index;
   Type *self;
   Type *cur_ret;
-  int scratch;
-  int scratch2;
-  int scratch_f;
-  int vtmp;
-  int vtmp2;
-  int fmod_a;
-  int fmod_b;
-  int obj_tmp;
-  int rel_tmp;
-  int hk_t, hk_a, hk_r, hk_res, hk_n, hk_b;
-  int cc_a, cc_b, cc_r;
+  CGScr scr;
+  CGScr inl_scr[5];
   int release_from;
   Node *skip_note;
   int pool[32];
@@ -194,10 +208,6 @@ typedef struct Codegen {
   int npatches;
   int cpatches;
   int uniform_sig;
-  int cell_tmp_i;
-  int cell_tmp_f;
-  int clo_tmp;
-  int env_tmp;
   CGStatic *statics;
   int nstatics;
   int cstatics;
@@ -212,7 +222,20 @@ typedef struct Codegen {
   int reflect_set_fn;
   int reflect_names_fn;
   int reflect_all_fn;
+  int check_pos;
+  int inline_used;
+  Node *discard;
+  int li_pos, li_end, li_kind, li_idx;
+  struct { int func; int offset; } *hb;
+  int nhb, chb;
+  int inline_sites;
+  int no_devirt;
+  CGInline *inl;
+  int inline_depth;
 } Codegen;
+
+#define SCR(cg, NAME, WT) ((cg)->scr.NAME >= 0 ? (cg)->scr.NAME : ((cg)->scr.NAME = wasm_add_local((cg)->cur, WT) + (cg)->nparams))
+
 
 static int cg_stmt(Codegen *cg, Node *n);
 static unsigned char cg_expr(Codegen *cg, Node *n);
@@ -232,7 +255,10 @@ static Node* cg_func_decl(Codegen *cg, int index);
 static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type);
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m);
 static Field* cg_find_gvar(Codegen *cg, String name);
+static int cg_try_inline_stack(Codegen *cg, int fi);
+static int cg_expr_pure(Node *e);
 static int cg_required_params(NodeList *ps);
+static int cg_defaults_differ(Codegen *cg, String name, int argc);
 static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl);
 static void cg_release_value(Codegen *cg, Type *t);
 static void cg_switch_emit(Codegen *cg, CGGroup *g, int n, int i, int disc, unsigned char wt);
@@ -324,7 +350,8 @@ static int cg_string(Codegen *cg, String s) {
 
 static CGLocal* cg_local(Codegen *cg, String name) {
   int i;
-  for (i = cg->nlocals - 1; i >= 0; i--) {
+  int low = cg->inl ? cg->inl->local_base : 0;   /* a body written at a call does not see the locals of the caller */
+  for (i = cg->nlocals - 1; i >= low; i--) {
     if (string_equal(cg->locals[i].name, name)) { return &cg->locals[i]; }
   }
   return NULL;
@@ -447,6 +474,11 @@ static void cg_collect(Codegen *cg, Node *n) {
 }
 
 static void cg_op(Codegen *cg, unsigned char op) {
+  if (op == 0x1A && cg->li_end == (int) cg->cur->code.len) {
+    /* a drop of what the last instruction pushed: it is not needed */
+    if (cg->li_kind == LI_GET || cg->li_kind == LI_CONST) { cg->cur->code.len = (size_t) cg->li_pos; cg->li_kind = LI_NONE; return; }
+    if (cg->li_kind == LI_TEE) { cg->cur->code.p[cg->li_pos] = 0x21; cg->li_kind = LI_SET; return; }
+  }
   wasm_buf_u8(&cg->cur->code, op);
 }
 
@@ -523,10 +555,10 @@ static void cg_exc_return(Codegen *cg) {
     int rf = cg_func_index(cg, NULL, GetStr("__reportUncaught"));
     if (rf >= 0) {
       cg_gget(cg, cg->exc_global);
-      cg_set(cg, cg->vtmp);
+      cg_set(cg, SCR(cg, vtmp, WASM_I32));
       cg_i32(cg, 0);
       cg_gset(cg, cg->exc_global);
-      cg_get(cg, cg->vtmp);
+      cg_get(cg, SCR(cg, vtmp, WASM_I32));
       cg_call(cg, rf);
     }
     cg_op(cg, 0x00);
@@ -553,7 +585,7 @@ static void cg_null_check(Codegen *cg) {
   int fi = cg_func_index(cg, NULL, GetStr("__nullRef"));
   if (fi < 0) { return; }
   cg_op(cg, 0x22);
-  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->vtmp);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) SCR(cg, vtmp, WASM_I32));
   cg_op(cg, 0x45);
   cg_if_begin(cg);
   cg_op(cg, 0x10);
@@ -561,7 +593,7 @@ static void cg_null_check(Codegen *cg) {
   cg_exc_check(cg);
   cg_block_end(cg);
   cg_op(cg, 0x20);
-  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->vtmp);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) SCR(cg, vtmp, WASM_I32));
 }
 
 static int cg_needs_null_check(Node *obj) {
@@ -569,41 +601,71 @@ static int cg_needs_null_check(Node *obj) {
          obj->type != NODE_STRING;
 }
 
+/* The last instruction written is remembered (what it was, where it starts and ends) so that a few pairs can be written shorter:
+** `local.set x; local.get x` is `local.tee x`, and a `drop` right after a get, a constant or a tee is not written at all. */
+static void cg_note_ins(Codegen *cg, int kind, int pos, int idx) {
+  cg->li_kind = kind;
+  cg->li_pos = pos;
+  cg->li_idx = idx;
+  cg->li_end = (int) cg->cur->code.len;
+}
+
+static int cg_last_ins(Codegen *cg, int kind) {
+  return cg->li_kind == kind && cg->li_end == (int) cg->cur->code.len;
+}
+
 static void cg_get(Codegen *cg, int index) {
-  wasm_buf_u8(&cg->cur->code, 0x20);
-  wasm_buf_leb(&cg->cur->code, (uint32_t) index);
+  if (cg_last_ins(cg, LI_SET) && cg->li_idx == index) {
+    cg->cur->code.p[cg->li_pos] = 0x22;
+    cg->li_kind = LI_TEE;
+    return;
+  }
+  {
+    int pos = (int) cg->cur->code.len;
+    wasm_buf_u8(&cg->cur->code, 0x20);
+    wasm_buf_leb(&cg->cur->code, (uint32_t) index);
+    cg_note_ins(cg, LI_GET, pos, index);
+  }
 }
 
 static void cg_set(Codegen *cg, int index) {
+  int pos = (int) cg->cur->code.len;
   wasm_buf_u8(&cg->cur->code, 0x21);
   wasm_buf_leb(&cg->cur->code, (uint32_t) index);
+  cg_note_ins(cg, LI_SET, pos, index);
 }
 
 static void cg_tee(Codegen *cg, int index) {
+  int pos = (int) cg->cur->code.len;
   wasm_buf_u8(&cg->cur->code, 0x22);
   wasm_buf_leb(&cg->cur->code, (uint32_t) index);
+  cg_note_ins(cg, LI_TEE, pos, index);
 }
 
 static void cg_i32(Codegen *cg, int value) {
+  int pos = (int) cg->cur->code.len;
   wasm_buf_u8(&cg->cur->code, 0x41);
   wasm_buf_sleb(&cg->cur->code, value);
+  cg_note_ins(cg, LI_CONST, pos, value);
 }
 
 static void cg_f64(Codegen *cg, double value) {
+  int pos = (int) cg->cur->code.len;
   wasm_buf_u8(&cg->cur->code, 0x44);
   wasm_buf_f64(&cg->cur->code, value);
+  cg_note_ins(cg, LI_CONST, pos, 0);
 }
 
 static void cg_coerce_cond(Codegen *cg, unsigned char wt, Node *e);
 static void cg_coerce_bool(Codegen *cg, unsigned char wt) {
   if (wt == WASM_F64) {
     /* a number is true unless it is 0 or NaN */
-    cg_set(cg, cg->fmod_a);
-    cg_get(cg, cg->fmod_a);
+    cg_set(cg, SCR(cg, fmod_a, WASM_F64));
+    cg_get(cg, SCR(cg, fmod_a, WASM_F64));
     cg_f64(cg, 0.0);
     cg_op(cg, 0x62);
-    cg_get(cg, cg->fmod_a);
-    cg_get(cg, cg->fmod_a);
+    cg_get(cg, SCR(cg, fmod_a, WASM_F64));
+    cg_get(cg, SCR(cg, fmod_a, WASM_F64));
     cg_op(cg, 0x61);
     cg_op(cg, 0x71);
   }
@@ -615,14 +677,14 @@ static void cg_coerce_cond(Codegen *cg, unsigned char wt, Node *e) {
   if (t && t->kind == TYPE_ANY) { cg_call(cg, cg->import_truthy); return; }
   if (t && t->kind == TYPE_STRING) {
     /* a string is true when it is not null and not empty */
-    cg_tee(cg, cg->vtmp);
+    cg_tee(cg, SCR(cg, vtmp, WASM_I32));
     cg_op(cg, 0x45);
     cg->labels[cg->nlabels++] = 0;
     cg_op(cg, 0x04);
     cg_op(cg, WASM_I32);
     cg_i32(cg, 0);
     cg_op(cg, 0x05);
-    cg_get(cg, cg->vtmp);
+    cg_get(cg, SCR(cg, vtmp, WASM_I32));
     cg_op(cg, 0x2D);
     cg_op(cg, 0);
     cg_op(cg, 0);
@@ -656,14 +718,14 @@ static void cg_wrap_int(Codegen *cg, int is_uint) {
 
 /* Number % Number as a - b * trunc(a / b); stack: a b -> result. */
 static void cg_fmod(Codegen *cg) {
-  cg_set(cg, cg->fmod_b);
-  cg_set(cg, cg->fmod_a);
-  cg_get(cg, cg->fmod_a);
-  cg_get(cg, cg->fmod_a);
-  cg_get(cg, cg->fmod_b);
+  cg_set(cg, SCR(cg, fmod_b, WASM_F64));
+  cg_set(cg, SCR(cg, fmod_a, WASM_F64));
+  cg_get(cg, SCR(cg, fmod_a, WASM_F64));
+  cg_get(cg, SCR(cg, fmod_a, WASM_F64));
+  cg_get(cg, SCR(cg, fmod_b, WASM_F64));
   cg_op(cg, 0xA3);
   cg_op(cg, 0x9D);
-  cg_get(cg, cg->fmod_b);
+  cg_get(cg, SCR(cg, fmod_b, WASM_F64));
   cg_op(cg, 0xA2);
   cg_op(cg, 0xA1);
 }
@@ -937,131 +999,145 @@ static int cg_hook_id(String name) {
 /* gcRetain / gcRelease (Heap.as) written out in place: they run on every reference assignment. A managed
    block has bit 31 of the word before its payload set; the rest is the count. Anything below the heap
    base (word at address 4) is a literal and is never counted. */
+/* i32.const of the address where the managed heap starts: known when the program is laid out, written in then. */
+static void cg_heap_base(Codegen *cg) {
+  static const unsigned char pad[5] = { 0x80, 0x80, 0x80, 0x80, 0x00 };
+  if (cg->nhb == cg->chb) {
+    cg->chb = cg->chb ? cg->chb * 2 : 256;
+    cg->hb = realloc(cg->hb, sizeof(*cg->hb) * (size_t) cg->chb);
+  }
+  cg_op(cg, 0x41);
+  cg->hb[cg->nhb].func = cg->cur_fidx;
+  cg->hb[cg->nhb].offset = (int) cg->cur->code.len;
+  cg->nhb++;
+  wasm_buf_bytes(&cg->cur->code, pad, 5);
+}
+
 static void cg_inline_retain(Codegen *cg) {
-  cg_tee(cg, cg->hk_t);
-  cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2);
+  cg_tee(cg, SCR(cg, hk_t, WASM_I32));
+  cg_heap_base(cg);
   cg_op(cg, 0x4F);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
-  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_r);
-  cg_get(cg, cg->hk_r); cg_i32(cg, 0); cg_op(cg, 0x48);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_a, WASM_I32));
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_set(cg, SCR(cg, hk_r, WASM_I32));
+  cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 0); cg_op(cg, 0x48);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 1); cg_op(cg, 0x6A); cg_store(cg, 0x36, 0, 2);
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 1); cg_op(cg, 0x6A); cg_store(cg, 0x36, 0, 2);
   cg_block_end(cg);
   cg_block_end(cg);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
 }
 
 static void cg_inline_release(Codegen *cg) {
-  cg_set(cg, cg->hk_t);
-  cg_i32(cg, 0); cg_set(cg, cg->hk_res);
-  cg_get(cg, cg->hk_t); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2);
+  cg_set(cg, SCR(cg, hk_t, WASM_I32));
+  cg_i32(cg, 0); cg_set(cg, SCR(cg, hk_res, WASM_I32));
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_heap_base(cg);
   cg_op(cg, 0x4F);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
-  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_r);
-  cg_get(cg, cg->hk_r); cg_i32(cg, 0); cg_op(cg, 0x48);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_a, WASM_I32));
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_set(cg, SCR(cg, hk_r, WASM_I32));
+  cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 0); cg_op(cg, 0x48);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_r); cg_i32(cg, 0x1FFFFFFF); cg_op(cg, 0x71); cg_i32(cg, 1); cg_op(cg, 0x4D);
+  cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 0x1FFFFFFF); cg_op(cg, 0x71); cg_i32(cg, 1); cg_op(cg, 0x4D);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 0x60000000); cg_op(cg, 0x71); cg_store(cg, 0x36, 0, 2);
-  cg_i32(cg, 1); cg_set(cg, cg->hk_res);
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 0x60000000); cg_op(cg, 0x71); cg_store(cg, 0x36, 0, 2);
+  cg_i32(cg, 1); cg_set(cg, SCR(cg, hk_res, WASM_I32));
   cg_op(cg, 0x05);
-  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 1); cg_op(cg, 0x6B); cg_store(cg, 0x36, 0, 2);
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 1); cg_op(cg, 0x6B); cg_store(cg, 0x36, 0, 2);
   cg_block_end(cg);
   cg_block_end(cg);
   cg_block_end(cg);
-  cg_get(cg, cg->hk_res);
+  cg_get(cg, SCR(cg, hk_res, WASM_I32));
 }
 
 /* Drops the construction reference of a new object without freeing it: the count goes back to zero. */
 static void cg_inline_unretain(Codegen *cg) {
-  cg_tee(cg, cg->hk_t);
-  cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2);
+  cg_tee(cg, SCR(cg, hk_t, WASM_I32));
+  cg_heap_base(cg);
   cg_op(cg, 0x4F);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
-  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_r);
-  cg_get(cg, cg->hk_r); cg_i32(cg, 0); cg_op(cg, 0x48);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_a, WASM_I32));
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_set(cg, SCR(cg, hk_r, WASM_I32));
+  cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 0); cg_op(cg, 0x48);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_r); cg_i32(cg, 0x1FFFFFFF); cg_op(cg, 0x71); cg_op(cg, 0x45); cg_op(cg, 0x45);
+  cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 0x1FFFFFFF); cg_op(cg, 0x71); cg_op(cg, 0x45); cg_op(cg, 0x45);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_r); cg_i32(cg, 1); cg_op(cg, 0x6B); cg_store(cg, 0x36, 0, 2);
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_r, WASM_I32)); cg_i32(cg, 1); cg_op(cg, 0x6B); cg_store(cg, 0x36, 0, 2);
   cg_block_end(cg);
   cg_block_end(cg);
   cg_block_end(cg);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
 }
 
 /* gcAlloc with the small-block free list handled in place; anything else calls the lib. */
 static void cg_hook_plain(Codegen *cg, int id);
 static void cg_inline_alloc(Codegen *cg) {
-  cg_set(cg, cg->hk_t);
-  cg_i32(cg, 0); cg_set(cg, cg->hk_res);
-  cg_get(cg, cg->hk_t); cg_i32(cg, 15); cg_op(cg, 0x6A); cg_i32(cg, -8); cg_op(cg, 0x71); cg_set(cg, cg->hk_n);
-  cg_get(cg, cg->hk_n); cg_i32(cg, 256); cg_op(cg, 0x4D);
+  cg_set(cg, SCR(cg, hk_t, WASM_I32));
+  cg_i32(cg, 0); cg_set(cg, SCR(cg, hk_res, WASM_I32));
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, 15); cg_op(cg, 0x6A); cg_i32(cg, -8); cg_op(cg, 0x71); cg_set(cg, SCR(cg, hk_n, WASM_I32));
+  cg_get(cg, SCR(cg, hk_n, WASM_I32)); cg_i32(cg, 256); cg_op(cg, 0x4D);
   cg_if_begin(cg);
   cg_i32(cg, 16);
-  cg_get(cg, cg->hk_n); cg_i32(cg, 3); cg_op(cg, 0x76); cg_i32(cg, 2); cg_op(cg, 0x74);
-  cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
-  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_b);
-  cg_get(cg, cg->hk_b);
+  cg_get(cg, SCR(cg, hk_n, WASM_I32)); cg_i32(cg, 3); cg_op(cg, 0x76); cg_i32(cg, 2); cg_op(cg, 0x74);
+  cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_a, WASM_I32));
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_set(cg, SCR(cg, hk_b, WASM_I32));
+  cg_get(cg, SCR(cg, hk_b, WASM_I32));
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_b); cg_load(cg, 0x28, 4, 2); cg_store(cg, 0x36, 0, 2);
-  cg_get(cg, cg->hk_b); cg_i32(cg, (int) 0x80000000u); cg_store(cg, 0x36, 4, 2);
-  cg_get(cg, cg->hk_b); cg_i32(cg, 8); cg_op(cg, 0x6A); cg_set(cg, cg->hk_res);
-  cg_get(cg, cg->hk_res); cg_i32(cg, 0); cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_load(cg, 0x28, 4, 2); cg_store(cg, 0x36, 0, 2);
+  cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, (int) 0x80000000u); cg_store(cg, 0x36, 4, 2);
+  cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, 8); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_res, WASM_I32));
+  cg_get(cg, SCR(cg, hk_res, WASM_I32)); cg_i32(cg, 0); cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_op(cg, 0xFC); cg_op(cg, 0x0B); cg_op(cg, 0x00);
   cg_block_end(cg);
   cg_block_end(cg);
-  cg_get(cg, cg->hk_res); cg_op(cg, 0x45);
+  cg_get(cg, SCR(cg, hk_res, WASM_I32)); cg_op(cg, 0x45);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_hook_plain(cg, HOOK_ALLOC);
-  cg_set(cg, cg->hk_res);
+  cg_set(cg, SCR(cg, hk_res, WASM_I32));
   cg_block_end(cg);
-  cg_get(cg, cg->hk_res);
+  cg_get(cg, SCR(cg, hk_res, WASM_I32));
 }
 
 /* gcFree with plain objects handled in place; strings and boxes holding a reference take the lib. */
 static void cg_inline_free(Codegen *cg) {
-  cg_set(cg, cg->hk_t);
-  cg_get(cg, cg->hk_t); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0x4F);
+  cg_set(cg, SCR(cg, hk_t, WASM_I32));
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_heap_base(cg); cg_op(cg, 0x4F);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
   cg_i32(cg, 0x40000000); cg_op(cg, 0x46);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_hook_plain(cg, HOOK_FREE);
   cg_op(cg, 0x05);
-  cg_get(cg, cg->hk_t); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x424F5831); cg_op(cg, 0x46);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x424F5831); cg_op(cg, 0x46);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t); cg_load(cg, 0x28, 4, 2); cg_i32(cg, 2); cg_op(cg, 0x6B); cg_i32(cg, 1); cg_op(cg, 0x4D);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_load(cg, 0x28, 4, 2); cg_i32(cg, 2); cg_op(cg, 0x6B); cg_i32(cg, 1); cg_op(cg, 0x4D);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_hook_plain(cg, HOOK_FREE);
   cg_op(cg, 0x05);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_hook_plain(cg, HOOK_HEAP_FREE);
   cg_block_end(cg);
   cg_op(cg, 0x05);
-  cg_get(cg, cg->hk_t); cg_load(cg, 0x28, 0, 2);
-  cg_get(cg, cg->hk_t); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x20000000); cg_op(cg, 0x71);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_load(cg, 0x28, 0, 2);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x20000000); cg_op(cg, 0x71);
   cg_op(cg, 0x72);
   cg_if_begin(cg);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_op(cg, 0x10); wasm_buf_leb(&cg->cur->code, (uint32_t) cg->destroy_fn);
   cg_block_end(cg);
-  cg_get(cg, cg->hk_t); cg_i32(cg, -8); cg_op(cg, 0x6A); cg_set(cg, cg->hk_a);
-  cg_get(cg, cg->hk_a); cg_load(cg, 0x28, 0, 2); cg_set(cg, cg->hk_n);
-  cg_get(cg, cg->hk_n); cg_i32(cg, 256); cg_op(cg, 0x4D);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, -8); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_a, WASM_I32));
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_set(cg, SCR(cg, hk_n, WASM_I32));
+  cg_get(cg, SCR(cg, hk_n, WASM_I32)); cg_i32(cg, 256); cg_op(cg, 0x4D);
   cg_if_begin(cg);
-  cg_i32(cg, 16); cg_get(cg, cg->hk_n); cg_i32(cg, 3); cg_op(cg, 0x76); cg_i32(cg, 2); cg_op(cg, 0x74);
-  cg_op(cg, 0x6A); cg_set(cg, cg->hk_b);
-  cg_get(cg, cg->hk_a); cg_get(cg, cg->hk_b); cg_load(cg, 0x28, 0, 2); cg_store(cg, 0x36, 4, 2);
-  cg_get(cg, cg->hk_b); cg_get(cg, cg->hk_a); cg_store(cg, 0x36, 0, 2);
+  cg_i32(cg, 16); cg_get(cg, SCR(cg, hk_n, WASM_I32)); cg_i32(cg, 3); cg_op(cg, 0x76); cg_i32(cg, 2); cg_op(cg, 0x74);
+  cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_b, WASM_I32));
+  cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_store(cg, 0x36, 4, 2);
+  cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_store(cg, 0x36, 0, 2);
   cg_op(cg, 0x05);
-  cg_get(cg, cg->hk_t);
+  cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_hook_plain(cg, HOOK_HEAP_FREE);
   cg_block_end(cg);
   cg_block_end(cg);
@@ -1071,41 +1147,41 @@ static void cg_inline_free(Codegen *cg) {
 
 /* box_f64 and unbox_f64 (Heap.as) in place: every number crossing a * boundary goes through them. */
 static void cg_inline_box_f64(Codegen *cg) {
-  cg_set(cg, cg->scratch_f);
+  cg_set(cg, SCR(cg, scratch_f, WASM_F64));
   cg_i32(cg, 16);
   cg_inline_alloc(cg);
-  cg_tee(cg, cg->cc_b);
+  cg_tee(cg, SCR(cg, cc_b, WASM_I32));
   cg_i32(cg, 0x424F5831);
   cg_store(cg, 0x36, 0, 2);
-  cg_get(cg, cg->cc_b);
-  cg_get(cg, cg->scratch_f);
+  cg_get(cg, SCR(cg, cc_b, WASM_I32));
+  cg_get(cg, SCR(cg, scratch_f, WASM_F64));
   cg_store(cg, 0x39, 8, 3);
-  cg_get(cg, cg->cc_b);
+  cg_get(cg, SCR(cg, cc_b, WASM_I32));
 }
 
 static void cg_inline_unbox_f64(Codegen *cg) {
-  cg_set(cg, cg->cc_a);
+  cg_set(cg, SCR(cg, cc_a, WASM_I32));
   cg_f64(cg, 0.0 / 0.0);
-  cg_set(cg, cg->scratch_f);
-  cg_get(cg, cg->cc_a);
+  cg_set(cg, SCR(cg, scratch_f, WASM_F64));
+  cg_get(cg, SCR(cg, cc_a, WASM_I32));
   cg_if_begin(cg);
-  cg_get(cg, cg->cc_a); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x424F5831); cg_op(cg, 0x46);
+  cg_get(cg, SCR(cg, cc_a, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_i32(cg, 0x424F5831); cg_op(cg, 0x46);
   cg_if_begin(cg);
-  cg_get(cg, cg->cc_a); cg_load(cg, 0x28, 4, 2); cg_i32(cg, 1); cg_op(cg, 0x4D);
+  cg_get(cg, SCR(cg, cc_a, WASM_I32)); cg_load(cg, 0x28, 4, 2); cg_i32(cg, 1); cg_op(cg, 0x4D);
   cg_if_begin(cg);
-  cg_get(cg, cg->cc_a); cg_load(cg, 0x2B, 8, 3); cg_set(cg, cg->scratch_f);
+  cg_get(cg, SCR(cg, cc_a, WASM_I32)); cg_load(cg, 0x2B, 8, 3); cg_set(cg, SCR(cg, scratch_f, WASM_F64));
   cg_op(cg, 0x05);
-  cg_get(cg, cg->cc_a);
+  cg_get(cg, SCR(cg, cc_a, WASM_I32));
   cg_hook_plain(cg, HOOK_ANY_TO_NUMBER);
-  cg_set(cg, cg->scratch_f);
+  cg_set(cg, SCR(cg, scratch_f, WASM_F64));
   cg_block_end(cg);
   cg_op(cg, 0x05);
-  cg_get(cg, cg->cc_a);
+  cg_get(cg, SCR(cg, cc_a, WASM_I32));
   cg_hook_plain(cg, HOOK_ANY_TO_NUMBER);
-  cg_set(cg, cg->scratch_f);
+  cg_set(cg, SCR(cg, scratch_f, WASM_F64));
   cg_block_end(cg);
   cg_block_end(cg);
-  cg_get(cg, cg->scratch_f);
+  cg_get(cg, SCR(cg, scratch_f, WASM_F64));
 }
 
 static void cg_hook_call(Codegen *cg, int id) {
@@ -1221,9 +1297,9 @@ static void cg_binop(Codegen *cg, TokenType op, unsigned char wt) {
   if (wt == WASM_F64) {
     if (op == TOK_MOD) { cg_fmod(cg); return; }
     if (cg_is_bitop(op)) {
-      cg_set(cg, cg->fmod_b);
+      cg_set(cg, SCR(cg, fmod_b, WASM_F64));
       cg_toint32(cg);
-      cg_get(cg, cg->fmod_b);
+      cg_get(cg, SCR(cg, fmod_b, WASM_F64));
       cg_toint32(cg);
       cg_op(cg, cg_arith_op(op, WASM_I32));
       cg_op(cg, op == TOK_USHR ? 0xB8 : 0xB7);
@@ -1263,10 +1339,10 @@ static void cg_to_string(Codegen *cg, Type *t, unsigned char wt) {
   }
   if (wt == WASM_F64) { cg_call(cg, cg->import_numstr); cg_note(cg, &t_string); return; }
   if (t && t->kind == TYPE_BOOL) {
-    cg_set(cg, cg->vtmp);
+    cg_set(cg, SCR(cg, vtmp, WASM_I32));
     cg_i32(cg, cg_string(cg, GetStr("true")));
     cg_i32(cg, cg_string(cg, GetStr("false")));
-    cg_get(cg, cg->vtmp);
+    cg_get(cg, SCR(cg, vtmp, WASM_I32));
     cg_op(cg, 0x1B);
     return;
   }
@@ -1352,13 +1428,13 @@ static void cg_flush(Codegen *cg, int base) {
 
 /* A result nobody uses: freed on the spot when it is a fresh value. */
 static void cg_discard(Codegen *cg, Type *t) {
-  cg_set(cg, cg->cc_a);
-  cg_get(cg, cg->cc_a); cg_i32(cg, 4); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0x4F);
+  cg_set(cg, SCR(cg, cc_a, WASM_I32));
+  cg_get(cg, SCR(cg, cc_a, WASM_I32)); cg_heap_base(cg); cg_op(cg, 0x4F);
   cg_if_begin(cg);
-  cg_get(cg, cg->cc_a); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
+  cg_get(cg, SCR(cg, cc_a, WASM_I32)); cg_i32(cg, -4); cg_op(cg, 0x6A); cg_load(cg, 0x28, 0, 2);
   cg_i32(cg, (int) 0x9FFFFFFFu); cg_op(cg, 0x71); cg_i32(cg, (int) 0x80000000u); cg_op(cg, 0x46);
   cg_if_begin(cg);
-  cg_get(cg, cg->cc_a);
+  cg_get(cg, SCR(cg, cc_a, WASM_I32));
   cg_release_value(cg, t);
   cg_block_end(cg);
   cg_block_end(cg);
@@ -1443,7 +1519,7 @@ static void cg_is_check(Codegen *cg, Type *ct) {
     if (!o || !class_is_a(o, ct)) { continue; }
     for (j = 0; j < i; j++) { if (cg->funcs[j].owner == o) { break; } }
     if (j < i) { continue; }
-    cg_get(cg, cg->vtmp2);
+    cg_get(cg, SCR(cg, vtmp2, WASM_I32));
     cg_load(cg, 0x28, 4, 2);
     cg_i32(cg, o->info ? o->info->id : 0);
     cg_op(cg, 0x46);
@@ -1464,7 +1540,7 @@ static void cg_local_get(Codegen *cg, CGLocal *l) {
 static void cg_local_set(Codegen *cg, CGLocal *l) {
   int tmp;
   if (!l->is_cell) { cg_set(cg, l->index); return; }
-  tmp = l->wtype == WASM_F64 ? cg->cell_tmp_f : cg->cell_tmp_i;
+  tmp = l->wtype == WASM_F64 ? SCR(cg, cell_tmp_f, WASM_F64) : SCR(cg, cell_tmp_i, WASM_I32);
   cg_set(cg, tmp);
   cg_get(cg, l->index);
   cg_get(cg, tmp);
@@ -1650,42 +1726,42 @@ static void cg_emit_closure_object(Codegen *cg, int id, const int *outer, int th
   int k;
   cg_i32(cg, 24);
   cg_call(cg, cg->import_alloc);
-  cg_set(cg, cg->clo_tmp);
-  cg_get(cg, cg->clo_tmp);
+  cg_set(cg, SCR(cg, clo_tmp, WASM_I32));
+  cg_get(cg, SCR(cg, clo_tmp, WASM_I32));
   cg_i32(cg, CG_CLOSURE_CLASS_ID);
   cg_store(cg, 0x36, 4, 2);
   if (c->ncaps > 0 || this_local >= 0) {
-    cg_get(cg, cg->clo_tmp);
+    cg_get(cg, SCR(cg, clo_tmp, WASM_I32));
     cg_i32(cg, 1);
     cg_store(cg, 0x36, 0, 2);
   }
-  cg_get(cg, cg->clo_tmp);
+  cg_get(cg, SCR(cg, clo_tmp, WASM_I32));
   cg_emit_table_index(cg, id);
   cg_store(cg, 0x36, 12, 2);
   if (c->ncaps > 0) {
     cg_i32(cg, 4 * c->ncaps);
     cg_call(cg, cg->import_alloc);
-    cg_set(cg, cg->env_tmp);
+    cg_set(cg, SCR(cg, env_tmp, WASM_I32));
     for (k = 0; k < c->ncaps; k++) {
-      cg_get(cg, cg->env_tmp);
+      cg_get(cg, SCR(cg, env_tmp, WASM_I32));
       cg_get(cg, outer[k]);
       cg_retain(cg);
       cg_store(cg, 0x36, 4 * k, 2);
     }
-    cg_get(cg, cg->clo_tmp);
+    cg_get(cg, SCR(cg, clo_tmp, WASM_I32));
     cg_i32(cg, c->ncaps);
     cg_store(cg, 0x36, 8, 2);
-    cg_get(cg, cg->clo_tmp);
-    cg_get(cg, cg->env_tmp);
+    cg_get(cg, SCR(cg, clo_tmp, WASM_I32));
+    cg_get(cg, SCR(cg, env_tmp, WASM_I32));
     cg_store(cg, 0x36, 16, 2);
   }
   if (this_local >= 0) {
-    cg_get(cg, cg->clo_tmp);
+    cg_get(cg, SCR(cg, clo_tmp, WASM_I32));
     cg_get(cg, this_local);
     cg_retain(cg);
     cg_store(cg, 0x36, 20, 2);
   }
-  cg_get(cg, cg->clo_tmp);
+  cg_get(cg, SCR(cg, clo_tmp, WASM_I32));
   cg_note(cg, &t_func);
 }
 
@@ -1829,9 +1905,9 @@ static void cg_closure_body(Codegen *cg, int id) {
     if (cg_ret_is_void(d)) { cg_i32(cg, 0); }
     else { cg_coerce_to(cg, (Type*) d->stype, &t_any); }
     cg_retain(cg);
-    cg_set(cg, cg->vtmp);
+    cg_set(cg, SCR(cg, vtmp, WASM_I32));
     cg_flush_from(cg, 0, 0);
-    cg_get(cg, cg->vtmp);
+    cg_get(cg, SCR(cg, vtmp, WASM_I32));
     cg_inline_unretain(cg);
     cg_op(cg, 0x0F);
     cg->cur_is_closure = 0;
@@ -1910,6 +1986,7 @@ static int cg_method_visible(Codegen *cg, Type *owner, Node *decl) {
 static unsigned char cg_sig_key(Method *m, unsigned char *params) {
   NodeList *ps = &m->decl->as.function.params;
   int i;
+  memset(params, 0, 16);
   for (i = 0; i < ps->count && i < 15; i++) { params[i] = wasm_type_from_name(ps->items[i]->as.param.type); }
   params[i] = 0xFF;
   return m->decl->as.function.rettype.size && !string_equal_cstr(m->decl->as.function.rettype, "void")
@@ -1943,11 +2020,31 @@ static int cg_method_name_ambiguous(Codegen *cg, String name) {
   return 0;
 }
 
+/* A call on an untyped value that leaves out arguments with default values: the default of the method that runs is meant, so when several
+** methods have the name the call looks the method up at run time. */
+static int cg_defaults_differ(Codegen *cg, String name, int argc) {
+  int k, count = 0, uses = 0;
+  if (string_equal_cstr(name, "toString")) { return 0; }
+  for (k = 0; k < cg->nfuncs; k++) {
+    Type *o = cg->funcs[k].owner;
+    Node *d = cg->funcs[k].decl;
+    if (!o || !o->info || o->info->is_interface || (d->as.function.flags & (MOD_STATIC | MOD_GET | MOD_SET))) { continue; }
+    if (!string_equal(cg->funcs[k].name, name)) { continue; }
+    count++;
+    if (d->as.function.params.count > argc) { uses = 1; }
+  }
+  return count > 1 && uses;
+}
+
 /* Methods that an untyped value hands out as function values: those whose name cannot be called through a vtable slot. */
 static int cg_reflects_method(Codegen *cg, Type *owner, Method *m) {
   if (!m->decl || (m->flags & (MOD_STATIC | MOD_GET | MOD_SET | MOD_PRIVATE | MOD_PROTECTED)) || m->decl->as.function.body == NULL) { return 0; }
   if (string_equal(m->name, owner->name) || string_equal_cstr(m->name, "toString")) { return 0; }
-  return strstr(m->name.c_str, "::") != NULL || cg_method_name_ambiguous(cg, m->name);
+  {
+    int i;
+    for (i = 0; i < sema_nmulti; i++) { if (string_equal(sema_multi[i], m->name)) { return 1; } }
+  }
+  return strstr(m->name.c_str, "::") != NULL || cg_method_name_ambiguous(cg, m->name) || cg_defaults_differ(cg, m->name, 0);
 }
 
 /* Does this call go through a function value instead of a declared function? */
@@ -1982,7 +2079,9 @@ static int cg_is_closure_call(Codegen *cg, Node *n) {
           Type *o = cg->funcs[k].owner;
           if (o && o->info && !o->info->is_interface && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) &&
               cg_method_visible(cg, o, cg->funcs[k].decl) &&
-              string_equal(cg->funcs[k].name, callee->as.member.name)) { return cg_method_name_ambiguous(cg, callee->as.member.name); }
+              string_equal(cg->funcs[k].name, callee->as.member.name)) {
+            return cg_method_name_ambiguous(cg, callee->as.member.name) || cg_defaults_differ(cg, callee->as.member.name, n->as.call.args.count);
+          }
         }
         return 1;
       }
@@ -2003,17 +2102,17 @@ static int cg_is_closure_call(Codegen *cg, Node *n) {
 static void cg_callable_check(Codegen *cg) {
   int fi = cg_func_index(cg, NULL, GetStr("__notCallable"));
   if (fi < 0) { return; }
-  cg_tee(cg, cg->vtmp);
+  cg_tee(cg, SCR(cg, vtmp, WASM_I32));
   cg_load(cg, 0x28, 4, 2);
   cg_i32(cg, 0x3FFFFFF0);
   cg_op(cg, 0x47);
   cg_if_begin(cg);
-  cg_get(cg, cg->vtmp);
+  cg_get(cg, SCR(cg, vtmp, WASM_I32));
   cg_op(cg, 0x10);
   wasm_buf_leb(&cg->cur->code, (uint32_t) fi);
   cg_exc_check(cg);
   cg_block_end(cg);
-  cg_get(cg, cg->vtmp);
+  cg_get(cg, SCR(cg, vtmp, WASM_I32));
 }
 
 static unsigned char cg_closure_call(Codegen *cg, Node *n) {
@@ -2084,13 +2183,13 @@ static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
     if (lt && lt->kind == TYPE_ANY) {
       cg_call(cg, cg->import_unbox_ref);
     }
-    cg_set(cg, cg->vtmp2);
-    cg_get(cg, cg->vtmp2);
+    cg_set(cg, SCR(cg, vtmp2, WASM_I32));
+    cg_get(cg, SCR(cg, vtmp2, WASM_I32));
     cg_i32(cg, 0);
     cg_op(cg, 0x47);
     cg_if_begin(cg);
     cg->cur->code.p[cg->cur->code.len - 1] = WASM_I32;
-    cg_get(cg, cg->vtmp2);
+    cg_get(cg, SCR(cg, vtmp2, WASM_I32));
     cg_load(cg, 0x28, 4, 2);
     cg_i32(cg, CG_CLOSURE_CLASS_ID);
     cg_op(cg, 0x46);
@@ -2108,16 +2207,16 @@ static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
   if (lt && lt->kind == TYPE_ANY && (ct->kind == TYPE_INT || ct->kind == TYPE_UINT)) {
     /* a number that is whole and fits */
     cg_expr(cg, left);
-    cg_set(cg, cg->vtmp2);
-    cg_get(cg, cg->vtmp2);
+    cg_set(cg, SCR(cg, vtmp2, WASM_I32));
+    cg_get(cg, SCR(cg, vtmp2, WASM_I32));
     cg_call(cg, cg->import_box_tag);
     cg_f64(cg, 0.0);
     cg_op(cg, 0x61);
-    cg_get(cg, cg->vtmp2);
+    cg_get(cg, SCR(cg, vtmp2, WASM_I32));
     cg_call(cg, cg->import_unbox_f64);
-    cg_set(cg, cg->scratch_f);
-    if (ct->kind == TYPE_INT) { cg_whole_between(cg, cg->scratch_f, -2147483648.0, 2147483647.0); }
-    else { cg_whole_between(cg, cg->scratch_f, 0.0, 4294967295.0); }
+    cg_set(cg, SCR(cg, scratch_f, WASM_F64));
+    if (ct->kind == TYPE_INT) { cg_whole_between(cg, SCR(cg, scratch_f, WASM_F64), -2147483648.0, 2147483647.0); }
+    else { cg_whole_between(cg, SCR(cg, scratch_f, WASM_F64), 0.0, 4294967295.0); }
     cg_op(cg, 0x71);
     return 1;
   }
@@ -2130,9 +2229,9 @@ static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
   }
   if (lt && (lt->kind == TYPE_NUMBER || lt->kind == TYPE_INT || lt->kind == TYPE_UINT) && (ct->kind == TYPE_INT || ct->kind == TYPE_UINT)) {
     cg_expr(cg, left);
-    cg_set(cg, cg->scratch_f);
-    if (ct->kind == TYPE_INT) { cg_whole_between(cg, cg->scratch_f, -2147483648.0, 2147483647.0); }
-    else { cg_whole_between(cg, cg->scratch_f, 0.0, 4294967295.0); }
+    cg_set(cg, SCR(cg, scratch_f, WASM_F64));
+    if (ct->kind == TYPE_INT) { cg_whole_between(cg, SCR(cg, scratch_f, WASM_F64), -2147483648.0, 2147483647.0); }
+    else { cg_whole_between(cg, SCR(cg, scratch_f, WASM_F64), 0.0, 4294967295.0); }
     return 1;
   }
   cg_expr(cg, left);
@@ -2154,12 +2253,28 @@ static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
 
 /* Calls an instance getter/setter through the vtable of the object in recv_local;
 ** `this` and the arguments are already on the stack. */
+/* Whether some class overrides the method: a call to one that nobody overrides goes straight to the function, the whole program is known. */
+static int cg_overridden(Codegen *cg, Method *m) {
+  int k;
+  if (!m->decl || !m->decl->as.function.body || !m->owner || m->owner->info->is_interface) { return 1; }
+  for (k = 0; k < cg->nfuncs; k++) {
+    Type *o = cg->funcs[k].owner;
+    Node *d = cg->funcs[k].decl;
+    if (!o || o == m->owner || !o->info || d == m->decl) { continue; }
+    if ((d->as.function.flags & MOD_STATIC) || !string_equal(cg->funcs[k].name, m->name)) { continue; }
+    if ((d->as.function.flags & (MOD_GET | MOD_SET)) != (m->flags & (MOD_GET | MOD_SET))) { continue; }
+    if (class_is_a(o, m->owner)) { return 1; }
+  }
+  return 0;
+}
+
 static void cg_accessor_vcall(Codegen *cg, Method *m, int recv_local) {
   unsigned char params[16];
   int np = 1, i, ti;
   int has_result = 0;
   unsigned char result = 0;
   if ((m->flags & MOD_STATIC) || m->slot < 0 || !m->decl || (m->owner && m->owner->value_of)) { cg_call(cg, m->func_index); return; }
+  if (m->func_index >= 0 && !cg_overridden(cg, m)) { if (!cg_try_inline_stack(cg, m->func_index)) { cg_call(cg, m->func_index); } return; }
   params[0] = WASM_I32;
   for (i = 0; i < m->decl->as.function.params.count && np < 16; i++) {
     params[np++] = wasm_type_from_name(m->decl->as.function.params.items[i]->as.param.type);
@@ -2192,7 +2307,7 @@ static void cg_replace_ref(Codegen *cg, Type *ft, int tmp, int offset) {
   cg_get(cg, tmp);
   cg_call(cg, cg->import_retain);
   cg_op(cg, 0x1A);
-  cg_get(cg, cg->obj_tmp);
+  cg_get(cg, SCR(cg, obj_tmp, WASM_I32));
   cg_field_load(cg, ft, offset);
   cg_release_value(cg, ft);
 }
@@ -2207,7 +2322,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n);
 
 static unsigned char cg_expr(Codegen *cg, Node *n) {
   unsigned char wt = cg_expr_raw(cg, n);
-  if (n->type == NODE_CALL || n->type == NODE_NEW) { cg_exc_check(cg); }
+  if ((n->type == NODE_CALL || n->type == NODE_NEW) && (int) cg->cur->code.len != cg->check_pos) { cg_exc_check(cg); }
   if (wt == WASM_I32 && n->stype) {
     switch (n->type) {
       case NODE_NEW: case NODE_CALL: case NODE_ARRAY: case NODE_OBJECT:
@@ -2320,7 +2435,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         Method *ss = class_find_accessor(ot, target->as.member.name, MOD_SET);
         if (!sf && ss && (ss->flags & MOD_STATIC) && ss->func_index >= 0) {
           Type *pt = (Type*) ss->decl->as.function.params.items[0]->stype;
-          int tmp = wasm_type_of(pt) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+          int tmp = wasm_type_of(pt) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
           if (compound) {
             Method *sg = class_find_accessor(ot, target->as.member.name, MOD_GET);
             if (sg && sg->func_index >= 0) { cg_call_typed(cg, sg->func_index, sg->type); }
@@ -2333,7 +2448,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           return wasm_type_of(pt);
         }
         if (sf && sf->global_index >= 0) {
-          int tmp = wasm_type_of(sf->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+          int tmp = wasm_type_of(sf->type) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
           if (compound) {
             cg_op(cg, 0x23);
             wasm_buf_leb(&cg->cur->code, (uint32_t) sf->global_index);
@@ -2374,7 +2489,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         if (cg->self) {
           Field *f = class_find_field(cg->self, target->as.ident.name);
           if (f && f->global_index >= 0) {
-            int tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+            int tmp = wasm_type_of(f->type) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
             if (compound) {
               cg_op(cg, 0x23);
               wasm_buf_leb(&cg->cur->code, (uint32_t) f->global_index);
@@ -2398,31 +2513,31 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           }
           if (f) {
             CGLocal *t = cg_local(cg, GetStr("this"));
-            int tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+            int tmp = wasm_type_of(f->type) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
             if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
-            cg_set(cg, cg->obj_tmp);
+            cg_set(cg, SCR(cg, obj_tmp, WASM_I32));
             if (!compound && is_ref_type(f->type)) {
               cg_expr(cg, n->as.assign.value);
               cg_coerce_into_any(cg, (Type*) n->as.assign.value->stype, f->type);
-              cg_set(cg, cg->vtmp2);
-            cg_get(cg, cg->vtmp2);
+              cg_set(cg, SCR(cg, vtmp2, WASM_I32));
+            cg_get(cg, SCR(cg, vtmp2, WASM_I32));
             cg_call(cg, cg->import_retain);
             cg_op(cg, 0x1A);
-            cg_get(cg, cg->obj_tmp);
+            cg_get(cg, SCR(cg, obj_tmp, WASM_I32));
             cg_field_load(cg, f->type, 12 + f->offset);
             cg_release_value(cg, f->type);
-              cg_get(cg, cg->obj_tmp);
-              cg_get(cg, cg->vtmp2);
+              cg_get(cg, SCR(cg, obj_tmp, WASM_I32));
+              cg_get(cg, SCR(cg, vtmp2, WASM_I32));
               cg_field_store(cg, f->type, 12 + f->offset);
-              cg_get(cg, cg->vtmp2);
+              cg_get(cg, SCR(cg, vtmp2, WASM_I32));
               return wasm_type_of(f->type);
             }
-            if (compound) { cg_get(cg, cg->obj_tmp); cg_field_load(cg, f->type, 12 + f->offset); }
+            if (compound) { cg_get(cg, SCR(cg, obj_tmp, WASM_I32)); cg_field_load(cg, f->type, 12 + f->offset); }
             wt = cg_expr(cg, n->as.assign.value);
             cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
             cg_set(cg, tmp);
             cg_replace_ref(cg, f->type, tmp, 12 + f->offset);
-            cg_get(cg, cg->obj_tmp);
+            cg_get(cg, SCR(cg, obj_tmp, WASM_I32));
             cg_get(cg, tmp);
             cg_field_store(cg, f->type, 12 + f->offset);
             cg_get(cg, tmp);
@@ -2432,7 +2547,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         {
           Field *gv = cg_find_gvar(cg, target->as.ident.name);
           if (gv && !gv->has_const) {
-            int tmp = wasm_type_of(gv->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+            int tmp = wasm_type_of(gv->type) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
             if (compound) { cg_op(cg, 0x23); wasm_buf_leb(&cg->cur->code, (uint32_t) gv->global_index); }
             wt = cg_expr(cg, n->as.assign.value);
             cg_combine(cg, gv->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
@@ -2459,7 +2574,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             Type *pt = (Type*) st->decl->as.function.params.items[0]->stype;
             int is_static = (st->flags & MOD_STATIC) != 0;
             CGLocal *t = is_static ? NULL : cg_local(cg, GetStr("this"));
-            int tmp = wasm_type_of(pt) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+            int tmp = wasm_type_of(pt) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
             if (t) { cg_get(cg, t->index); } else if (!is_static) { cg_i32(cg, 0); }
             if (compound) {
               if (t) { cg_get(cg, t->index); } else if (!is_static) { cg_i32(cg, 0); }
@@ -2545,7 +2660,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           Method *s = class_find_accessor(ot, target->as.member.name, MOD_SET);
           if (s && s->func_index >= 0) {
             tmp = wasm_type_of(s->decl->as.function.params.items[0]->stype) == WASM_F64
-              ? cg->scratch_f : cg->scratch2;
+              ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
             if (compound) {
               Method *g = class_find_accessor(ot, target->as.member.name, MOD_GET);
               if (g && g->func_index >= 0) {
@@ -2588,31 +2703,31 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         }
         if (!compound && is_ref_type(f->type)) {
           cg_expr(cg, target->as.member.obj);
-          cg_set(cg, cg->obj_tmp);
+          cg_set(cg, SCR(cg, obj_tmp, WASM_I32));
           cg_expr(cg, n->as.assign.value);
           cg_coerce_into_any(cg, (Type*) n->as.assign.value->stype, f->type);
-          cg_set(cg, cg->scratch2);
-          cg_get(cg, cg->scratch2);
+          cg_set(cg, SCR(cg, scratch2, WASM_I32));
+          cg_get(cg, SCR(cg, scratch2, WASM_I32));
           cg_call(cg, cg->import_retain);
           cg_op(cg, 0x1A);
-          cg_get(cg, cg->obj_tmp);
+          cg_get(cg, SCR(cg, obj_tmp, WASM_I32));
           cg_field_load(cg, f->type, 12 + f->offset);
           cg_release_value(cg, f->type);
-          cg_get(cg, cg->obj_tmp);
-          cg_get(cg, cg->scratch2);
+          cg_get(cg, SCR(cg, obj_tmp, WASM_I32));
+          cg_get(cg, SCR(cg, scratch2, WASM_I32));
           cg_field_store(cg, f->type, 12 + f->offset);
-          cg_get(cg, cg->scratch2);
+          cg_get(cg, SCR(cg, scratch2, WASM_I32));
           return wasm_type_of(f->type);
         }
-        tmp = wasm_type_of(f->type) == WASM_F64 ? cg->scratch_f : cg->scratch2;
+        tmp = wasm_type_of(f->type) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
         cg_expr(cg, target->as.member.obj);
-        cg_set(cg, cg->obj_tmp);
-        if (compound) { cg_get(cg, cg->obj_tmp); cg_field_load(cg, f->type, 12 + f->offset); }
+        cg_set(cg, SCR(cg, obj_tmp, WASM_I32));
+        if (compound) { cg_get(cg, SCR(cg, obj_tmp, WASM_I32)); cg_field_load(cg, f->type, 12 + f->offset); }
         wt = cg_expr(cg, n->as.assign.value);
         cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
         cg_set(cg, tmp);
         cg_replace_ref(cg, f->type, tmp, 12 + f->offset);
-        cg_get(cg, cg->obj_tmp);
+        cg_get(cg, SCR(cg, obj_tmp, WASM_I32));
         cg_get(cg, tmp);
         cg_field_store(cg, f->type, 12 + f->offset);
         cg_get(cg, tmp);
@@ -2682,10 +2797,10 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           wt = cg_coerce_to(cg, (Type*) n->as.assign.value->stype,
             (Type*) sm->decl->as.function.params.items[1]->stype);
         }
-        tmp = (wt == WASM_F64) ? cg->scratch_f : cg->scratch2;
+        tmp = (wt == WASM_F64) ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
         cg_set(cg, tmp);
         cg_get(cg, tmp);
-        cg_call(cg, fi);
+        if (!cg_try_inline_stack(cg, fi)) { cg_call(cg, fi); }
         cg_get(cg, tmp);
         return wt;
       }
@@ -2700,15 +2815,15 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         Type *ct = (Type*) n->as.binary.right->stype;
         if (cg_is_primitive(cg, n->as.binary.left, ct)) { return WASM_I32; }
         cg_expr(cg, n->as.binary.left);
-        cg_set(cg, cg->vtmp2);
+        cg_set(cg, SCR(cg, vtmp2, WASM_I32));
         cg_is_check(cg, ct);
         if (n->as.binary.left->stype && ((Type*) n->as.binary.left->stype)->kind == TYPE_ANY) {
           /* An untyped value may hold a box or null instead of an object. */
-          cg_get(cg, cg->vtmp2);
+          cg_get(cg, SCR(cg, vtmp2, WASM_I32));
           cg_load(cg, 0x28, 0, 2);
           cg_i32(cg, 0x424f5831);
           cg_op(cg, 0x47);
-          cg_get(cg, cg->vtmp2);
+          cg_get(cg, SCR(cg, vtmp2, WASM_I32));
           cg_i32(cg, 0);
           cg_op(cg, 0x47);
           cg_op(cg, 0x71);
@@ -2740,11 +2855,11 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           if (lt0->kind == TYPE_STRING) { return cg_expr(cg, n->as.binary.left); }
           if (lt0->kind == TYPE_ANY) {
             cg_expr(cg, n->as.binary.left);
-            cg_set(cg, cg->vtmp2);
-            cg_get(cg, cg->vtmp2);
+            cg_set(cg, SCR(cg, vtmp2, WASM_I32));
+            cg_get(cg, SCR(cg, vtmp2, WASM_I32));
             cg_call(cg, cg->import_unbox_ref);
             cg_i32(cg, 0);
-            cg_get(cg, cg->vtmp2);
+            cg_get(cg, SCR(cg, vtmp2, WASM_I32));
             cg_call(cg, cg->import_box_tag);
             cg_f64(cg, 2);
             cg_op(cg, 0x61);
@@ -2757,8 +2872,8 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           return cg_expr(cg, n->as.binary.left);
         }
         cg_expr(cg, n->as.binary.left);
-        cg_set(cg, cg->vtmp2);
-        cg_get(cg, cg->vtmp2);
+        cg_set(cg, SCR(cg, vtmp2, WASM_I32));
+        cg_get(cg, SCR(cg, vtmp2, WASM_I32));
         cg_i32(cg, 0);
         cg_is_check(cg, ct);
         cg_op(cg, 0x1B);
@@ -2914,7 +3029,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_call(cg, cg->import_unbox_f64);
         wt = WASM_F64;
       }
-      if (!n->as.unary.prefix) {
+      if (!n->as.unary.prefix && cg->discard != n) {
         cg_convert(cg, wt, WASM_F64);
         cg_f64(cg, 1);
         cg_op(cg, inc ? 0xA1 : 0xA0);
@@ -3020,21 +3135,21 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         Type *ot = (Type*) n->as.unary.operand->stype;
         const char *name = "object";
         if (ot && ot->kind == TYPE_ANY) {
-          cg_tee(cg, cg->vtmp2);
+          cg_tee(cg, SCR(cg, vtmp2, WASM_I32));
           cg_call(cg, cg->import_box_tag);
-          cg_set(cg, cg->fmod_a);
+          cg_set(cg, SCR(cg, fmod_a, WASM_F64));
           cg_i32(cg, cg_string(cg, GetStr("object")));
           cg_i32(cg, cg_string(cg, GetStr("number")));
-          cg_get(cg, cg->fmod_a); cg_f64(cg, 0); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          cg_get(cg, SCR(cg, fmod_a, WASM_F64)); cg_f64(cg, 0); cg_op(cg, 0x62); cg_op(cg, 0x1B);
           cg_i32(cg, cg_string(cg, GetStr("boolean")));
-          cg_get(cg, cg->fmod_a); cg_f64(cg, 1); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          cg_get(cg, SCR(cg, fmod_a, WASM_F64)); cg_f64(cg, 1); cg_op(cg, 0x62); cg_op(cg, 0x1B);
           cg_i32(cg, cg_string(cg, GetStr("string")));
-          cg_get(cg, cg->fmod_a); cg_f64(cg, 2); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          cg_get(cg, SCR(cg, fmod_a, WASM_F64)); cg_f64(cg, 2); cg_op(cg, 0x62); cg_op(cg, 0x1B);
           cg_i32(cg, cg_string(cg, GetStr("undefined")));
-          cg_get(cg, cg->fmod_a); cg_f64(cg, 5); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          cg_get(cg, SCR(cg, fmod_a, WASM_F64)); cg_f64(cg, 5); cg_op(cg, 0x62); cg_op(cg, 0x1B);
           cg_i32(cg, cg_string(cg, GetStr("function")));
-          cg_get(cg, cg->vtmp2); cg_load(cg, 0x28, 4, 2); cg_i32(cg, CG_CLOSURE_CLASS_ID); cg_op(cg, 0x47);
-          cg_get(cg, cg->fmod_a); cg_f64(cg, 3); cg_op(cg, 0x62); cg_op(cg, 0x72);
+          cg_get(cg, SCR(cg, vtmp2, WASM_I32)); cg_load(cg, 0x28, 4, 2); cg_i32(cg, CG_CLOSURE_CLASS_ID); cg_op(cg, 0x47);
+          cg_get(cg, SCR(cg, fmod_a, WASM_F64)); cg_f64(cg, 3); cg_op(cg, 0x62); cg_op(cg, 0x72);
           cg_op(cg, 0x1B);
           return WASM_I32;
         }
@@ -3074,14 +3189,14 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           unsigned char wt = cg_expr(cg, a0);
           if (at && at->kind == TYPE_STRING) {
             /* String(s) of a null string is "null" */
-            cg_tee(cg, cg->vtmp);
+            cg_tee(cg, SCR(cg, vtmp, WASM_I32));
             cg_op(cg, 0x45);
             cg->labels[cg->nlabels++] = 0;
             cg_op(cg, 0x04);
             cg_op(cg, WASM_I32);
             cg_i32(cg, cg_string(cg, GetStr("null")));
             cg_op(cg, 0x05);
-            cg_get(cg, cg->vtmp);
+            cg_get(cg, SCR(cg, vtmp, WASM_I32));
             cg_block_end(cg);
           } else {
             cg_to_string(cg, at, wt);
@@ -3283,7 +3398,9 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             cg_i32(cg, 0);
             return WASM_I32;
           }
+          cg->no_devirt = 1;
           r = cg_dyn_call(cg, callee->as.member.obj, &n->as.call.args, any);
+          cg->no_devirt = 0;
           if (!cg_ret_is_void(any->decl) && any->type) { cg_coerce_to(cg, any->type, &t_any); }
           return r == WASM_F64 ? WASM_I32 : r;
         }
@@ -3693,7 +3810,11 @@ static int cg_stmt(Codegen *cg, Node *n) {
         }
         cg_flush(cg, base);
       }
-      cg_exc_check(cg);
+      {
+        int pure = 1;
+        for (i = 0; i < n->as.var.decls.count; i++) { if (!cg_expr_pure(n->as.var.decls.items[i]->as.vardecl.init)) { pure = 0; } }
+        if (!pure) { cg_exc_check(cg); }
+      }
       return 0;
     case NODE_FUNCTION:
       return 0;
@@ -3704,11 +3825,12 @@ static int cg_stmt(Codegen *cg, Node *n) {
       int fresh = (ex->type == NODE_CALL || ex->type == NODE_NEW) && et && is_ref_type(et);
       unsigned char ewt;
       if (fresh) { cg->skip_note = ex; }
+      cg->discard = ex;
       ewt = cg_expr(cg, ex);
       cg->skip_note = NULL;
       if (fresh && ewt == WASM_I32) { cg_discard(cg, et); } else { cg_op(cg, 0x1A); }
       cg_flush(cg, base);
-      cg_exc_check(cg);
+      if (!cg_expr_pure(ex)) { cg_exc_check(cg); }
       return 0;
     }
     case NODE_IF: {
@@ -3792,6 +3914,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
       cg_block_end(cg);
       if (n->as.for_.update) {
         base = cg->ntmp;
+        cg->discard = n->as.for_.update;
         cg_expr(cg, n->as.for_.update);
         cg_op(cg, 0x1A);
         cg_flush(cg, base);
@@ -3805,6 +3928,29 @@ static int cg_stmt(Codegen *cg, Node *n) {
       int ret_slot = -1;
       int ret_ref = 0;
       int base = cg->ntmp;
+      if (cg->inl) {
+        /* a return inside a body written at the call: the value goes to the result of the call and the code jumps to its end */
+        CGInline *ic = cg->inl;
+        if (n->as.ret.value) {
+          cg_expr(cg, n->as.ret.value);
+          if (ic->is_void) { cg_op(cg, 0x1A); }
+          else {
+            if (ic->ret) { cg_coerce_to(cg, (Type*) n->as.ret.value->stype, ic->ret); }
+            if (wasm_type_of(ic->ret) == WASM_I32 && is_ref_type(ic->ret)) { cg_retain(cg); ret_ref = 1; }
+            cg_set(cg, ic->result);
+          }
+        }
+        cg_flush_from(cg, ic->tmp_base, 1);
+        cg->ntmp = base;
+        cg_release_locals(cg, ic->first_local);
+        if (ret_ref) {
+          cg_get(cg, ic->result);
+          cg_inline_unretain(cg);
+          cg_op(cg, 0x1A);
+        }
+        cg_br(cg, ic->label);
+        return 0;
+      }
       if (n->as.ret.value && n->as.ret.value->stype && ((Type*) n->as.ret.value->stype)->kind == TYPE_VOID) {
         cg_expr(cg, n->as.ret.value);
         cg_op(cg, 0x1A);
@@ -3971,10 +4117,10 @@ static int cg_stmt(Codegen *cg, Node *n) {
       cg_expr(cg, n->as.throw_.value);
       if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
       cg_retain(cg);
-      cg_set(cg, cg->vtmp);
+      cg_set(cg, SCR(cg, vtmp, WASM_I32));
       cg_flush_from(cg, 0, 0);
       cg->ntmp = base;
-      cg_get(cg, cg->vtmp);
+      cg_get(cg, SCR(cg, vtmp, WASM_I32));
       cg_gset(cg, cg->exc_global);
       cg_exc_check(cg);
       return 0;
@@ -4161,16 +4307,16 @@ static void cg_catch_match(Codegen *cg, Type *type) {
     case TYPE_NULL: cg_catch_tag(cg, 4.0); return;
     case TYPE_CLASS:
       cg_i32(cg, 0);
-      cg_set(cg, cg->scratch2);
+      cg_set(cg, SCR(cg, scratch2, WASM_I32));
       cg_catch_tag(cg, 3.0);
       cg_if_begin(cg);
       cg_gget(cg, cg->exc_global);
       cg_call(cg, cg->import_unbox_ref);
-      cg_set(cg, cg->vtmp2);
+      cg_set(cg, SCR(cg, vtmp2, WASM_I32));
       cg_is_check(cg, type);
-      cg_set(cg, cg->scratch2);
+      cg_set(cg, SCR(cg, scratch2, WASM_I32));
       cg_block_end(cg);
-      cg_get(cg, cg->scratch2);
+      cg_get(cg, SCR(cg, scratch2, WASM_I32));
       return;
     case TYPE_OBJECT: case TYPE_ARRAY: case TYPE_FUNCTION:
       cg_catch_tag(cg, 3.0);
@@ -4181,19 +4327,82 @@ static void cg_catch_match(Codegen *cg, Type *type) {
   }
 }
 
+/* A function that cannot throw: it calls nothing, throws nothing, and only reads and writes numbers, booleans and the fields of this.
+** A call to one needs no check of the exception flag afterwards. */
+static int cb_leaf(Node *n, void *ud) {
+  int *ok = ud;
+  Type *t;
+  switch (n->type) {
+    case NODE_CALL: case NODE_NEW: case NODE_THROW: case NODE_TRY: case NODE_FUNCTION: case NODE_INDEX:
+    case NODE_FORIN: case NODE_OBJECT: case NODE_ARRAY: case NODE_NAMESPACE: case NODE_USENS:
+      *ok = 0;
+      return 1;
+    case NODE_MEMBER:
+      if (n->as.member.obj->type != NODE_THIS) { *ok = 0; return 1; }
+      return 0;
+    case NODE_BINARY: case NODE_ASSIGN: case NODE_UNARY: case NODE_UPDATE: case NODE_COND: case NODE_LOGICAL:
+      t = (Type*) n->stype;
+      if (!t || t->kind == TYPE_ANY || t->kind == TYPE_UNKNOWN || t->kind == TYPE_CLASS || t->kind == TYPE_OBJECT || t->kind == TYPE_ARRAY ||
+          (n->type == NODE_BINARY && (n->as.binary.op == TOK_IN || n->as.binary.op == TOK_INSTANCEOF || n->as.binary.op == TOK_IS || n->as.binary.op == TOK_AS))) {
+        *ok = 0;
+        return 1;
+      }
+      if (n->type == NODE_BINARY && n->as.binary.op == TOK_ADD && t->kind == TYPE_STRING) {
+        Type *l = (Type*) n->as.binary.left->stype, *r = (Type*) n->as.binary.right->stype;
+        if (!l || !r || (l->kind != TYPE_STRING && l->kind != TYPE_NUMBER && l->kind != TYPE_INT && l->kind != TYPE_UINT) ||
+            (r->kind != TYPE_STRING && r->kind != TYPE_NUMBER && r->kind != TYPE_INT && r->kind != TYPE_UINT)) { *ok = 0; return 1; }
+      }
+      return 0;
+    default:
+      return 0;
+  }
+}
+
+static int cg_is_leaf(Node *decl) {
+  if (!decl || decl->type != NODE_FUNCTION || !decl->as.function.body) { return 0; }
+  if (!decl->leaf) {
+    int ok = 1;
+    ast_walk(decl->as.function.body, cb_leaf, &ok);
+    decl->leaf = ok ? 1 : 2;
+  }
+  return decl->leaf == 1;
+}
+
+/* An expression that cannot leave an exception pending: the statement that holds it need not look at the flag afterwards. */
+static int cg_expr_pure(Node *e) {
+  int ok = 1;
+  if (!e) { return 1; }
+  ast_walk(e, cb_leaf, &ok);
+  return ok;
+}
+
 static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type) {
   Node *decl = cg_func_decl(cg, fi);
+  int leaf = cg_is_leaf(decl);
+  int inl = cg_try_inline_stack(cg, fi);
+  if (inl) {
+    if (inl == 1) { cg_i32(cg, 0); inl = WASM_I32; }
+    cg->check_pos = (int) cg->cur->code.len;
+    return (unsigned char) inl;
+  }
   cg_call(cg, fi);
   if (decl && cg_ret_is_void(decl)) {
+    if (!leaf) { cg_exc_check(cg); }
     cg_i32(cg, 0);
+    cg->check_pos = (int) cg->cur->code.len;
     return WASM_I32;
   }
   {
     unsigned char wt = ret_type ? wasm_type_of(ret_type) : WASM_I32;
-    int tmp = wt == WASM_F64 ? cg->scratch_f : cg->scratch2;
+    int tmp = wt == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
+    if (leaf) {
+      cg->check_pos = (int) cg->cur->code.len;
+      return wt;
+    }
     cg_set(cg, tmp);
     cg_exc_check(cg);
     cg_get(cg, tmp);
+    cg->check_pos = (int) cg->cur->code.len;
     return wt;
   }
 }
@@ -4249,6 +4458,193 @@ static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl) {
   }
 }
 
+/* Calls to small functions are replaced by their bodies: no call, no argument passing, and the checks of the callee that the
+** arguments make useless are left to the wasm engine. Only bodies of a few statements without loops, closures or try. */
+typedef struct { int ok; int size; Node *decl; } InlineScan;
+
+static int cb_inline_scan(Node *n, void *ud) {
+  InlineScan *sc = ud;
+  NodeList *ps = &sc->decl->as.function.params;
+  int i;
+  sc->size++;
+  switch (n->type) {
+    case NODE_FUNCTION: case NODE_TRY: case NODE_SWITCH: case NODE_WHILE: case NODE_DO: case NODE_FOR: case NODE_FORIN:
+    case NODE_LABEL: case NODE_BREAK: case NODE_CONTINUE: case NODE_NAMESPACE: case NODE_USENS: case NODE_THROW:
+      sc->ok = 0;
+      return 1;
+    case NODE_IDENT:
+      if (string_equal_cstr(n->as.ident.name, "arguments")) { sc->ok = 0; }
+      return 0;
+    case NODE_ASSIGN: case NODE_UPDATE: {
+      Node *t = n->type == NODE_ASSIGN ? n->as.assign.target : n->as.unary.operand;
+      if (t->type == NODE_IDENT) {
+        for (i = 0; i < ps->count; i++) { if (string_equal(ps->items[i]->as.param.name, t->as.ident.name)) { sc->ok = 0; } }
+      }
+      return 0;
+    }
+    default:
+      return 0;
+  }
+}
+
+static int cg_inlinable(Node *decl) {
+  if (!decl || decl->type != NODE_FUNCTION || !decl->as.function.body) { return 0; }
+  if (!decl->inl) {
+    InlineScan sc;
+    int i, ok = 1;
+    NodeList *ps = &decl->as.function.params;
+    sc.ok = 1;
+    sc.size = 0;
+    sc.decl = decl;
+    if (decl->as.function.flags & (MOD_NATIVE | MOD_GET | MOD_SET) && 0) { ok = 0; }
+    for (i = 0; i < ps->count; i++) { if (ps->items[i]->as.param.rest) { ok = 0; } }
+    ast_walk(decl->as.function.body, cb_inline_scan, &sc);
+    decl->inl = ok && sc.ok && sc.size <= 60 ? 1 : 2;
+    decl->inl_size = sc.size;
+  }
+  return decl->inl == 1;
+}
+
+static int cg_inline_active(Codegen *cg, Node *decl) {
+  CGInline *c;
+  for (c = cg->inl; c; c = c->up) { if (c->decl == decl) { return 1; } }
+  return 0;
+}
+
+/* Writes the body of `decl` here. The receiver (when the function has one) is on the stack, or taken from `recv`, or is this when both
+** are absent. The arguments are the nodes of `args`, or already on the stack when `args` is NULL. Returns 0 when the function was not
+** inlined (nothing emitted), 1 when it was and returns nothing, else the wasm type of the result that is left on the stack. */
+static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, Node *recv, NodeList *args) {
+  NodeList *ps = &decl->as.function.params;
+  CGInline ic;
+  int is_static = (decl->as.function.flags & MOD_STATIC) || !owner;
+  int saved_nlocals = cg->nlocals, i;
+  int this_local = -1;
+  int plocal[16];
+  int void_ret = cg_ret_is_void(decl);
+  unsigned char rwt = void_ret ? WASM_I32 : wasm_type_of((Type*) decl->stype);
+  Type *saved_self = cg->self;
+  int saved_release = cg->release_from;
+  CGScr saved_scr;
+  if (!cg_inlinable(decl) || cg->inline_depth >= 4 || cg_inline_active(cg, decl) || ps->count > 16) { return 0; }
+  if (cg->inline_used + decl->inl_size > 1500 || cg->inline_sites >= 100) { return 0; }
+  cg->inline_used += decl->inl_size;
+  cg->inline_sites++;
+  if (args) {
+    if (args->count > ps->count) { return 0; }
+    for (i = args->count; i < ps->count; i++) { if (!ps->items[i]->as.param.value) { return 0; } }
+  }
+  for (i = 0; i < ps->count; i++) { plocal[i] = wasm_add_local(cg->cur, wasm_type_of((Type*) ps->items[i]->stype)) + cg->nparams; }
+  if (!is_static) { this_local = wasm_add_local(cg->cur, WASM_I32) + cg->nparams; }
+  if (!args) {
+    /* the values are on the stack, the last one on top, the receiver below them */
+    for (i = ps->count - 1; i >= 0; i--) { cg_set(cg, plocal[i]); }
+    if (!is_static) { cg_set(cg, this_local); }
+  } else {
+    if (!is_static) {
+      if (recv_on_stack) { cg_set(cg, this_local); }
+      else if (recv) { cg_expr(cg, recv); if (cg_needs_null_check(recv)) { cg_null_check(cg); } cg_set(cg, this_local); }
+      else {
+        CGLocal *t = cg_local(cg, GetStr("this"));
+        if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
+        cg_set(cg, this_local);
+      }
+    }
+    for (i = 0; i < ps->count; i++) {
+      Node *p = ps->items[i];
+      Type *pt = (Type*) p->stype;
+      if (i < args->count) {
+        cg_expr(cg, args->items[i]);
+        if (pt) { cg_coerce_to(cg, (Type*) args->items[i]->stype, pt); }
+      } else {
+        cg_expr(cg, p->as.param.value);
+        if (pt && p->as.param.value->stype) { cg_coerce_to(cg, (Type*) p->as.param.value->stype, pt); }
+      }
+      cg_set(cg, plocal[i]);
+    }
+  }
+  memset(&ic, 0, sizeof ic);
+  ic.up = cg->inl;
+  ic.decl = decl;
+  ic.ret = (Type*) decl->stype;
+  ic.is_void = void_ret;
+  ic.result = void_ret ? -1 : wasm_add_local(cg->cur, rwt) + cg->nparams;
+  ic.tmp_base = cg->ntmp;
+  ic.local_base = saved_nlocals;
+  if (!void_ret) { if (rwt == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); } cg_set(cg, ic.result); }
+  if (!is_static) {
+    cg_add_local(cg, GetStr("this"), WASM_I32, 0, NULL);
+    cg->locals[cg->nlocals - 1].index = this_local;
+  }
+  for (i = 0; i < ps->count; i++) {
+    Type *pt = (Type*) ps->items[i]->stype;
+    cg_add_local(cg, ps->items[i]->as.param.name, wasm_type_of(pt), 0, pt);
+    cg->locals[cg->nlocals - 1].index = plocal[i];
+  }
+  ic.first_local = cg->nparams + cg->cur->nlocals;
+  cg->self = owner;
+  cg->release_from = ic.first_local;
+  cg->inl = &ic;
+  saved_scr = cg->scr;
+  cg->scr = cg->inl_scr[cg->inline_depth];
+  cg->inline_depth++;
+  cg_block_begin(cg, 0);
+  ic.label = cg->nlabels - 1;
+  {
+    int declared = cg->nlocals;
+    cg_collect(cg, decl->as.function.body);
+    /* the locals start as they do in a call, also when the body runs again in a loop */
+    for (i = declared; i < cg->nlocals; i++) {
+      if (cg->locals[i].wtype == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); }
+      cg_set(cg, cg->locals[i].index);
+    }
+  }
+  cg_stmt(cg, decl->as.function.body);
+  cg_release_locals(cg, ic.first_local);
+  cg_block_end(cg);
+  cg->inline_depth--;
+  cg->inl_scr[cg->inline_depth] = cg->scr;
+  cg->scr = saved_scr;
+  cg->inl = ic.up;
+  cg->self = saved_self;
+  cg->release_from = saved_release;
+  cg->nlocals = saved_nlocals;
+  cg->check_pos = -1;
+  if (void_ret) { return 1; }
+  cg_get(cg, ic.result);
+  return rwt;
+}
+
+/* Whether a function that is called straight (the call goes to this one whatever the class of the receiver) is the only one of its name. */
+static int cg_decl_overridden(Codegen *cg, Type *owner, Node *decl) {
+  int k;
+  for (k = 0; k < cg->nfuncs; k++) {
+    Type *o = cg->funcs[k].owner;
+    Node *d = cg->funcs[k].decl;
+    if (!o || o == owner || !o->info || d == decl) { continue; }
+    if ((d->as.function.flags & MOD_STATIC) || !string_equal(cg->funcs[k].name, decl->as.function.name)) { continue; }
+    if ((d->as.function.flags & (MOD_GET | MOD_SET)) != (decl->as.function.flags & (MOD_GET | MOD_SET))) { continue; }
+    if (class_is_a(o, owner)) { return 1; }
+  }
+  return 0;
+}
+
+/* The function with this wasm index, to be called with its receiver and arguments on the stack: written here when small. */
+static int cg_try_inline_stack(Codegen *cg, int fi) {
+  int k;
+  for (k = 0; k < cg->nfuncs; k++) {
+    if (cg->funcs[k].index == fi) {
+      Type *o = cg->funcs[k].owner;
+      Node *d = cg->funcs[k].decl;
+      int has_this = o && !(d->as.function.flags & MOD_STATIC);
+      if (!d || !d->as.function.body || (o && string_equal(d->as.function.name, o->name))) { return 0; }
+      if (has_this && (o->value_of || o->info->is_interface || cg_decl_overridden(cg, o, d))) { return 0; }
+      return cg_inline(cg, o, d, has_this, NULL, NULL);
+    }
+  }
+  return 0;
+}
+
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m) {
   unsigned char params[16];
   int np = 1;
@@ -4272,6 +4668,23 @@ static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method 
   else {
     CGLocal *t = cg_local(cg, GetStr("this"));
     if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
+  }
+  if (!cg->no_devirt && !(m->flags & (MOD_GET | MOD_SET)) && !cg_overridden(cg, m) && cg_func_index(cg, m->owner, m->name) >= 0) {
+    /* nothing overrides it: a direct call */
+    cg_emit_args(cg, args, m->decl);
+    {
+      int inl = cg_try_inline_stack(cg, cg_func_index(cg, m->owner, m->name));
+      if (inl) {
+        cg->check_pos = (int) cg->cur->code.len;
+        if (inl == 1) { cg_i32(cg, 0); return WASM_I32; }
+        return (unsigned char) inl;
+      }
+    }
+    cg_call(cg, cg_func_index(cg, m->owner, m->name));
+    if (cg_is_leaf(m->decl)) { cg->check_pos = (int) cg->cur->code.len + (has_result ? 0 : 2); }
+    if (has_result) { return result; }
+    cg_i32(cg, 0);
+    return WASM_I32;
   }
   {
     /* Fresh locals: argument expressions may contain virtual calls too. */
@@ -4309,10 +4722,10 @@ static void cg_register(Codegen *cg, Type *owner, String name, Node *decl, int i
 
 static void cg_release_value(Codegen *cg, Type *t) {
   (void) t;
-  cg_tee(cg, cg->rel_tmp);
+  cg_tee(cg, SCR(cg, rel_tmp, WASM_I32));
   cg_call(cg, cg->import_release);
   cg_if_begin(cg);
-  cg_get(cg, cg->rel_tmp);
+  cg_get(cg, SCR(cg, rel_tmp, WASM_I32));
   cg_call(cg, cg->import_gc_free);
   cg_block_end(cg);
 }
@@ -4398,38 +4811,22 @@ static void cg_constructor_prologue(Codegen *cg, Node *fn, Type *owner) {
 
 static void cg_begin_function(Codegen *cg, int wasm_index, int nparams) {
   cg->cur_fidx = wasm_index - cg->wasm.nimports;
+  cg->inline_used = 0;
+  cg->inline_sites = 0;
   cg->cur = &cg->wasm.funcs[cg->cur_fidx];
   cg->nlocals = 0;
+  cg->check_pos = -1;
+  cg->li_kind = 0;
   cg->nparams = nparams;
   cg->nlabels = 0;
   cg->nbrk = 0;
   cg->ncont = 0;
   cg->pending_label.size = 0;
   cg->pending_label.c_str = NULL;
-  cg->scratch = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->scratch2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->scratch_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
-  cg->vtmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->vtmp2 = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->fmod_a = wasm_add_local(cg->cur, WASM_F64) + nparams;
-  cg->fmod_b = wasm_add_local(cg->cur, WASM_F64) + nparams;
-  cg->obj_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->rel_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->hk_t = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->hk_a = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->hk_r = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->hk_res = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->hk_n = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->cc_a = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->cc_b = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->cc_r = wasm_add_local(cg->cur, WASM_I32) + nparams;
+  memset(&cg->scr, 0xFF, sizeof cg->scr);
+  memset(cg->inl_scr, 0xFF, sizeof cg->inl_scr);
   cg->npool = 0;
   cg->ntmp = 0;
-  cg->hk_b = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->cell_tmp_i = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->cell_tmp_f = wasm_add_local(cg->cur, WASM_F64) + nparams;
-  cg->clo_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
-  cg->env_tmp = wasm_add_local(cg->cur, WASM_I32) + nparams;
   cg->ncatch = 0;
   cg->nfinally = 0;
   cg->cur_is_main = cg->main_index == wasm_index;
@@ -5304,6 +5701,18 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   {
     /* The heap starts after the string literals; the lib reads its start from address 4. */
     int heap_base = (cg.data_next + 0xFFFF) & ~0xFFFF;
+    {
+      int hi;
+      for (hi = 0; hi < cg.nhb; hi++) {
+        unsigned char *at = cg.wasm.funcs[cg.hb[hi].func].code.p + cg.hb[hi].offset;
+        unsigned v = (unsigned) heap_base;
+        at[0] = (unsigned char) ((v & 0x7F) | 0x80);
+        at[1] = (unsigned char) (((v >> 7) & 0x7F) | 0x80);
+        at[2] = (unsigned char) (((v >> 14) & 0x7F) | 0x80);
+        at[3] = (unsigned char) (((v >> 21) & 0x7F) | 0x80);
+        at[4] = (unsigned char) ((v >> 28) & 0x0F);
+      }
+    }
     unsigned char *word = arena_alloc(cg.arena, 4, 1);
     int pages = (heap_base >> 16) + 1;
     word[0] = (unsigned char) heap_base; word[1] = (unsigned char) (heap_base >> 8);

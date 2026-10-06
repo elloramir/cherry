@@ -59,7 +59,8 @@ static void format_number(char *buf, size_t size, double v) {
   if (v > 1.7976931348623157e308) { snprintf(buf, size, "Infinity"); return; }
   if (v < -1.7976931348623157e308) { snprintf(buf, size, "-Infinity"); return; }
   if (v == 0) { snprintf(buf, size, "0"); return; }
-  for (prec = 1; prec <= 17; prec++) {
+  if (v == floor(v) && fabs(v) < 1e15) { snprintf(buf, size, "%lld", (long long) v); return; }
+  for (prec = 15; prec <= 17; prec++) {
     snprintf(buf, size, "%.*g", prec, v);
     if (strtod(buf, NULL) == v) { break; }
   }

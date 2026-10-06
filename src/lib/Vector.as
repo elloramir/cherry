@@ -70,12 +70,21 @@ package {
       }
     }
 
+    private function badIndex(index:int):void {
+      throw new RangeError("index " + index + " is out of range");
+    }
+
+    private function badFixed():void {
+      throw new RangeError("the vector is fixed-length");
+    }
+
     private function check(index:int):void {
-      if (index < 0 || index >= length) { throw new RangeError("index " + index + " is out of range"); }
+      if (index < 0) { badIndex(index); }
+      if (index >= length) { badIndex(index); }
     }
 
     private function checkFixed():void {
-      if (fixed) { throw new RangeError("the vector is fixed-length"); }
+      if (fixed) { badFixed(); }
     }
 
     /** Appends a value and returns the new length. */

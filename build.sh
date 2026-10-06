@@ -2,7 +2,7 @@
 set -e
 
 CC="${CC:-cc}"
-CFLAGS="${CFLAGS:--std=c99 -O2 -w}"
+CFLAGS="${CFLAGS:--std=c99 -O3 -w -fomit-frame-pointer}"
 
 BIN=bin
 OUT=$BIN/cherry

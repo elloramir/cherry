@@ -1424,6 +1424,23 @@ static String guard_internal(Sema *s, String name) {
   return string_concat(GetStr("!"), name);
 }
 
+/* The names that an access on an untyped value may stand for several of: the code generator makes them reachable by name at run time. */
+static String sema_multi[256];
+static int sema_nmulti;
+
+static void note_multi(String list) {
+  size_t from = 0, k;
+  for (k = 0; k <= list.size; k++) {
+    if (k == list.size || list.c_str[k] == ',') {
+      String one = string_from_parts(list.c_str + from, k - from);
+      int i, have = 0;
+      for (i = 0; i < sema_nmulti; i++) { if (string_equal(sema_multi[i], one)) { have = 1; } }
+      if (!have && sema_nmulti < 256) { sema_multi[sema_nmulti++] = one; }
+      from = k + 1;
+    }
+  }
+}
+
 /* On an untyped value a plain name stands for the member of any open namespace as well as the plain one: when more than one of
 ** them exists in the program the names are listed, separated by commas, and the run-time lookup takes the first the object has. */
 static String resolve_untyped_member(Sema *s, String name) {
@@ -1438,6 +1455,7 @@ static String resolve_untyped_member(Sema *s, String name) {
       count++;
     }
   }
+  if (count > 1) { note_multi(out); }
   return count ? out : name;
 }
 

@@ -98,11 +98,25 @@ package {
     }
 
     public function __get(index:int):* {
-      if (index < 0 || index >= length) { return undefined; }
+      if (index < 0) { return undefined; }
+      if (index >= length) { return undefined; }
       return mem_load_ptr(data + index * 8);
     }
 
+    /** a[index] = value: a slot that exists is replaced in place, the rest goes through setSlow. */
     public function __set(index:int, value:*):void {
+      if (index >= 0) {
+        if (index < length) {
+          var old:* = mem_load_ptr(data + index * 8);
+          mem_store_ptr(data + index * 8, gc_retain_ref(value));
+          if (__release(old)) { ref_free(old); }
+          return;
+        }
+      }
+      setSlow(index, value);
+    }
+
+    private function setSlow(index:int, value:*):void {
       if (index < 0) { throw new RangeError("index " + index + " is negative"); }
       while (length <= index) { pushHole(); }
       var old:* = mem_load_ptr(data + index * 8);
