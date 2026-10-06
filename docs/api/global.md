@@ -758,6 +758,14 @@ public function getTimezoneOffset():Number
 
 Minutes the local time is behind UTC (positive west of Greenwich).
 
+#### Date.timezoneOffset
+
+```as
+public function get timezoneOffset():Number
+```
+
+Minutes the local time is behind UTC.
+
 #### Date.setFullYear
 
 ```as
