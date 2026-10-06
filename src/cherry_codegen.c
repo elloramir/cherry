@@ -226,6 +226,10 @@ typedef struct Codegen {
   int reflect_flags_fn;
   int check_pos;
   Node *fn_body;
+  int skipped;
+  int chk[8];
+  int nchk;
+  int chk_hold;
   Node *safe_upd;
   int no_wrap;
   Node *top_stmt;
@@ -513,6 +517,7 @@ static unsigned char cg_cmp_inverse(unsigned char op) {
 }
 
 static void cg_op(Codegen *cg, unsigned char op) {
+  if ((op == 0x02 || op == 0x03 || op == 0x04 || op == 0x05 || op == 0x0B) && !cg->chk_hold) { cg->nchk = 0; }
   if (op == 0x45 && cg->li_kind == LI_CMP && cg->li_end == (int) cg->cur->code.len) {
     /* not (a < b) is a >= b: the test is turned around instead of negated */
     cg->cur->code.p[cg->li_pos] = cg_cmp_inverse(cg->cur->code.p[cg->li_pos]);
@@ -617,10 +622,12 @@ static void cg_exc_return(Codegen *cg) {
 }
 
 static void cg_exc_check(Codegen *cg) {
+  cg->chk_hold++;
   cg_gget(cg, cg->exc_global);
   cg_if_begin(cg);
   cg_exc_return(cg);
   cg_block_end(cg);
+  cg->chk_hold--;
 }
 
 static int cg_func_index(Codegen *cg, Type *owner, String name);
@@ -629,6 +636,7 @@ static int cg_func_index(Codegen *cg, Type *owner, String name);
 static void cg_null_check(Codegen *cg) {
   int fi = cg_func_index(cg, NULL, GetStr("__nullRef"));
   if (fi < 0) { return; }
+  cg->chk_hold++;
   cg_op(cg, 0x22);
   wasm_buf_leb(&cg->cur->code, (uint32_t) SCR(cg, vtmp, WASM_I32));
   cg_op(cg, 0x45);
@@ -639,12 +647,19 @@ static void cg_null_check(Codegen *cg) {
   cg_block_end(cg);
   cg_op(cg, 0x20);
   wasm_buf_leb(&cg->cur->code, (uint32_t) SCR(cg, vtmp, WASM_I32));
+  cg->chk_hold--;
 }
 
 static int cg_needs_null_check(Codegen *cg, Node *obj) {
   if (obj && obj->type == NODE_IDENT) {
     CGLocal *l = cg_local(cg, obj->as.ident.name);
+    int i;
     if (l && l->nn) { return 0; }
+    if (l && !l->is_cell && l->wtype == WASM_I32) {
+      /* the same variable, checked a moment ago on the way here, and not assigned since */
+      for (i = 0; i < cg->nchk; i++) { if (cg->chk[i] == l->index) { return 0; } }
+      if (cg->nchk < 8) { cg->chk[cg->nchk++] = l->index; }
+    }
   }
   return obj && obj->type != NODE_THIS && obj->type != NODE_SUPER && obj->type != NODE_NEW &&
          obj->type != NODE_STRING;
@@ -677,7 +692,15 @@ static void cg_get(Codegen *cg, int index) {
   }
 }
 
+static void cg_unchecked(Codegen *cg, int index) {
+  int i;
+  for (i = 0; i < cg->nchk; i++) {
+    if (cg->chk[i] == index) { cg->chk[i] = cg->chk[--cg->nchk]; return; }
+  }
+}
+
 static void cg_set(Codegen *cg, int index) {
+  cg_unchecked(cg, index);
   int pos = (int) cg->cur->code.len;
   wasm_buf_u8(&cg->cur->code, 0x21);
   wasm_buf_leb(&cg->cur->code, (uint32_t) index);
@@ -686,6 +709,7 @@ static void cg_set(Codegen *cg, int index) {
 
 static void cg_tee(Codegen *cg, int index) {
   int pos = (int) cg->cur->code.len;
+  cg_unchecked(cg, index);
   wasm_buf_u8(&cg->cur->code, 0x22);
   wasm_buf_leb(&cg->cur->code, (uint32_t) index);
   cg_note_ins(cg, LI_TEE, pos, index);
@@ -2051,6 +2075,7 @@ static void cg_closure_body(Codegen *cg, int id) {
   first_local = cg->nparams + cg->cur->nlocals;
   cg->release_from = first_local;
   cg->fn_body = c.fn->as.function.body;
+  cg->nchk = 0;
   cg_collect(cg, c.fn->as.function.body);
   ast_walk(c.fn->as.function.body, cb_mark, cg);
   ast_walk(c.fn->as.function.body, cb_hoist, cg);
@@ -2427,6 +2452,9 @@ static void cg_coerce_into_any(Codegen *cg, Type *from, Type *to) {
 
 static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, Node *recv, NodeList *args);
 static int cg_decl_overridden(Codegen *cg, Type *owner, Node *decl);
+static int cg_ctor_inlinable(Codegen *cg, Type *ct, int fi);
+static int cg_has_explicit_super(Node *fn);
+static int cg_inlinable(Node *decl);
 static unsigned char cg_expr_raw(Codegen *cg, Node *n);
 static int cg_numeric_target(Type *t) { return t && (t->kind == TYPE_NUMBER || t->kind == TYPE_INT || t->kind == TYPE_UINT); }
 
@@ -2473,7 +2501,7 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
   if (wt == WASM_I32 && n->stype) {
     switch (n->type) {
       case NODE_NEW: case NODE_CALL: case NODE_ARRAY: case NODE_OBJECT:
-        if (n == cg->skip_note) { cg->skip_note = NULL; } else { cg_note(cg, (Type*) n->stype); }
+        if (n == cg->skip_note) { cg->skip_note = NULL; cg->skipped = 1; } else { cg_note(cg, (Type*) n->stype); }
         break;
       default: break;
     }
@@ -3958,6 +3986,11 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       }
       cg_get(cg, obj);
       cg_emit_args(cg, &n->as.new_.args, cg_func_decl(cg, fi));
+      if (simple_ctor && cg_ctor_inlinable(cg, ct, fi) && cg_inline(cg, ct, cg_func_decl(cg, fi), 1, NULL, NULL)) {
+        cg_get(cg, obj);
+        cg->check_pos = (int) cg->cur->code.len;
+        return WASM_I32;
+      }
       cg_call(cg, fi);
       cg_get(cg, obj);
       if (!simple_ctor) { cg_inline_unretain(cg); }
@@ -4058,6 +4091,13 @@ static int cg_stmt(Codegen *cg, Node *n) {
       int fresh = (ex->type == NODE_CALL || ex->type == NODE_NEW) && et && is_ref_type(et);
       unsigned char ewt;
       if (fresh) { cg->skip_note = ex; }
+      else if (ex->type == NODE_ASSIGN && ex->as.assign.op == TOK_ASSIGN && ex->as.assign.target->type == NODE_IDENT &&
+               (ex->as.assign.value->type == NODE_CALL || ex->as.assign.value->type == NODE_NEW)) {
+        /* a local takes the new value as its own: it need not be held by a temporary as well */
+        CGLocal *tl = cg_local(cg, ex->as.assign.target->as.ident.name);
+        Type *lt = (Type*) ex->as.assign.target->stype, *vt = (Type*) ex->as.assign.value->stype;
+        if (tl && lt && vt && lt->kind == vt->kind && is_ref_type(lt)) { cg->skip_note = ex->as.assign.value; }
+      }
       cg->discard = ex;
       ewt = cg_expr(cg, ex);
       cg->skip_note = NULL;
@@ -4166,11 +4206,18 @@ static int cg_stmt(Codegen *cg, Node *n) {
         /* a return inside a body written at the call: the value goes to the result of the call and the code jumps to its end */
         CGInline *ic = cg->inl;
         if (n->as.ret.value) {
-          cg_expr(cg, n->as.ret.value);
+          Node *rv = n->as.ret.value;
+          /* a new object has no owner yet: nothing can free it while the body ends, so it is neither held nor released */
+          int fresh = !ic->is_void && rv->type == NODE_NEW && rv->stype && ic->ret && ((Type*) rv->stype)->kind == ic->ret->kind;
+          cg->skipped = 0;
+          if (fresh) { cg->skip_note = rv; }
+          cg_expr(cg, rv);
+          cg->skip_note = NULL;
+          fresh = fresh && cg->skipped;
           if (ic->is_void) { cg_op(cg, 0x1A); }
           else {
-            if (ic->ret) { cg_coerce_to(cg, (Type*) n->as.ret.value->stype, ic->ret); }
-            if (wasm_type_of(ic->ret) == WASM_I32 && is_ref_type(ic->ret)) {
+            if (ic->ret) { cg_coerce_to(cg, (Type*) rv->stype, ic->ret); }
+            if (!fresh && wasm_type_of(ic->ret) == WASM_I32 && is_ref_type(ic->ret)) {
               int konst = cg_last_ins(cg, LI_CONST) && cg->cur->code.p[cg->li_pos] == 0x41 && cg->li_idx >= 0 && cg->li_idx < 65536;
               cg_retain(cg);
               ret_ref = !konst;
@@ -4193,9 +4240,15 @@ static int cg_stmt(Codegen *cg, Node *n) {
         cg_expr(cg, n->as.ret.value);
         cg_op(cg, 0x1A);
       } else if (n->as.ret.value) {
-        cg_expr(cg, n->as.ret.value);
-        if (cg->cur_ret) { cg_coerce_to(cg, (Type*) n->as.ret.value->stype, cg->cur_ret); }
-        if (cg->cur_ret_wtype == WASM_I32 && (cg->cur_is_closure || is_ref_type(cg->cur_ret))) {
+        Node *rv = n->as.ret.value;
+        int fresh = rv->type == NODE_NEW && rv->stype && cg->cur_ret && !cg->cur_is_closure && ((Type*) rv->stype)->kind == cg->cur_ret->kind;
+        cg->skipped = 0;
+        if (fresh) { cg->skip_note = rv; }
+        cg_expr(cg, rv);
+        cg->skip_note = NULL;
+        fresh = fresh && cg->skipped;
+        if (cg->cur_ret) { cg_coerce_to(cg, (Type*) rv->stype, cg->cur_ret); }
+        if (!fresh && cg->cur_ret_wtype == WASM_I32 && (cg->cur_is_closure || is_ref_type(cg->cur_ret))) {
           cg_retain(cg);
           ret_ref = 1;
         }
@@ -4752,6 +4805,19 @@ static int cb_inline_scan(Node *n, void *ud) {
   }
 }
 
+/* A constructor with nothing before its body (no base class constructor, no initial values of fields) can be written at the new. */
+static int cg_ctor_inlinable(Codegen *cg, Type *ct, int fi) {
+  ClassInfo *ci = ct->info;
+  Node *decl = cg_func_decl(cg, fi);
+  int i;
+  if (!decl || !decl->as.function.body || !cg_inlinable(decl) || cg_has_explicit_super(decl)) { return 0; }
+  if (ci->super && !string_equal_cstr(ci->super->name, "Object")) { return 0; }
+  for (i = 0; i < ci->field_count; i++) {
+    if (!(ci->fields[i].flags & MOD_STATIC) && ci->fields[i].init) { return 0; }
+  }
+  return 1;
+}
+
 static int cg_inlinable(Node *decl) {
   if (!decl || decl->type != NODE_FUNCTION || !decl->as.function.body) { return 0; }
   if (!decl->inl) {
@@ -5240,6 +5306,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
   if (cg->cur_is_main && cg->init_statics >= 0) { cg_call(cg, cg->init_statics); }
   cg->release_from = cg->nparams;
   cg->fn_body = fn->as.function.body;
+  cg->nchk = 0;
   cg_collect(cg, fn->as.function.body);
   ast_walk(fn->as.function.body, cb_mark, cg);
   ast_walk(fn->as.function.body, cb_hoist, cg);
