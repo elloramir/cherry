@@ -11,7 +11,6 @@ nav_order: 5
 | [Color](#color) | class | RGBA color with components from 0 to 1. |
 | [Font](#font) | class | A bitmap font: an atlas image and the glyphs cut from it. |
 | [Glyph](#glyph) | class | Where one character sits in a font's atlas and how it is placed. |
-| [Image](#image) | class | A picture in memory: `width` x `height` pixels as RGBA bytes (`data`). |
 | [PackItem](#packitem) | class | A rectangle handed to a RectPacker, and where it ended up. |
 | [RectPacker](#rectpacker) | class | Packs rectangles into a bin with the MaxRects algorithm (best short side fit). |
 | [Renderer2D](#renderer2d) | class | Immediate-mode 2D drawing on a GPU: pixel coordinates with the origin at the top-left corner and y growing downward. |
@@ -213,63 +212,6 @@ Where one character sits in a font's atlas and how it is placed.
 ```as
 public function Glyph()
 ```
-
-## Image
-
-```as
-public class Image
-```
-
-A picture in memory: `width` x `height` pixels as RGBA bytes (`data`). Nothing here touches the GPU; make a
-`Texture` from `data.pointer` to draw it.
-
-<pre>
-var image:Image = Image.load("hero.png");
-var texture:Texture = new Texture(gpu, image.data.pointer, image.width, image.height);
-</pre>
-
-### Properties
-
-| Member | Description |
-|---|---|
-| `public var width:int` | Width in pixels. |
-| `public var height:int` | Height in pixels. |
-| `public var data:ByteArray` | 4 bytes per pixel (red, green, blue, alpha), row after row from the top. |
-
-### Methods
-
-#### constructor Image
-
-```as
-public function Image(width:int, height:int)
-```
-
-A transparent black image.
-
-#### Image.load
-
-```as
-public static function load(path:String):Image
-```
-
-Reads a PNG file.
-
-#### Image.dispose
-
-```as
-public function dispose():void
-```
-
-Frees the pixels.
-
-#### Image.decodePng
-
-```as
-public static function decodePng(src:ByteArray):Image
-```
-
-Decodes a PNG (8 bits per channel: gray, gray with alpha, RGB, RGBA or palette; not interlaced).
-Throws an Error that says what is wrong or unsupported.
 
 ## PackItem
 

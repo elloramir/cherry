@@ -1,0 +1,208 @@
+---
+title: cherry.graphics.image
+parent: API Reference
+nav_order: 8
+---
+
+# package `cherry.graphics.image`
+
+| Name | Kind | Summary |
+|---|---|---|
+| [Bmp](#bmp) | class | Decodes a BMP file into an RGBA Image. |
+| [Image](#image) | class | A picture in memory: `width` x `height` pixels as RGBA bytes (`data`). |
+| [Png](#png) | class |  |
+| [Qoi](#qoi) | class | QOI encoder and decoder (Quite OK Image format). |
+| [Tga](#tga) | class | Reads and writes Targa (.tga) pictures. |
+
+## Bmp
+
+```as
+public class Bmp
+```
+
+Decodes a BMP file into an RGBA Image. Throws an Error that says what is wrong or unsupported.
+
+### Methods
+
+#### Bmp.decode
+
+```as
+public static function decode(src:ByteArray):Image
+```
+
+#### Bmp.encode
+
+```as
+public static function encode(image:Image):ByteArray
+```
+
+#### constructor Bmp
+
+```as
+public function Bmp()
+```
+
+## Image
+
+```as
+public class Image
+```
+
+A picture in memory: `width` x `height` pixels as RGBA bytes (`data`). Nothing here touches the GPU; make a
+`Texture` from `data.pointer` to draw it.
+
+<pre>
+var image:Image = Image.load("hero.png");
+var texture:Texture = new Texture(gpu, image.data.pointer, image.width, image.height);
+</pre>
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public var width:int` | Width in pixels. |
+| `public var height:int` | Height in pixels. |
+| `public var data:ByteArray` | 4 bytes per pixel (red, green, blue, alpha), row after row from the top. |
+
+### Methods
+
+#### constructor Image
+
+```as
+public function Image(width:int, height:int)
+```
+
+A transparent black image.
+
+#### Image.load
+
+```as
+public static function load(path:String):Image
+```
+
+Reads an image file; the format is found from the bytes, see `decode`.
+
+#### Image.save
+
+```as
+public function save(path:String):void
+```
+
+Writes the image to `path`; the format comes from the extension, see `encode`.
+
+#### Image.dispose
+
+```as
+public function dispose():void
+```
+
+Frees the pixels.
+
+#### Image.decode
+
+```as
+public static function decode(src:ByteArray):Image
+```
+
+Decodes PNG, QOI, BMP or TGA data, told apart by their first bytes (TGA has no signature, so it is what
+remains). Throws an Error that says what is wrong or unsupported.
+
+#### Image.encode
+
+```as
+public function encode(format:String):ByteArray
+```
+
+The file bytes of the image in `format`: "png", "qoi", "bmp" or "tga" (any case).
+
+## Png
+
+```as
+public class Png
+```
+
+### Methods
+
+#### Png.decode
+
+```as
+public static function decode(src:ByteArray):Image
+```
+
+#### Png.encode
+
+```as
+public static function encode(image:Image):ByteArray
+```
+
+#### constructor Png
+
+```as
+public function Png()
+```
+
+## Qoi
+
+```as
+public class Qoi
+```
+
+QOI encoder and decoder (Quite OK Image format).
+
+### Methods
+
+#### Qoi.decode
+
+```as
+public static function decode(src:ByteArray):Image
+```
+
+Decodes a QOI file (3 or 4 channels, any size) into an RGBA Image. Throws an Error that says what is wrong.
+
+#### Qoi.encode
+
+```as
+public static function encode(image:Image):ByteArray
+```
+
+The QOI file of `image` (4 channels, sRGB with linear alpha).
+
+#### constructor Qoi
+
+```as
+public function Qoi()
+```
+
+## Tga
+
+```as
+public class Tga
+```
+
+Reads and writes Targa (.tga) pictures.
+
+### Methods
+
+#### Tga.decode
+
+```as
+public static function decode(src:ByteArray):Image
+```
+
+Decodes a TGA file: color-mapped, true color or gray, raw or run-length encoded, 8 to 32 bits per pixel, any origin.
+Throws an Error that says what is wrong or unsupported.
+
+#### Tga.encode
+
+```as
+public static function encode(image:Image):ByteArray
+```
+
+The TGA file of `image`: uncompressed, 32 bits per pixel with alpha, origin at the top left.
+
+#### constructor Tga
+
+```as
+public function Tga()
+```
+
