@@ -1227,12 +1227,14 @@ package cherry.gui {
     }
 
     private function drawDockGuide(r:Rect, side:int, hot:Boolean):void {
-      drawFrame(r, hot ? Style.BUTTON_FOCUS : Style.BUTTON);
+      var bg:Color = Color(style.colors[hot ? Style.BUTTON_FOCUS : Style.BUTTON]);
+      var fg:Color = Color(style.colors[hot ? Style.ACCENT_HOVER : Style.TITLE_TEXT]);
+      drawRect(r, new Color(bg.r, bg.g, bg.b, bg.a * 0.45));
       var m:Number = 7;
       var s:Number = r.width - m * 2;
       var mini:Rect = dockShare(new Rect(r.x + m, r.y + m, s, s), side, 0.5);
       if (side == DOCK_CENTER) { mini = new Rect(r.x + m, r.y + m, s, s); }
-      drawRect(mini, Color(style.colors[hot ? Style.ACCENT_HOVER : Style.TITLE_TEXT]), 2);
+      drawRect(mini, new Color(fg.r, fg.g, fg.b, fg.a * 0.7));
     }
 
     private function pushBody(cnt:Container, body:Rect, opt:int):void {
