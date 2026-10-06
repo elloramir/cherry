@@ -283,13 +283,13 @@ static void cg_release_value(Codegen *cg, Type *t);
 static void cg_switch_emit(Codegen *cg, CGGroup *g, int n, int i, int disc, unsigned char wt);
 
 static void cg_error(Codegen *cg, Node *n, const char *msg) {
-  fprintf(stderr, "%s:%d: error: %s\n", cg->filename, n ? n->line : 0, msg);
+  fprintf(stderr, "%s:%d: error: %s\n", ast_file_of(n, cg->filename), n ? n->line : 0, msg);
   cg->errors++;
 }
 
 /* Error that names the identifier involved. */
 static void cg_error_name(Codegen *cg, Node *n, const char *what, String name) {
-  fprintf(stderr, "%s:%d: error: %s '%.*s'\n", cg->filename, n ? n->line : 0, what, (int) name.size, name.c_str);
+  fprintf(stderr, "%s:%d: error: %s '%.*s'\n", ast_file_of(n, cg->filename), n ? n->line : 0, what, (int) name.size, name.c_str);
   cg->errors++;
 }
 

@@ -67,17 +67,20 @@ static int parse_source(Arena *a, Node *master, const char *src, const char *nam
   Parser p;
   Node *prog;
   int i;
+  ast_cur_file = ast_add_file(name);
   parser_init(&p, a, src);
   if (!is_lib) { parser_set_dir(&p, name); }
   prog = parser_parse(&p);
   if (!prog) {
     fprintf(stderr, "%s:%d: error: %s\n", name, p.line, p.error);
+    ast_cur_file = 0;
     return 0;
   }
   for (i = 0; i < prog->as.program.body.count; i++) {
     prog->as.program.body.items[i]->is_lib = is_lib;
     nodelist_push(a, &master->as.program.body, prog->as.program.body.items[i]);
   }
+  ast_cur_file = 0;
   return 1;
 }
 

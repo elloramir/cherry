@@ -63,6 +63,7 @@ typedef struct NodeList {
 struct Node {
   NodeType type;
   int line;
+  int file;
   int is_lib;
   const char *doc;
   int doc_length;
@@ -172,11 +173,27 @@ static const char *node_names[] = {
   [NODE_INDEX]     = "index",
 };
 
+const char *ast_files[1024];
+int ast_nfiles;
+int ast_cur_file;
+
+int ast_add_file(const char *name) {
+  if (ast_nfiles == 0) { ast_nfiles = 1; }
+  if (ast_nfiles == 1024) { return 0; }
+  ast_files[ast_nfiles] = strdup(name);
+  return ast_nfiles++;
+}
+
+const char* ast_file_of(const Node *n, const char *fallback) {
+  return n && n->file > 0 && n->file < ast_nfiles ? ast_files[n->file] : fallback;
+}
+
 Node* node_new(Arena *a, NodeType type, int line) {
   Node *n = arena_alloc(a, sizeof(Node), ARENA_ALIGN);
   memset(n, 0, sizeof(Node));
   n->type = type;
   n->line = line;
+  n->file = ast_cur_file;
   return n;
 }
 

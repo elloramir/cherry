@@ -204,7 +204,7 @@ static void sema_error(Sema *s, Node *n, const char *fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(msg, sizeof(msg), fmt, ap);
   va_end(ap);
-  fprintf(stderr, "%s:%d: error: %s\n", s->filename, n ? n->line : 0, msg);
+  fprintf(stderr, "%s:%d: error: %s\n", ast_file_of(n, s->filename), n ? n->line : 0, msg);
   s->errors++;
 }
 
