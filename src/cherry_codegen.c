@@ -38,8 +38,8 @@ typedef struct Cherry_Target {
 #define CG_CELL_CLASS_ID 0x3FFFFFF1
 #define CG_CELL_VALUE 12
 #define CG_DATA_BASE  0x200
-/* Pointers to locals are held while an expression is generated, and writing a body at a call adds locals: the array must not move then. */
-#define CG_LOCALS_MIN 4096
+/* Pointers to locals are held while an expression is generated, and writing a body at a call adds locals: the array never moves. */
+#define CG_LOCALS_MAX 8192
 
 typedef struct CGLocal {
   String name;
@@ -456,12 +456,20 @@ static int cg_assigned_once(Node *body, String name) {
   return probe.size != 0;
 }
 
+static void cg_locals_room(Codegen *cg) {
+  if (!cg->locals) {
+    cg->clocals = CG_LOCALS_MAX;
+    cg->locals = malloc(sizeof(CGLocal) * (size_t) cg->clocals);
+  }
+  if (cg->nlocals == cg->clocals) {
+    fprintf(stderr, "%s: error: too many variables in one function\n", cg->filename);
+    exit(EXIT_FAILURE);
+  }
+}
+
 static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_ref, Type *type) {
   int index;
-  if (cg->nlocals == cg->clocals) {
-    cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
-    cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
-  }
+  cg_locals_room(cg);
   index = wasm_add_local(cg->cur, wtype);
   index += cg->nparams;
   cg->locals[cg->nlocals].name = name;
@@ -482,10 +490,7 @@ static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_re
 /* A variable that lives in a wasm local that already exists (a parameter of a body written at a call). */
 static void cg_add_local_at(Codegen *cg, String name, unsigned char wtype, int is_ref, Type *type, int index) {
   CGLocal *l;
-  if (cg->nlocals == cg->clocals) {
-    cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
-    cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
-  }
+  cg_locals_room(cg);
   l = &cg->locals[cg->nlocals++];
   memset(l, 0, sizeof *l);
   l->name = name;
@@ -4843,10 +4848,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
           alias.is_cell = 0;
           alias.owns_cell = 0;
           alias.type = ctp;
-          if (cg->nlocals == cg->clocals) {
-            cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
-            cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
-          }
+          cg_locals_room(cg);
           cg->locals[cg->nlocals++] = alias;
           cv = &cg->locals[cg->nlocals - 1];
         }
@@ -5700,10 +5702,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
   cg->cur_ret_wtype = result;
   cg->cur_is_closure = 0;
   if (has_this) {
-    if (cg->nlocals == cg->clocals) {
-      cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
-      cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
-    }
+    cg_locals_room(cg);
     cg->locals[cg->nlocals].name = GetStr("this");
     cg->locals[cg->nlocals].index = 0;
     cg->locals[cg->nlocals].wtype = cg_this_wtype(owner);
@@ -5721,10 +5720,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
   for (i = 0; i < fn->as.function.params.count; i++) {
     Node *p = fn->as.function.params.items[i];
     Type *pt = (Type*) p->stype;
-    if (cg->nlocals == cg->clocals) {
-      cg->clocals = cg->clocals ? cg->clocals * 2 : CG_LOCALS_MIN;
-      cg->locals = realloc(cg->locals, sizeof(CGLocal) * (size_t) cg->clocals);
-    }
+    cg_locals_room(cg);
     cg->locals[cg->nlocals].name = p->as.param.name;
     cg->locals[cg->nlocals].index = i + (has_this ? 1 : 0);
     cg->locals[cg->nlocals].wtype = params[i + (has_this ? 1 : 0)];
