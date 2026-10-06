@@ -1072,7 +1072,43 @@ static void cg_inline_unretain(Codegen *cg) {
 
 /* gcAlloc with the small-block free list handled in place; anything else calls the lib. */
 static void cg_hook_plain(Codegen *cg, int id);
+/* An allocation of a size known when compiling (an object, a box, a closure): the free list of that size class is taken at once. */
+static void cg_inline_alloc_dyn(Codegen *cg);
+
 static void cg_inline_alloc(Codegen *cg) {
+  int size, need, slot, off;
+  if (!(cg_last_ins(cg, LI_CONST) && cg->cur->code.p[cg->li_pos] == 0x41)) { cg_inline_alloc_dyn(cg); return; }
+  size = cg->li_idx;
+  need = (size + 15) & -8;
+  if (size < 0 || need > 256) { cg_inline_alloc_dyn(cg); return; }
+  cg->cur->code.len = (size_t) cg->li_pos;
+  cg->li_kind = LI_NONE;
+  slot = 16 + (need >> 3) * 4;
+  cg_i32(cg, slot); cg_load(cg, 0x28, 0, 2); cg_set(cg, SCR(cg, hk_b, WASM_I32));
+  cg_get(cg, SCR(cg, hk_b, WASM_I32));
+  cg_if_begin(cg);
+  cg->cur->code.p[cg->cur->code.len - 1] = WASM_I32;
+  cg_i32(cg, slot); cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_load(cg, 0x28, 4, 2); cg_store(cg, 0x36, 0, 2);
+  cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, (int) 0x80000000u); cg_store(cg, 0x36, 4, 2);
+  cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, 8); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_res, WASM_I32));
+  if (size <= 96) {
+    for (off = 0; off < size; off += 8) {
+      cg_get(cg, SCR(cg, hk_res, WASM_I32));
+      cg_op(cg, 0x42); cg_op(cg, 0x00);
+      cg_store(cg, 0x37, off, 3);
+    }
+  } else {
+    cg_get(cg, SCR(cg, hk_res, WASM_I32)); cg_i32(cg, 0); cg_i32(cg, size);
+    cg_op(cg, 0xFC); cg_op(cg, 0x0B); cg_op(cg, 0x00);
+  }
+  cg_get(cg, SCR(cg, hk_res, WASM_I32));
+  cg_op(cg, 0x05);
+  cg_i32(cg, size);
+  cg_hook_plain(cg, HOOK_ALLOC);
+  cg_block_end(cg);
+}
+
+static void cg_inline_alloc_dyn(Codegen *cg) {
   cg_set(cg, SCR(cg, hk_t, WASM_I32));
   cg_i32(cg, 0); cg_set(cg, SCR(cg, hk_res, WASM_I32));
   cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_i32(cg, 15); cg_op(cg, 0x6A); cg_i32(cg, -8); cg_op(cg, 0x71); cg_set(cg, SCR(cg, hk_n, WASM_I32));
@@ -2335,6 +2371,48 @@ static unsigned char cg_expr(Codegen *cg, Node *n) {
   return wt;
 }
 
+/* The wasm local that holds the value of `obj` when that is just a local variable (or this) that nothing in `n` can change, else -1. */
+static int cg_stable_local(Codegen *cg, Node *obj, Node *n) {
+  CGLocal *l;
+  if (!obj) { l = cg_local(cg, GetStr("this")); return l && !l->is_cell ? l->index : -1; }
+  if (obj->type == NODE_THIS) { l = cg_local(cg, GetStr("this")); return l && !l->is_cell ? l->index : -1; }
+  if (obj->type == NODE_IDENT) {
+    l = cg_local(cg, obj->as.ident.name);
+    if (l && !l->is_cell && l->wtype == WASM_I32 && cg_expr_pure(n->as.assign.value)) { return l->index; }
+  }
+  return -1;
+}
+
+/* obj.field = value, obj.field op= value for a number or a boolean field: the object is read once and the value goes straight to the store. */
+static unsigned char cg_assign_plain_field(Codegen *cg, Node *n, Node *obj, Field *f, int compound, TokenType bop) {
+  int objl = cg_stable_local(cg, obj, n);
+  unsigned char ft = wasm_type_of(f->type), wt;
+  int discard = cg->discard == n;
+  int tmp = ft == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
+  if (objl < 0) {
+    if (obj) { cg_expr(cg, obj); if (cg_needs_null_check(obj)) { cg_null_check(cg); } } else { cg_i32(cg, 0); }
+    cg_set(cg, SCR(cg, obj_tmp, WASM_I32));
+    objl = SCR(cg, obj_tmp, WASM_I32);
+  } else if (obj && obj->type != NODE_THIS && cg_needs_null_check(obj)) {
+    cg_get(cg, objl);
+    cg_null_check(cg);
+    cg_op(cg, 0x1A);
+  }
+  cg_get(cg, objl);
+  if (compound) { cg_get(cg, objl); cg_field_load(cg, f->type, 12 + f->offset); }
+  wt = cg_expr(cg, n->as.assign.value);
+  cg_combine(cg, f->type, (Type*) n->as.assign.value->stype, bop, wt, compound);
+  if (discard) {
+    cg_field_store(cg, f->type, 12 + f->offset);
+    if (ft == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); }
+  } else {
+    cg_tee(cg, tmp);
+    cg_field_store(cg, f->type, 12 + f->offset);
+    cg_get(cg, tmp);
+  }
+  return ft;
+}
+
 static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
   if (!n) { return WASM_I32; }
   switch (n->type) {
@@ -2512,6 +2590,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             cg_get(cg, tmp);
             return wasm_type_of(f->type);
           }
+          if (f && !is_ref_type(f->type) && !(f->flags & MOD_STATIC)) { return cg_assign_plain_field(cg, n, NULL, f, compound, bop); }
           if (f) {
             CGLocal *t = cg_local(cg, GetStr("this"));
             int tmp = wasm_type_of(f->type) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
@@ -2719,6 +2798,9 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           cg_field_store(cg, f->type, 12 + f->offset);
           cg_get(cg, SCR(cg, scratch2, WASM_I32));
           return wasm_type_of(f->type);
+        }
+        if (!is_ref_type(f->type) && !(f->flags & MOD_STATIC) && target->as.member.obj->type != NODE_SUPER) {
+          return cg_assign_plain_field(cg, n, target->as.member.obj, f, compound, bop);
         }
         tmp = wasm_type_of(f->type) == WASM_F64 ? SCR(cg, scratch_f, WASM_F64) : SCR(cg, scratch2, WASM_I32);
         cg_expr(cg, target->as.member.obj);
@@ -4381,7 +4463,7 @@ static int cg_expr_pure(Node *e) {
 
 static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type) {
   Node *decl = cg_func_decl(cg, fi);
-  int leaf = cg_is_leaf(decl);
+  int leaf = cg_is_leaf(decl) || fi >= CG_INTRINSIC_BASE;
   int inl = cg_try_inline_stack(cg, fi);
   if (inl) {
     if (inl == 1) { cg_i32(cg, 0); inl = WASM_I32; }
@@ -4514,6 +4596,43 @@ static int cg_inline_active(Codegen *cg, Node *decl) {
   return 0;
 }
 
+/* An argument that is a local variable, handed to a parameter that the body only reads, can be the parameter itself: nothing is copied.
+** That needs the value to need no conversion and no argument to assign the variable. */
+static int cg_no_coerce(Type *at, Type *pt) {
+  if (!at || !pt) { return 0; }
+  if (at == pt) { return 1; }
+  if (pt->kind == TYPE_NUMBER && (at->kind == TYPE_NUMBER || at->kind == TYPE_INT || at->kind == TYPE_UINT)) { return 1; }
+  if (pt->kind == at->kind && (pt->kind == TYPE_INT || pt->kind == TYPE_UINT)) { return 1; }
+  if (pt->kind == TYPE_CLASS && at->kind == TYPE_CLASS && at->info && pt->info && class_is_a(at, pt)) { return 1; }
+  return 0;
+}
+
+static int cb_writes_name(Node *n, void *ud) {
+  String *name = ud;
+  Node *t = NULL;
+  if (n->type == NODE_ASSIGN) { t = n->as.assign.target; }
+  else if (n->type == NODE_UPDATE) { t = n->as.unary.operand; }
+  if (t && t->type == NODE_IDENT && string_equal(t->as.ident.name, *name)) { name->size = 0; }
+  return 0;
+}
+
+/* Whether any of the arguments assigns the variable of that name. */
+static int cg_args_write(NodeList *args, String name) {
+  int i;
+  String probe = name;
+  for (i = 0; i < args->count; i++) { ast_walk(args->items[i], cb_writes_name, &probe); }
+  return probe.size == 0;
+}
+
+/* The wasm local of a variable that an inlined body may use in place of a copy, or -1. */
+static int cg_alias_of(Codegen *cg, Node *a, NodeList *args) {
+  CGLocal *l;
+  if (!a || a->type != NODE_IDENT) { return -1; }
+  l = cg_local(cg, a->as.ident.name);
+  if (!l || l->is_cell || cg_args_write(args, a->as.ident.name)) { return -1; }
+  return l->index;
+}
+
 /* Writes the body of `decl` here. The receiver (when the function has one) is on the stack, or taken from `recv`, or is this when both
 ** are absent. The arguments are the nodes of `args`, or already on the stack when `args` is NULL. Returns 0 when the function was not
 ** inlined (nothing emitted), 1 when it was and returns nothing, else the wasm type of the result that is left on the stack. */
@@ -4523,7 +4642,8 @@ static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, No
   int is_static = (decl->as.function.flags & MOD_STATIC) || !owner;
   int saved_nlocals = cg->nlocals, i;
   int this_local = -1;
-  int plocal[16];
+  int plocal[16], alias[16];
+  int alias_this = -1, need_null = 0;
   int void_ret = cg_ret_is_void(decl);
   unsigned char rwt = void_ret ? WASM_I32 : wasm_type_of((Type*) decl->stype);
   Type *saved_self = cg->self;
@@ -4537,14 +4657,34 @@ static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, No
     if (args->count > ps->count) { return 0; }
     for (i = args->count; i < ps->count; i++) { if (!ps->items[i]->as.param.value) { return 0; } }
   }
-  for (i = 0; i < ps->count; i++) { plocal[i] = wasm_add_local(cg->cur, wasm_type_of((Type*) ps->items[i]->stype)) + cg->nparams; }
-  if (!is_static) { this_local = wasm_add_local(cg->cur, WASM_I32) + cg->nparams; }
+  for (i = 0; i < 16; i++) { alias[i] = -1; }
+  if (args) {
+    for (i = 0; i < ps->count && i < args->count; i++) {
+      int l = cg_alias_of(cg, args->items[i], args);
+      Type *pt = (Type*) ps->items[i]->stype;
+      if (l >= 0 && cg_no_coerce((Type*) args->items[i]->stype, pt) && cg_local(cg, args->items[i]->as.ident.name)->wtype == wasm_type_of(pt)) { alias[i] = l; }
+    }
+    if (!is_static && !recv_on_stack) {
+      if (!recv || recv->type == NODE_THIS) { CGLocal *t = cg_local(cg, GetStr("this")); if (t && !t->is_cell) { alias_this = t->index; } }
+      else if (recv->type == NODE_IDENT) {
+        CGLocal *t = cg_local(cg, recv->as.ident.name);
+        if (t && !t->is_cell && t->wtype == WASM_I32 && !cg_args_write(args, recv->as.ident.name)) { alias_this = t->index; if (cg_needs_null_check(recv)) { need_null = 1; } }
+      }
+    }
+  }
+  for (i = 0; i < ps->count; i++) { plocal[i] = alias[i] >= 0 ? alias[i] : wasm_add_local(cg->cur, wasm_type_of((Type*) ps->items[i]->stype)) + cg->nparams; }
+  if (!is_static) { this_local = alias_this >= 0 ? alias_this : wasm_add_local(cg->cur, WASM_I32) + cg->nparams; }
+  if (need_null) {
+    cg_get(cg, alias_this);
+    cg_null_check(cg);
+    cg_op(cg, 0x1A);
+  }
   if (!args) {
     /* the values are on the stack, the last one on top, the receiver below them */
     for (i = ps->count - 1; i >= 0; i--) { cg_set(cg, plocal[i]); }
     if (!is_static) { cg_set(cg, this_local); }
   } else {
-    if (!is_static) {
+    if (!is_static && alias_this < 0) {
       if (recv_on_stack) { cg_set(cg, this_local); }
       else if (recv) { cg_expr(cg, recv); if (cg_needs_null_check(recv)) { cg_null_check(cg); } cg_set(cg, this_local); }
       else {
@@ -4556,6 +4696,7 @@ static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, No
     for (i = 0; i < ps->count; i++) {
       Node *p = ps->items[i];
       Type *pt = (Type*) p->stype;
+      if (alias[i] >= 0) { continue; }
       if (i < args->count) {
         cg_expr(cg, args->items[i]);
         if (pt) { cg_coerce_to(cg, (Type*) args->items[i]->stype, pt); }
@@ -4664,6 +4805,15 @@ static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method 
     result = wasm_type_from_name(m->decl->as.function.rettype);
   }
   ti = cg_sig(cg, params, np, has_result, result);
+  if (!cg->no_devirt && !(m->flags & (MOD_GET | MOD_SET)) && !cg_overridden(cg, m) && cg_inlinable(m->decl) &&
+      !(m->owner && (m->owner->value_of || m->owner->info->is_interface)) && !string_equal(m->decl->as.function.name, m->owner->name)) {
+    int inl = cg_inline(cg, m->owner, m->decl, 0, obj, args);
+    if (inl) {
+      if (inl == 1) { cg_i32(cg, 0); inl = WASM_I32; }
+      cg->check_pos = (int) cg->cur->code.len;
+      return (unsigned char) inl;
+    }
+  }
   if (obj) {
     cg_expr(cg, obj);
     if (cg_needs_null_check(obj)) { cg_null_check(cg); }
@@ -4678,8 +4828,8 @@ static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method 
     {
       int inl = cg_try_inline_stack(cg, cg_func_index(cg, m->owner, m->name));
       if (inl) {
+        if (inl == 1) { cg_i32(cg, 0); inl = WASM_I32; }
         cg->check_pos = (int) cg->cur->code.len;
-        if (inl == 1) { cg_i32(cg, 0); return WASM_I32; }
         return (unsigned char) inl;
       }
     }
