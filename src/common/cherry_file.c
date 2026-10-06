@@ -35,9 +35,9 @@ char* file_read(const char *path, size_t *size) {
   fseek(fp, 0, SEEK_END);
   sz = ftell(fp);
   fseek(fp, 0, SEEK_SET);
-  buf = malloc((size_t) sz + 1);
+  buf = sz < 0 ? NULL : malloc((size_t) sz + 1);
+  if (buf && fread(buf, 1, (size_t) sz, fp) != (size_t) sz) { free(buf); buf = NULL; }
   if (buf) {
-    fread(buf, 1, (size_t) sz, fp);
     buf[sz] = '\0';
     *size = (size_t) sz;
   }
@@ -74,7 +74,7 @@ int file_names(const char *dir, int (*keep)(const char *name), char ***names) {
     (*names)[n++] = strdup(e->d_name);
   }
   closedir(d);
-  qsort(*names, (size_t) n, sizeof(char*), file_cmp);
+  if (n > 1) { qsort(*names, (size_t) n, sizeof(char*), file_cmp); }
   return n;
 }
 
