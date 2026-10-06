@@ -3172,6 +3172,20 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           return WASM_I32;
         }
         if (fi < 0) { cg_error(cg, n, "index assignment requires a set method"); cg_i32(cg, 0); return WASM_I32; }
+        if (!compound && cg->discard == n && sm && sm->decl && sm->owner && !sm->owner->value_of && sm->owner->info &&
+            !sm->owner->info->is_interface && !cg->no_devirt && !(sm->flags & MOD_STATIC) && target->as.index.obj->type != NODE_SUPER &&
+            !cg_decl_overridden(cg, sm->owner, sm->decl)) {
+          NodeList two = {0};
+          int inl;
+          nodelist_push(cg->arena, &two, target->as.index.index);
+          nodelist_push(cg->arena, &two, n->as.assign.value);
+          inl = cg_inline(cg, sm->owner, sm->decl, 0, target->as.index.obj, &two);
+          if (inl) {
+            if (inl == 1) { cg_i32(cg, 0); }
+            cg->check_pos = (int) cg->cur->code.len;
+            return inl == 1 ? WASM_I32 : (unsigned char) inl;
+          }
+        }
         if (compound) {
           Method *gm = class_find_method(ot, GetStr("__get"));
           int gi = cg_func_index(cg, ot, GetStr("__get"));
@@ -3776,6 +3790,38 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         else { cg_load(cg, 0x28, 0, 2); }
         cg->check_pos = (int) cg->cur->code.len;
         return wt;
+      }
+      if (callee->type == NODE_IDENT &&
+          string_equal_cstr(callee->as.ident.name, "__replace_t")) {
+        /* the cell at the address takes the value: a reference is kept, the one it replaces is let go */
+        Node *va = n->as.call.args.items[1];
+        Type *vty = (Type*) va->stype;
+        unsigned char vt = wasm_type_of(vty);
+        cg_expr_i(cg, n->as.call.args.items[0]);
+        if (is_ref_type(vty)) {
+          int ta = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          int tv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          int to = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          cg_set(cg, ta);
+          cg_expr(cg, va);
+          cg_set(cg, tv);
+          cg_get(cg, ta);
+          cg_load(cg, 0x28, 0, 2);
+          cg_set(cg, to);
+          cg_get(cg, ta);
+          cg_get(cg, tv);
+          cg_retain(cg);
+          cg_store(cg, 0x36, 0, 2);
+          cg_get(cg, to);
+          cg_release_value(cg, vty);
+        } else {
+          cg_expr(cg, va);
+          if (vt == WASM_F64) { cg_store(cg, 0x39, 0, 3); }
+          else { cg_store(cg, 0x36, 0, 2); }
+        }
+        cg_i32(cg, 0);
+        cg->check_pos = (int) cg->cur->code.len;
+        return WASM_I32;
       }
       if (callee->type == NODE_IDENT &&
           string_equal_cstr(callee->as.ident.name, "__cell_store")) {

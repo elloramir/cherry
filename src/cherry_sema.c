@@ -2395,7 +2395,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         return string_equal_cstr(n->as.call.callee->as.ident.name, "__retain_t") ? at : &t_void;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
-          string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_store")) {
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_store") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__replace_t"))) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_void;
       }

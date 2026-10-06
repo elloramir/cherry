@@ -111,9 +111,7 @@ package {
 
     public function __set(index:int, value:T):void {
       check(index);
-      var old:T = __cell_load(data + index * 8);
-      __cell_store(data + index * 8, __retain_t(value));
-      __release_t(old);
+      __replace_t(data + index * 8, value);
     }
 
     /** Removes and returns the last element. */
