@@ -221,14 +221,14 @@ package {
 
   /** key in x */
   public function __dynIn(o:*, key:*):Boolean {
-    if (o is Array) { var a:Array = o; var i:int = key; return i >= 0 && i < a.length; }
+    if (o is Array) { var a:Array = o; var i:int = key; return (i >= 0 && i < a.length) || a.__hasNegative(i); }
     if (o is Dictionary) { var d:Dictionary = o; return d.has(key); }
     return __hasOwn(o, key);
   }
 
   /** delete x[key] */
   public function __dynDelete(o:*, key:*):Boolean {
-    if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, undefined); } return true; }
+    if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, undefined); } if (i < 0) { var nb:PropertyBag = bagOf(a, false); if (nb != null) { nb.remove(String(i)); } } return true; }
     if (o is Dictionary) { var d:Dictionary = o; d.remove(key); return true; }
     if (sealed(o) || hasField(o, String(key))) { return false; }
     var bag:PropertyBag = bagOf(o, false);

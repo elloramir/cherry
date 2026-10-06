@@ -98,8 +98,24 @@ package {
     }
 
     public function __get(index:int):* {
-      if (uint(index) >= uint(length)) { return undefined; }
+      if (uint(index) >= uint(length)) { return getOut(index); }
       return mem_load_ptr(data + index * 8);
+    }
+
+    private function getOut(index:int):* {
+      if (index < 0) {
+        var bag:PropertyBag = bagOf(this, false);
+        if (bag != null) {
+          var at:int = bag.find(String(index));
+          if (at >= 0) { return bag.valueAt(at); }
+        }
+      }
+      return undefined;
+    }
+
+    public function __hasNegative(index:int):Boolean {
+      var bag:PropertyBag = bagOf(this, false);
+      return bag != null && index < 0 && bag.has(String(index));
     }
 
     /** a[index] = value: a slot that exists is replaced in place, the rest goes through setSlow. */
@@ -131,12 +147,16 @@ package {
       if (uint(index) < uint(length)) {
         p =mem_load_i32(data + index * 8);
         if (p != 0 && mem_load_i32(p) == 1112496177 && mem_load_i32(p + 4) <= 1) { return mem_load_f64(p + 8); }
+      } else {
+        var v:* = getOut(index);
+        var n:Number = v;
+        return n;
       }
       return anyToNumber(p);
     }
 
     private function setSlow(index:int, value:*):void {
-      if (index < 0) { throw new RangeError("index " + index + " is negative"); }
+      if (index < 0) { bagOf(this, true).set(String(index), value); return; }
       while (length <= index) { pushHole(); }
       var old:* = mem_load_ptr(data + index * 8);
       mem_store_ptr(data + index * 8, gc_retain_ref(value));
