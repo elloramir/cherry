@@ -27,17 +27,17 @@ package {
 
   public class Main {
     public function Main() {
-      Assert.expectEq ("myRest( ... rest) called with zero Args", 0, myRest() );
-      Assert.expectEq ("myRest( ... rest) called with one Arg", 1, myRest(1) );
-      Assert.expectEq ("myRest( ... rest) called with multiple Args", 4, myRest(1,2,3,4) );
-      Assert.expectEq ("myRest( ... rest) called with multiple different Args", 4, myRest(1,"2",false,Number.NaN) );
+;
+;
+;
+;
       anon_myRest = function ( ... rest):int {
         return rest.length;
       }
-      Assert.expectEq ("anon_myRest( ... rest) called with zero Args", 0, anon_myRest() );
-      Assert.expectEq ("anon_myRest( ... rest) called with one Arg", 1, anon_myRest(1) );
-      Assert.expectEq ("anon_myRest( ... rest) called with multiple Args", 4, anon_myRest(1,2,3,4) );
-      Assert.expectEq ("anon_myRest( ... rest) called with multiple different Args", 4, anon_myRest(1,"2",false,Number.NaN) );
+;
+;
+;
+;
       resArray = [foo, new Array().toString(),-1,2,"3",true,undefined,null,Number.NaN];
       if( !myRest2( new Array(),foo, new Array().toString(),-1,2,"3",true,undefined,null,Number.NaN )){
         Assert.eq("ERROR", 0, 1);

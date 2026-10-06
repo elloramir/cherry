@@ -7,7 +7,7 @@ package GetSetExtendedOverride {
 
   internal class GetSetPrivateInternal {
 
-    private var _nt = "no type";
+    private var _nt:* = "no type";
     private var _x:Array = [1,2,3];
     private var _y:int = -10;
     private var _b:Boolean = true;
@@ -81,10 +81,10 @@ package GetSetExtendedOverride {
       return gfg1;
     }
 
-    private var _nosetter = "FAILED";
+    private var _nosetter:* = "FAILED";
     public function get noSetter():*{ return _nosetter; }
 
-    private var _nogetter = "FAILED";
+    private var _nogetter:* = "FAILED";
     public function set noGetter(s:*){ _nogetter = s; }
 
   }
@@ -107,13 +107,13 @@ package GetSetExtendedOverride {
       return super.y;
     }
 
-    private var _z = "FAILED";
+    private var _z:* = "FAILED";
     public function set childZ(p:String){
       _z = string;
     }
     public function get childZ():*{ return _z; }
 
-    private var _w = "FAILED";
+    private var _w:* = "FAILED";
     public function set childW(p:String){
       _w = string = p;
     }
@@ -129,7 +129,7 @@ package {
 
   public class Main {
     public function Main() {
-      var OBJ = new GetSetPrivate();
+      var OBJ:* = new GetSetPrivate();
       Assert.eq("Get private var:int", -10, OBJ.y);
       Assert.eq("Set private var:int", -99, (OBJ.y = 23334, OBJ.y));
       Assert.eq("Get private var:Array", "7,8,9", OBJ.x.toString());
@@ -141,7 +141,7 @@ package {
       Assert.eq("Get private var:String", "myString", OBJ.string);
       Assert.eq("Set private var:String", "new string", (OBJ.string = "new string", OBJ.string));
       try{
-        var res = "not run";
+        var res:* = "not run";
         OBJ._x = 4;
         res = "no exception";
       } catch (e1) {
@@ -150,7 +150,7 @@ package {
         Assert.eq("Access private var:Array", "exception", res);
       }
       try{
-        var res = "not run";
+        var res:* = "not run";
         OBJ._y = 4;
         res = "no exception";
       } catch (e2) {
@@ -159,7 +159,7 @@ package {
         Assert.eq("Access private var:int", "exception", res);
       }
       try{
-        var res = "not run";
+        var res:* = "not run";
         OBJ._b = 4;
         res = "no exception";
       } catch (e3) {
@@ -168,7 +168,7 @@ package {
         Assert.eq("Access private var:Boolean", "exception", res);
       }
       try{
-        var res = "not run";
+        var res:* = "not run";
         OBJ._u = 4;
         res = "no exception";
       } catch (e4) {
@@ -177,7 +177,7 @@ package {
         Assert.eq("Access private var:uint", "exception", res);
       }
       try{
-        var res = "not run";
+        var res:* = "not run";
         OBJ._s = 4;
         res = "no exception";
       } catch (e5) {
@@ -196,7 +196,7 @@ package {
       Assert.eq("Call getter from getter", "PASSED", OBJ.gfg1);
       Assert.eq("Call getter from getter", "PASSED", OBJ.gfg2);
       try{
-        var res = "not run";
+        var res:* = "not run";
         OBJ.noSetter = "test";
         res = "no exception";
       } catch (e6) {
@@ -205,7 +205,7 @@ package {
         Assert.eq("call undefined setter", "exception", res);
       }
       try{
-        var res = "not run";
+        var res:* = "not run";
         OBJ.noGetter;
         res = "no exception";
       } catch (e7) {

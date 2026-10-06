@@ -165,6 +165,7 @@ typedef struct Sema {
   int in_ctor;
   int in_assign_target;
   int ambiguous;
+  int quiet;
   PendingInst *pending;
   int npending;
   int cpending;
@@ -187,12 +188,17 @@ static Type t_any     = { TYPE_ANY,      GetStr("*"), NULL };
 
 static Type* sema_expr(Sema *s, Node *n);
 static Type* sema_expr_impl(Sema *s, Node *n);
+
+static int simple_ref(Node *n) {
+  return n->type == NODE_IDENT || n->type == NODE_THIS || (n->type == NODE_MEMBER && simple_ref(n->as.member.obj));
+}
 static void sema_stmt(Sema *s, Node *n);
 static void sema_decl(Sema *s, Node *n);
 
 static void sema_error(Sema *s, Node *n, const char *fmt, ...) {
   va_list ap;
   char msg[256];
+  if (s->quiet) { return; }
   va_start(ap, fmt);
   vsnprintf(msg, sizeof(msg), fmt, ap);
   va_end(ap);
@@ -908,12 +914,16 @@ static void check_access(Sema *s, Node *at, String name, Type *owner, int flags)
 }
 
 /* A member reached through a class name must be static, through an instance must not be. */
-static void check_static_use(Sema *s, Node *at, String name, int flags, int via_class) {
+static void check_static_use(Sema *s, Node *at, String name, int flags, int via_class, Type *owner) {
   int is_static = (flags & MOD_STATIC) != 0;
   if (via_class && !is_static) {
     sema_error(s, at, "'%s' is an instance member and cannot be used through the class", name.c_str);
-  } else if (!via_class && is_static) {
-    sema_error(s, at, "'%s' is static and must be used through the class", name.c_str);
+  } else if (!via_class && is_static && at->type == NODE_MEMBER && owner) {
+    /* a static member reached through an instance is the one of its class */
+    Node *cls = node_new(s->arena, NODE_IDENT, at->line);
+    cls->as.ident.name = type_fullname(owner);
+    cls->stype = owner;
+    at->as.member.obj = cls;
   }
 }
 
@@ -1062,7 +1072,7 @@ static String name_of(const char *p) {
 static void declare_builtins(Sema *s) {
   declare(s, name_of("NaN"), SYM_CONST, &t_number, NULL, 0);
   declare(s, name_of("Infinity"), SYM_CONST, &t_number, NULL, 0);
-  declare(s, name_of("undefined"), SYM_CONST, &t_unknown, NULL, 0);
+  declare(s, name_of("undefined"), SYM_CONST, &t_any, NULL, 0);
   declare(s, name_of("arguments"), SYM_VAR, &t_array, NULL, 0);
 }
 
@@ -1170,7 +1180,7 @@ static void sema_var(Sema *s, Node *n) {
           init->name.c_str, t->name.c_str);
       }
     }
-    if (!d->as.vardecl.type.size) { t = init ? init : &t_unknown; }
+    if (!d->as.vardecl.type.size) { t = init ? init : &t_any; }
     if (!d->as.vardecl.type.size && s->self && s->fn_depth == 0) {
       Field *cf = class_find_field(s->self, d->as.vardecl.name);
       if (cf) { t = cf->type; }
@@ -1214,6 +1224,13 @@ static Method* class_find_method(Type *ct, String name) {
     if (string_equal(ci->methods[i].name, name)) { return &ci->methods[i]; }
   }
   if (ci->super) { return class_find_method(ci->super, name); }
+  if (ci->is_interface) {
+    int k;
+    for (k = 0; k < ci->iface_count; k++) {
+      Method *m = ci->ifaces[k] != ct ? class_find_method(ci->ifaces[k], name) : NULL;
+      if (m && m->owner != g_object_type) { return m; }
+    }
+  }
   if (ci->is_interface && g_object_type && ct != g_object_type) { return class_find_method(g_object_type, name); }
   return NULL;
 }
@@ -1447,7 +1464,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
           fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
           fld->init = d->as.vardecl.init;
             fld->decl = d;
-          if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
+          if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init && ft->kind != TYPE_ANY) {
             Node *iv = d->as.vardecl.init;
             if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
             else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
@@ -1906,6 +1923,14 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (!look) { look = o; }
       check_qualifier(s, n, n->as.member.name);
       n->as.member.name = resolve_member(s, look, n->as.member.name);
+      if (look && look->kind == TYPE_ANY && ns_split(n->as.member.name) >= 0) {
+        /* on an untyped value an interface-qualified name is the plain name (the call is looked up by name at run time) */
+        int d = ns_split(n->as.member.name);
+        String q = string_from_parts(n->as.member.name.c_str, (size_t) d);
+        if (!ns_declared(s, q)) {
+          n->as.member.name = string_from_parts(n->as.member.name.c_str + d + 2, n->as.member.name.size - (size_t) d - 2);
+        }
+      }
       if (o->kind == TYPE_ANY && in_callee &&
           (string_equal_cstr(n->as.member.name, "call") || string_equal_cstr(n->as.member.name, "apply"))) {
         return &t_any;
@@ -1913,14 +1938,14 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       via_class = is_class_ref(s, n->as.member.obj);
       f = class_find_field(o, n->as.member.name);
       if (f) {
-        check_static_use(s, n, n->as.member.name, f->flags, via_class);
+        check_static_use(s, n, n->as.member.name, f->flags, via_class, f->owner);
         check_access(s, n, n->as.member.name, f->owner, f->flags);
         return f->type;
       }
       {
         Method *g = class_find_accessor(look, n->as.member.name, MOD_GET);
         if (g) {
-          check_static_use(s, n, n->as.member.name, g->flags, via_class);
+          check_static_use(s, n, n->as.member.name, g->flags, via_class, g->owner);
           check_access(s, n, n->as.member.name, g->owner, g->flags);
           return g->type;
         }
@@ -1934,7 +1959,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         Method *m = class_find_method(look, n->as.member.name);
         if (m) {
           if (!(look->kind == TYPE_CLASS && m->owner == g_object_type)) {
-            check_static_use(s, n, n->as.member.name, m->flags, via_class);
+            check_static_use(s, n, n->as.member.name, m->flags, via_class, m->owner);
           }
           check_access(s, n, n->as.member.name, m->owner, m->flags);
           return in_callee ? m->type : &t_func;
@@ -1963,6 +1988,76 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_CALL: {
       Type *t;
       Node *decl = NULL;
+      if (n->as.call.callee->type == NODE_IDENT &&
+          (!lookup(s, n->as.call.callee->as.ident.name) || lookup(s, n->as.call.callee->as.ident.name)->kind == SYM_CLASS)) {
+        /* calling an error class as a function builds an error, as `new` does */
+        static const char *const errors[] = { "Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError",
+          "ArgumentError", "SecurityError", "VerifyError", "DefinitionError", "UninitializedError" };
+        size_t k;
+        for (k = 0; k < sizeof errors / sizeof *errors; k++) {
+          if (string_equal_cstr(n->as.call.callee->as.ident.name, errors[k])) {
+            NodeList args = n->as.call.args;
+            Node *callee = n->as.call.callee;
+            n->type = NODE_NEW;
+            n->as.new_.callee = callee;
+            n->as.new_.args = args;
+            return sema_expr_impl(s, n);
+          }
+        }
+      }
+      if (n->as.call.callee->type == NODE_MEMBER && !n->dyn && simple_ref(n->as.call.callee->as.member.obj) &&
+          !(n->as.call.args.count == 0 && string_equal_cstr(n->as.call.callee->as.member.name, "toString"))) {
+        /* A method called on an untyped value that may hold a string, a number or a boolean (which have no vtable): the value is
+           tested and the call goes to the method of that type; any other value is called as before. */
+        Node *obj = n->as.call.callee->as.member.obj;
+        Type *ot;
+        s->quiet++;
+        ot = sema_expr(s, obj);
+        s->quiet--;
+        if (ot && ot->kind == TYPE_ANY) {
+          static const char *const kinds[] = { "String", "Number", "Boolean" };
+          String name = n->as.call.callee->as.member.name;
+          Node *orig = arena_alloc_t(s->arena, Node);
+          Node *result = orig;
+          int k;
+          *orig = *n;
+          orig->dyn = 1;
+          for (k = 2; k >= 0; k--) {
+            Type *vc = value_class(s, k == 0 ? &t_string : k == 1 ? &t_number : &t_bool);
+            Method *vm = vc ? class_find_method(vc, name) : NULL;
+            NodeList *vps = vm && vm->decl ? &vm->decl->as.function.params : NULL;
+            if (vm && vm->owner == vc && vps && (vps->count >= n->as.call.args.count || (vps->count && vps->items[vps->count - 1]->as.param.rest))) {
+              Node *test = node_new(s->arena, NODE_BINARY, n->line);
+              Node *tname = node_new(s->arena, NODE_IDENT, n->line);
+              Node *conv = node_new(s->arena, NODE_CALL, n->line);
+              Node *cname = node_new(s->arena, NODE_IDENT, n->line);
+              Node *member = node_new(s->arena, NODE_MEMBER, n->line);
+              Node *call = node_new(s->arena, NODE_CALL, n->line);
+              Node *pick = node_new(s->arena, NODE_COND, n->line);
+              tname->as.ident.name = string_from_cstr(kinds[k]);
+              test->as.binary.op = TOK_IS;
+              test->as.binary.left = obj;
+              test->as.binary.right = tname;
+              cname->as.ident.name = tname->as.ident.name;
+              conv->as.call.callee = cname;
+              nodelist_push(s->arena, &conv->as.call.args, obj);
+              member->as.member.obj = conv;
+              member->as.member.name = name;
+              call->as.call.callee = member;
+              call->as.call.args = n->as.call.args;
+              call->dyn = 1;
+              pick->as.cond.cond = test;
+              pick->as.cond.then_ = call;
+              pick->as.cond.else_ = result;
+              result = pick;
+            }
+          }
+          if (result != orig) {
+            *n = *result;
+            return sema_expr_impl(s, n);
+          }
+        }
+      }
       if (n->as.call.callee->type == NODE_IDENT && n->as.call.args.count != 1 && string_equal_cstr(n->as.call.callee->as.ident.name, "Array") &&
           !(lookup(s, n->as.call.callee->as.ident.name) && lookup(s, n->as.call.callee->as.ident.name)->kind != SYM_FUNC &&
             lookup(s, n->as.call.callee->as.ident.name)->kind != SYM_CLASS)) {
@@ -2235,7 +2330,7 @@ static void structure_class(Sema *s, Node *n) {
             fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
             fld->init = d->as.vardecl.init;
             fld->decl = d;
-            if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init) {
+            if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init && ft->kind != TYPE_ANY) {
               Node *iv = d->as.vardecl.init;
               if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
               else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
@@ -2381,7 +2476,7 @@ static void sema_predeclare(Sema *s, Node *n) {
         Node *d = n->as.var.decls.items[i];
         add_pkg_def(s, d->as.vardecl.name);
         declare(s, d->as.vardecl.name, (n->as.var.flags & MOD_CONST) ? SYM_CONST : SYM_VAR,
-          d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_unknown, d, n->as.var.flags);
+          d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_any, d, n->as.var.flags);
       }
       break;
     default:

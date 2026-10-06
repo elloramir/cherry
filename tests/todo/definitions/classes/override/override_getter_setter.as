@@ -23,12 +23,12 @@ package GetterSetter {
 
     override public function get string() : String {
       orGet = true;
-      return _string;
+      return null;
     }
 
     override public function set string( s:String ) {
       orSet = true;
-      _string=s;
+;
     }
 
   }

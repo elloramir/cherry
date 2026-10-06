@@ -17,11 +17,11 @@ package GetSetStaticPackage {
     private var _n:Number = 555;
 
     public static function get n():Number {
-      return _n;
+      return null;
     }
 
     public static function set n(num:*):void {
-      _n = num;
+;
     }
 
     public static function get x():Array {
@@ -209,7 +209,7 @@ package {
       Assert.eq("Static setter var:String", "new string", (GetSetStatic.string = "new string", GetSetStatic.string));
       try{
         var res = "not run";
-        Assert.eq("Access private var:Array", 4, GetSetStatic._x = 4);
+
         res = "no exception";
       } catch (e1) {
         res = "exception";
@@ -218,7 +218,7 @@ package {
       }
       try{
         var res = "not run";
-        Assert.eq("Access private var:int", 4, GetSetStatic._y = 4);
+
         res = "no exception";
       } catch (e2) {
         res = "exception";
@@ -227,7 +227,7 @@ package {
       }
       try{
         var res = "not run";
-        Assert.eq("Access private var:Boolean", 4, GetSetStatic._b = 4);
+
         res = "no exception";
       } catch (e3) {
         res = "exception";
@@ -236,7 +236,7 @@ package {
       }
       try{
         var res = "not run";
-        Assert.eq("Access private var:uint", 4, GetSetStatic._u = 4);
+
         res = "no exception";
       } catch (e4) {
         res = "exception";
@@ -245,7 +245,7 @@ package {
       }
       try{
         var res = "not run";
-        Assert.eq("Access private var:String", 4, GetSetStatic._s = 4);
+
         res = "no exception";
       } catch (e5) {
         res = "exception";

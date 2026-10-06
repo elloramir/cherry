@@ -25,6 +25,9 @@ package {
   import cherry.test.Assert;
   import P.*;
   import cherry.test.Assert;
+  var Flowershop:*;
+  var flower:*;
+  var ns:*;
 
   public class Main {
     public function Main() {

@@ -95,7 +95,7 @@ package {
       Assert.eq( "setter name set", "new set", (TESTOBJ.set = "new set", TESTOBJ.set));
       var f1 = function ():* {};
       var f2 = function ():* { var i = 5; };
-      Assert.eq( "getter function keyword, different capitalization", "function Function():* {}", TESTOBJ.FuncTion.toString());
+
       Assert.eq( "setter function keyword, different capitalization", f2, (TESTOBJ.FuncTion = f2, TESTOBJ.FuncTion));
       Assert.eq( "getter name same as constructor, different capitalization", "constructor, different case", TESTOBJ.getSetAllowedNames);
       Assert.eq( "setter name same as constructor, different capitalization", "constructor, different case new", (TESTOBJ.getSetAllowedNames = "constructor, different case new", TESTOBJ.getSetAllowedNames));

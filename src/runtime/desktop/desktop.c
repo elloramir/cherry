@@ -224,6 +224,32 @@ static const char* host_parse_float(IM3Runtime runtime, IM3ImportContext _ctx, u
   m3ApiReturn(v);
 }
 
+/* Number(s): the whole string must be a number (surrounding white space allowed); empty is 0, "0x..." is hex, anything else NaN. */
+static const char* host_to_number(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, s);
+  const char *p;
+  char *end;
+  double v;
+  rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0); (void) _ctx; (void) _mem;
+  p = (char*) (rt.mem + s);
+  while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') { p++; }
+  if (!*p) { m3ApiReturn(0.0); }
+  if (strncmp(p, "Infinity", 8) == 0) { m3ApiReturn(1.0 / 0.0); }
+  if (strncmp(p, "+Infinity", 9) == 0) { m3ApiReturn(1.0 / 0.0); }
+  if (strncmp(p, "-Infinity", 9) == 0) { m3ApiReturn(-1.0 / 0.0); }
+  if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) {
+    v = (double) strtoull(p + 2, &end, 16);
+    if (end == p + 2) { m3ApiReturn(0.0 / 0.0); }
+  } else {
+    if (!((*p >= '0' && *p <= '9') || *p == '.' || *p == '-' || *p == '+')) { m3ApiReturn(0.0 / 0.0); }
+    v = strtod(p, &end);
+    if (end == p) { m3ApiReturn(0.0 / 0.0); }
+  }
+  while (*end == ' ' || *end == '\t' || *end == '\n' || *end == '\r') { end++; }
+  m3ApiReturn(*end ? 0.0 / 0.0 : v);
+}
+
 /* parseInt(s, radix): radix 0 (the default) means 10, or 16 after a 0x prefix; NaN without digits. */
 static const char* host_parse_int(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
@@ -283,6 +309,7 @@ static void desktop_core_link(IM3Module mod) {
     { "trace",      "v(i)",   host_trace },
     { "trace_num",  "v(F)",   host_trace_num },
     { "parseFloat", "F(i)", host_parse_float },
+    { "__toNumber", "F(i)", host_to_number },
     { "parseInt", "F(iF)", host_parse_int },
     { "date_now", "F()", host_date_now },
     { "date_tzEast", "F(F)", host_date_tzEast },

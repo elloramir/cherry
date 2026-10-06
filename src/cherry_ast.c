@@ -68,6 +68,7 @@ struct Node {
   int doc_length;
   int is_closure;
   int is_cast;
+  int dyn;
   void *stype;
   union {
     struct { NodeList body; } program;

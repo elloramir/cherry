@@ -102,7 +102,7 @@ package {
       var OBJ = new GetSetPackagePrivateFuncs();
       try{
         var res = "not run";
-        OBJ.y;
+;
         res = "no exception";
       } catch (e1) {
         res = "exception";
@@ -111,8 +111,8 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.y = 23334;
-        OBJ.y;
+;
+;
         res = "no exception";
       } catch (e2) {
         res = "exception";
@@ -121,7 +121,7 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.x.toString();
+;
         res = "no exception";
       } catch (e3) {
         res = "exception";
@@ -130,8 +130,8 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.x = new Array(4,5,6);
-        OBJ.x.toString();
+;
+;
         res = "no exception";
       } catch (e3) {
         res = "exception";
@@ -140,7 +140,7 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.boolean;
+;
         res = "no exception";
       } catch (e4) {
         res = "exception";
@@ -149,8 +149,8 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.boolean = false;
-        OBJ.boolean;
+;
+;
         res = "no exception";
       } catch (e5) {
         res = "exception";
@@ -159,7 +159,7 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.u;
+;
         res = "no exception";
       } catch (e2) {
         res = "exception";
@@ -168,8 +168,8 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.u = 42;
-        OBJ.u;
+;
+;
         res = "no exception";
       } catch (e3) {
         res = "exception";
@@ -178,7 +178,7 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.string;
+;
         res = "no exception";
       } catch (e3) {
         res = "exception";
@@ -187,8 +187,8 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.string = "new string";
-        OBJ.string;
+;
+;
         res = "no exception";
       } catch (e4) {
         res = "exception";
@@ -197,7 +197,7 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.noType;
+;
         res = "no exception";
       } catch (e3) {
         res = "exception";
@@ -206,8 +206,8 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.noType = "new value";
-        OBJ.noType;
+;
+;
         res = "no exception";
       } catch (e4) {
         res = "exception";

@@ -61,6 +61,7 @@ package {
   import P.*;
   import foo.*;
   import cherry.test.Assert;
+  var a:*;
 
   var b:*;
 

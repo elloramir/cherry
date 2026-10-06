@@ -101,6 +101,8 @@ package {
   import cherry.test.Assert;
   import DefClassImpInternalInt.*;
   import cherry.test.Assert;
+  var deffunc:*;
+  var nsFunc:*;
 
   public class Main {
     public function Main() {

@@ -26,6 +26,7 @@ package {
   import cherry.test.Assert;
   import ns.*;
   import cherry.test.Assert;
+  var N1:*;
 
   public class Main {
     public function Main() {

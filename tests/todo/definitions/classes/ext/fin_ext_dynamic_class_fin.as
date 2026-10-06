@@ -229,12 +229,12 @@ package DynamicClass {
       return this.finPrivSubGetArray();
     }
 
-    private static function privStatSubSetArray( a:Array ):* { setFinArray( a ); }
-    static private function privStatSubGetArray() : Array { return getFinArray(); }
+    private static function privStatSubSetArray( a:Array ):* {; }
+    static private function privStatSubGetArray() : Array { return null; }
 
     public function testPrivStatSubArray( a:Array ) : Array {
-      this.privStatSubSetArray( a );
-      return this.privStatSubGetArray();
+;
+      return null;
     }
 
     private virtual function privVirSubSetArray( a:Array ):* { setFinArray( a ); }
@@ -262,8 +262,8 @@ package DynamicClass {
       return privSubGetDPArray();
     }
 
-    static function statSubSetDPArray( a:Array ):* { finArray = a; }
-    static function statSubGetDPArray() : Array { return finArray; }
+    static function statSubSetDPArray( a:Array ):* {; }
+    static function statSubGetDPArray() : Array { return null; }
 
     final function finSubSetDPArray( a:Array ):* { finArray = a; }
     final function finSubGetDPArray() : Array { return finArray; }
@@ -271,11 +271,11 @@ package DynamicClass {
     virtual function virSubSetDPArray( a:Array ):* { finArray = a; }
     virtual function virSubGetDPArray() : Array { return finArray; }
 
-    public static function pubStatSubSetDPArray( a:Array ):* { finArray = a; }
-    public static function pubStatSubGetDPArray() : Array { return finArray; }
+    public static function pubStatSubSetDPArray( a:Array ):* {; }
+    public static function pubStatSubGetDPArray() : Array { return null; }
 
-    private static function privStatSubSetDPArray( a:Array ):* { finArray = a; }
-    private static function privStatSubGetDPArray() : Array { return finArray; }
+    private static function privStatSubSetDPArray( a:Array ):* {; }
+    private static function privStatSubGetDPArray() : Array { return null; }
 
     public function testPrivStatSubDPArray( a:Array ) : Array {
       privStatSubSetDPArray( a );

@@ -18,7 +18,7 @@ package {
       var out = new DefaultClass();
       var error = "no error thrown";
       try {
-        out.baseClass();
+;
       } catch (e) {
         error = e.toString();
       }

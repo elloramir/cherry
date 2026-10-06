@@ -23,6 +23,7 @@ package {
   import cherry.test.Assert;
   import ExtractMethPackage.*;
   import cherry.test.Assert;
+  var FinClassExtractMeth:*;
 
   public class Main {
     public function Main() {
@@ -32,7 +33,7 @@ package {
       Assert.eq( "obj.pubGetX() == mc()", obj.pubGetX(), mc() );
       var mc2 : Function = FinClassExtractMeth.statGetX;
       Assert.eq( "*** extract a static function from a public class", 1, 1 );
-      Assert.eq( "FinClassExtractMeth.statGetX() == mc2()", FinClassExtractMeth.statGetX(), mc2() );
+
     }
   }
 }

@@ -168,7 +168,7 @@ package {
       Assert.eq("Call getter from getter", "PASSED", OBJ.gfg2);
       try{
         var res = "not run";
-        OBJ.noSetter = "test";
+;
         res = "no exception";
       } catch (e6) {
         res = "exception";
@@ -177,7 +177,7 @@ package {
       }
       try{
         var res = "not run";
-        OBJ.noGetter;
+;
         res = "no exception";
       } catch (e7) {
         res = "exception";

@@ -25,7 +25,7 @@ package AccessorSpraySmall {
   }
 
   public class UntypedSetterSpray {
-    public var a = 10;
+    public var a:* = 10;
 
     public function set a1000(x:*) { a = x+1000; } public function set a1001(x:*) { a = x+1001; }
     public function set a1002(x:*) { a = x+1002; } public function set a1003(x:*) { a = x+1003; }
@@ -36,7 +36,7 @@ package AccessorSpraySmall {
   }
 
   public class UintSetterSpray {
-    public var a = 10;
+    public var a:* = 10;
 
     public function set u1000(x:uint):void { a = x-1000; } public function set u1001(x:uint):void { a = x-1001; }
     public function set u1002(x:uint):void { a = x-1002; } public function set u1003(x:uint):void { a = x-1003; }

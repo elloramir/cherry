@@ -21,7 +21,7 @@ package P{
   use namespace n1;
   var c:Child = new Child();
 
-  Assert.eq( "Access child's method overriding parent's method which are in namespace n1" , "child meth", c.meth());
+
 
 }
 
@@ -30,6 +30,7 @@ package {
 
   public class Main {
     public function Main() {
+      Assert.eq( "Access child's method overriding parent's method which are in namespace n1" , "child meth", c.meth());
     }
   }
 }

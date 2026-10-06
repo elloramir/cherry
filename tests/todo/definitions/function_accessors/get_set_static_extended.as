@@ -17,11 +17,11 @@ package GetSetStaticExtended {
     private var _n:Number = 555;
 
     public static function get n():Number {
-      return _n;
+      return null;
     }
 
     public static function set n(num:*):void {
-      _n = num;
+;
     }
 
     public static function get x():Array {

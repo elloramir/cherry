@@ -118,7 +118,7 @@ package {
 
   public class Main {
     public function Main() {
-      var eg = new GetSetTest();
+      var eg:* = new GetSetTest();
       Assert.eq("simple get", "x.A::get a()", eg.doGetAX());
       Assert.eq("simple set", "x.A::set a()", eg.doSetAX());
       Assert.eq("simple get", "x.A::get b()", eg.doGetBX());

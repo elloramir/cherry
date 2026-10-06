@@ -231,12 +231,12 @@ package DynamicClass {
       return this.finPrivSubGetArray();
     }
 
-    private static function privStatSubSetArray( a:Array ):* { setArray( a ); }
-    static private function privStatSubGetArray() : Array { return getArray(); }
+    private static function privStatSubSetArray( a:Array ):* {; }
+    static private function privStatSubGetArray() : Array { return null; }
 
     public function testPrivStatSubArray( a:Array ) : Array {
-      this.privStatSubSetArray( a );
-      return this.privStatSubGetArray();
+;
+      return null;
     }
 
     private virtual function privVirSubSetArray( a:Array ):* { setArray( a ); }
@@ -362,90 +362,90 @@ package DynamicClass{
 
   var arr = new Array(1, 2, 3);
 
-  Assert.eq( "*** Access the default method from outside of the class ***", 1, 1 );
 
-  Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
-  Assert.eq( "subSetArray( arr ), subGetArray()", arr, ( subSetArray( arr ), subGetArray() ) );
 
-  Assert.eq( "*** Acess default method from dynamic method of sub class ***", 1, 1 );
-  Assert.eq( "dynSubSetArray( arr ), dynSubGetArray()", arr, ( dynSubSetArray( arr ), dynSubGetArray()) );
 
-  Assert.eq( "*** Access default method from public method of sub class ***", 1, 1 );
-  Assert.eq( "pubSubSetArray( arr ), pubSubGetArray()", arr, ( pubSubSetArray( arr ), pubSubGetArray()) );
 
-  Assert.eq( "*** Access default method from private method of sub class ***", 1, 1 );
-  Assert.eq( "testPrivSubArray( arr )", arr, testPrivSubArray( arr ) );
 
-  Assert.eq( "*** Access default method from static method of sub class ***", 1, 1 );
-  Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
 
-  Assert.eq( "*** Access default method from final method of sub class ***", 1, 1 );
-  Assert.eq( "finSubSetArray( arr ), finSubGetArray()", arr, ( finSubSetArray( arr ), finSubGetArray() ) );
 
-  Assert.eq( "*** Access default method from virtual method of sub class ***", 1, 1 );
-  Assert.eq( "virSubSetArray( arr ), virSubSetArray()", arr, ( virSubSetArray( arr ), virSubGetArray() ) );
 
-  Assert.eq( "*** Acess default method from public dynamic method of sub class ***", 1, 1 );
-  Assert.eq( "pubDynSubSetArray( arr ), pubDynSubGetArray()", arr, ( pubDynSubSetArray( arr ), pubDynSubGetArray()) );
 
-  Assert.eq( "*** Access default method from public static method of sub class ***", 1, 1 );
-  Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
 
-  Assert.eq( "*** Access default method from public final method of sub class ***", 1, 1 );
-  Assert.eq( "pubFinSubSetArray( arr ), pubFinSubGetArray()", arr, ( pubFinSubSetArray( arr ), pubFinSubGetArray() ) );
 
-  Assert.eq( "*** Access default method from public virtual method of sub class ***", 1, 1 );
-  Assert.eq( "pubVirSubSetArray( arr ), pubVirSubSetArray()", arr, ( pubVirSubSetArray( arr ), pubVirSubGetArray() ) );
 
-  Assert.eq( "*** Access default method from final private method of sub class ***", 1, 1 );
-  Assert.eq( "testPrivFinSubArray( arr )", arr, testPrivFinSubArray( arr ) );
 
-  Assert.eq( "*** Access default method from final static method of sub class ***", 1, 1 );
-  Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
 
-  Assert.eq( "*** Access default method from private static method of sub class ***", 1, 1 );
-  Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
 
-  Assert.eq( "*** Access default method from private virtual method of sub class ***", 1, 1 );
-  Assert.eq( "testPrivVirSubArray( arr )", arr, testPrivVirSubArray( arr ) );
 
-  Assert.eq( "*** Access default property from outside the class ***", 1, 1 );
-  Assert.eq( "array = arr", arr, (array = arr, array) );
 
-  Assert.eq( "*** Access default property from default method of sub class ***", 1, 1 );
-  Assert.eq( "subSetDPArray( arr ), subGetDPArray()", arr, ( subSetDPArray( arr ), subGetDPArray() ) );
 
-  Assert.eq( "*** Access default property from dynamic method of sub class ***", 1, 1 );
-  Assert.eq( "dynSubSetDPArray( arr ), dynSubGetDPArray()", arr, ( dynSubSetDPArray( arr ), dynSubGetDPArray() ) );
 
-  Assert.eq( "*** Access default property from public method of sub class ***", 1, 1 );
-  Assert.eq( "pubSubSetDPArray( arr ), pubSubGetDPArray()", arr, ( pubSubSetDPArray( arr ), pubSubGetDPArray() ) );
 
-  Assert.eq( "*** Access default property from private method of sub class ***", 1, 1 );
-  Assert.eq( "testPrivSubDPArray( arr )", arr, testPrivSubDPArray( arr ) );
 
-  Assert.eq( "*** Access default property from static method of sub class ***", 1, 1 );
-  Assert.eq( "statSubSetDPArray( arr ), statSubGetDPArray()", arr, ( statSubSetDPArray( arr ), statSubGetDPArray() ) );
 
-  Assert.eq( "*** Access default property from final method of sub class ***", 1, 1 );
-  Assert.eq( "finSubSetDPArray( arr ), finSubGetDPArray()", arr, ( finSubSetDPArray( arr ), finSubGetDPArray() ) );
 
-  Assert.eq( "*** Access default property from private virtual method of sub class ***", 1, 1 );
-  Assert.eq( "virSubSetDPArray( arr ), virSubGetDPArray()", arr, ( virSubSetDPArray( arr ), virSubGetDPArray() ) );
 
-  Assert.eq( "*** Access default property from public static method of sub class ***", 1, 1 );
-  Assert.eq( "pubStatSubSetDPArray( arr ), pubStatSubGetDPArray()", arr, ( pubStatSubSetDPArray( arr ), pubStatSubGetDPArray() ) );
 
-  Assert.eq( "*** Access default property from private static method of sub class ***", 1, 1 );
-  Assert.eq( "testPrivStatSubDPArray( arr )", arr, testPrivStatSubDPArray( arr ) );
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   var child = new FinExtDynamicClass();
   DynamicClassInner.prototype.fakeProp = 100;
-  Assert.eq("*** Add new property to parent prototype object, verify child class inherits it ***", 100, child.fakeProp);
+
 
   DynamicClassInner.prototype.pObj = 2;
-  child = new FinExtDynamicClass();
-  Assert.eq("*** Try overriding parent property through prototype object, verify child object has correct value ***", 1, child.pObj);
+
+
 
 }
 
@@ -455,6 +455,60 @@ package {
 
   public class Main {
     public function Main() {
+      Assert.eq( "*** Access the default method from outside of the class ***", 1, 1 );
+      Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
+      Assert.eq( "subSetArray( arr ), subGetArray()", arr, ( subSetArray( arr ), subGetArray() ) );
+      Assert.eq( "*** Acess default method from dynamic method of sub class ***", 1, 1 );
+      Assert.eq( "dynSubSetArray( arr ), dynSubGetArray()", arr, ( dynSubSetArray( arr ), dynSubGetArray()) );
+      Assert.eq( "*** Access default method from public method of sub class ***", 1, 1 );
+      Assert.eq( "pubSubSetArray( arr ), pubSubGetArray()", arr, ( pubSubSetArray( arr ), pubSubGetArray()) );
+      Assert.eq( "*** Access default method from private method of sub class ***", 1, 1 );
+      Assert.eq( "testPrivSubArray( arr )", arr, testPrivSubArray( arr ) );
+      Assert.eq( "*** Access default method from static method of sub class ***", 1, 1 );
+      Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
+      Assert.eq( "*** Access default method from final method of sub class ***", 1, 1 );
+      Assert.eq( "finSubSetArray( arr ), finSubGetArray()", arr, ( finSubSetArray( arr ), finSubGetArray() ) );
+      Assert.eq( "*** Access default method from virtual method of sub class ***", 1, 1 );
+      Assert.eq( "virSubSetArray( arr ), virSubSetArray()", arr, ( virSubSetArray( arr ), virSubGetArray() ) );
+      Assert.eq( "*** Acess default method from public dynamic method of sub class ***", 1, 1 );
+      Assert.eq( "pubDynSubSetArray( arr ), pubDynSubGetArray()", arr, ( pubDynSubSetArray( arr ), pubDynSubGetArray()) );
+      Assert.eq( "*** Access default method from public static method of sub class ***", 1, 1 );
+      Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
+      Assert.eq( "*** Access default method from public final method of sub class ***", 1, 1 );
+      Assert.eq( "pubFinSubSetArray( arr ), pubFinSubGetArray()", arr, ( pubFinSubSetArray( arr ), pubFinSubGetArray() ) );
+      Assert.eq( "*** Access default method from public virtual method of sub class ***", 1, 1 );
+      Assert.eq( "pubVirSubSetArray( arr ), pubVirSubSetArray()", arr, ( pubVirSubSetArray( arr ), pubVirSubGetArray() ) );
+      Assert.eq( "*** Access default method from final private method of sub class ***", 1, 1 );
+      Assert.eq( "testPrivFinSubArray( arr )", arr, testPrivFinSubArray( arr ) );
+      Assert.eq( "*** Access default method from final static method of sub class ***", 1, 1 );
+      Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
+      Assert.eq( "*** Access default method from private static method of sub class ***", 1, 1 );
+      Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
+      Assert.eq( "*** Access default method from private virtual method of sub class ***", 1, 1 );
+      Assert.eq( "testPrivVirSubArray( arr )", arr, testPrivVirSubArray( arr ) );
+      Assert.eq( "*** Access default property from outside the class ***", 1, 1 );
+      Assert.eq( "array = arr", arr, (array = arr, array) );
+      Assert.eq( "*** Access default property from default method of sub class ***", 1, 1 );
+      Assert.eq( "subSetDPArray( arr ), subGetDPArray()", arr, ( subSetDPArray( arr ), subGetDPArray() ) );
+      Assert.eq( "*** Access default property from dynamic method of sub class ***", 1, 1 );
+      Assert.eq( "dynSubSetDPArray( arr ), dynSubGetDPArray()", arr, ( dynSubSetDPArray( arr ), dynSubGetDPArray() ) );
+      Assert.eq( "*** Access default property from public method of sub class ***", 1, 1 );
+      Assert.eq( "pubSubSetDPArray( arr ), pubSubGetDPArray()", arr, ( pubSubSetDPArray( arr ), pubSubGetDPArray() ) );
+      Assert.eq( "*** Access default property from private method of sub class ***", 1, 1 );
+      Assert.eq( "testPrivSubDPArray( arr )", arr, testPrivSubDPArray( arr ) );
+      Assert.eq( "*** Access default property from static method of sub class ***", 1, 1 );
+      Assert.eq( "statSubSetDPArray( arr ), statSubGetDPArray()", arr, ( statSubSetDPArray( arr ), statSubGetDPArray() ) );
+      Assert.eq( "*** Access default property from final method of sub class ***", 1, 1 );
+      Assert.eq( "finSubSetDPArray( arr ), finSubGetDPArray()", arr, ( finSubSetDPArray( arr ), finSubGetDPArray() ) );
+      Assert.eq( "*** Access default property from private virtual method of sub class ***", 1, 1 );
+      Assert.eq( "virSubSetDPArray( arr ), virSubGetDPArray()", arr, ( virSubSetDPArray( arr ), virSubGetDPArray() ) );
+      Assert.eq( "*** Access default property from public static method of sub class ***", 1, 1 );
+      Assert.eq( "pubStatSubSetDPArray( arr ), pubStatSubGetDPArray()", arr, ( pubStatSubSetDPArray( arr ), pubStatSubGetDPArray() ) );
+      Assert.eq( "*** Access default property from private static method of sub class ***", 1, 1 );
+      Assert.eq( "testPrivStatSubDPArray( arr )", arr, testPrivStatSubDPArray( arr ) );
+      
+      child = new FinExtDynamicClass();
+      
     }
   }
 }

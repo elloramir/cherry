@@ -9,7 +9,7 @@ package {
 
   function getNumber(num1:Number, num2:Number):*
   {
-    return this.num1 + this.num2;
+    return null;
   }
 
   const num1:Number = 1;

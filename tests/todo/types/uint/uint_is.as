@@ -47,7 +47,7 @@ package {
 
       testcases[tc].reason += ( testcases[tc].passed ) ? "" : "delete should not be allowed "
     }
-    stopTest();
+;
     return ( testcases );
   }
 

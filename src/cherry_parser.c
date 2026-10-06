@@ -49,6 +49,7 @@ typedef struct Parser {
   char error[256];
   int line;
   int keep_docs;
+  int no_in;
   String ns_attr;
 } Parser;
 
@@ -483,6 +484,16 @@ static Node* parse_primary(Parser *p) {
       parser_next(p);
       n->as.ident.name = parse_qualified_rest(p, n->as.ident.name);
       return n;
+    case TOK_PUBLIC: case TOK_PRIVATE: case TOK_PROTECTED: case TOK_INTERNAL: {
+      /* public::name is the plain name */
+      Lexer ahead = p->lx;
+      if (lexer_next(&ahead).type != TOK_DCOLON) { error(p, "unexpected token in expression"); }
+      parser_next(p);
+      parser_next(p);
+      n = node_new(p->arena, NODE_IDENT, tok.line);
+      n->as.ident.name = expect_ident(p, "name after '::'");
+      return n;
+    }
     case TOK_THIS:
       n = node_new(p->arena, NODE_THIS, tok.line);
       parser_next(p);
@@ -520,6 +531,14 @@ static Node* parse_postfix(Parser *p) {
         n = node_new(p->arena, NODE_MEMBER, e->line);
         n->as.member.obj = e;
         n->as.member.name = parse_member_name(p);
+        if (e->type == NODE_IDENT && (string_equal_cstr(e->as.ident.name, "int") || string_equal_cstr(e->as.ident.name, "uint")) &&
+            (string_equal_cstr(n->as.member.name, "MAX_VALUE") || string_equal_cstr(n->as.member.name, "MIN_VALUE"))) {
+          /* int.MAX_VALUE and friends are constants of the types int and uint */
+          int is_int = string_equal_cstr(e->as.ident.name, "int");
+          int is_max = string_equal_cstr(n->as.member.name, "MAX_VALUE");
+          n = node_new(p->arena, NODE_NUMBER, e->line);
+          n->as.number.value = is_int ? (is_max ? 2147483647.0 : -2147483648.0) : (is_max ? 4294967295.0 : 0.0);
+        }
         e = n;
         break;
       }
@@ -582,6 +601,7 @@ static Node* parse_expr(Parser *p, int min_prec) {
     TokenType op = p->cur.type;
     int prec = binary_prec(op);
     if (prec == 0 || prec < min_prec) { break; }
+    if (op == TOK_IN && p->no_in) { break; }
 
     if (op == TOK_QUESTION) {
       Node *n;
@@ -942,15 +962,35 @@ static Node* parse_for(Parser *p) {
     n->as.for_.init = v;
     expect(p, TOK_SEMI, "';'");
   } else {
-    Node *e = parse_expr(p, PREC_COMMA);
+    Node *e;
+    p->no_in = 1;
+    e = parse_expr(p, PREC_COMMA);
+    p->no_in = 0;
     if (check(p, TOK_IN)) {
+      /* for (target in x) body  is  for (var key:* in x) { target = key; body } */
+      Node *v = node_new(p->arena, NODE_VAR, n->line);
+      Node *d = node_new(p->arena, NODE_VARDECL, n->line);
+      Node *key = node_new(p->arena, NODE_IDENT, n->line);
+      Node *set = node_new(p->arena, NODE_ASSIGN, n->line);
+      Node *stmt = node_new(p->arena, NODE_EXPRSTMT, n->line);
+      Node *body = node_new(p->arena, NODE_BLOCK, n->line);
       parser_next(p);
+      d->as.vardecl.name = GetStr("__key");
+      d->as.vardecl.type = GetStr("*");
+      nodelist_push(p->arena, &v->as.var.decls, d);
+      key->as.ident.name = d->as.vardecl.name;
+      set->as.assign.op = TOK_ASSIGN;
+      set->as.assign.target = e;
+      set->as.assign.value = key;
+      stmt->as.exprstmt.expr = set;
+      nodelist_push(p->arena, &body->as.block.stmts, stmt);
       n->type = NODE_FORIN;
-      n->as.forin.decl = e;
+      n->as.forin.decl = v;
       n->as.forin.iter = parse_expr(p, PREC_COMMA);
       n->as.forin.each = each;
       expect(p, TOK_RPAREN, "')'");
-      n->as.forin.body = parse_statement(p);
+      nodelist_push(p->arena, &body->as.block.stmts, parse_statement(p));
+      n->as.forin.body = body;
       return n;
     }
     n->as.for_.init = e;
@@ -1168,7 +1208,7 @@ static Node* parse_import(Parser *p) {
 static Node* parse_package(Parser *p) {
   Node *n = node_new(p->arena, NODE_PACKAGE, p->cur.line);
   parser_next(p);
-  if (check(p, TOK_IDENT) || is_soft_keyword(p->cur.type)) { n->as.package.name = parse_dotted_name(p); }
+  if (check(p, TOK_IDENT) || is_soft_keyword(p->cur.type) || check(p, TOK_OVERRIDE) || check(p, TOK_STATIC)) { n->as.package.name = parse_dotted_name(p); }
   if (check(p, TOK_LBRACE)) { n->as.package.body = parse_block(p); }
   else { expect_semi(p); }
   return n;

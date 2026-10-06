@@ -6,6 +6,7 @@
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
+  var teamName:*;
 
   class A{
 

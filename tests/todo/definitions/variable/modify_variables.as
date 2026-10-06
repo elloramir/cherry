@@ -57,6 +57,7 @@ package {
   import cherry.test.Assert;
   import Package1.*;
   import cherry.test.Assert;
+  var classItem7:*;
 
   var packageItem1:*;
   var packageItem2:*;

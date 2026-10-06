@@ -6,6 +6,7 @@
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
+  var N1:*;
 
   class A{
     namespace N1="www.ecma-international.org"

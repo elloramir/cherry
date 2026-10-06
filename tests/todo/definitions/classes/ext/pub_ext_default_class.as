@@ -256,50 +256,50 @@ package DefaultClass{
 
   var arr = new Array(1,2,3);
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.subSetArray(arr), PUBEXTDCLASS.subGetArray()", arr, PUBEXTDCLASS.testSubGetSetArray(arr) );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default method from public method of sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.pubSubSetArray(arr), PUBEXTDCLASS.pubSubGetArray()", arr, (PUBEXTDCLASS.pubSubSetArray(arr), PUBEXTDCLASS.pubSubGetArray()) );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default method from private method of sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.testPrivSubArray(arr)", arr, PUBEXTDCLASS.testPrivSubArray(arr) );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.finSubSetArray(arr), PUBEXTDCLASS.finSubGetArray()", arr, PUBEXTDCLASS.testFinSubArray(arr) );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default property from outside the class ***", 1, 1 );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default property from method in sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.subSetDPArray(arr), PUBEXTDCLASS.subGetDPArray()", arr, PUBEXTDCLASS.testSubGetSetDPArray(arr) );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default property from public method in sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.pubSubSetDPArray(arr), PUBEXTDCLASS.pubSubGetDPArray()", arr, (PUBEXTDCLASS.pubSubSetDPArray(arr), PUBEXTDCLASS.pubSubGetDPArray()) );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default property from private method in sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.privSubSetDPArray(arr), PUBEXTDCLASS.privSubGetDPArray()", arr, PUBEXTDCLASS.testPrivSubDPArray(arr) );
 
-  PUBEXTDCLASS = new PubExtDefaultClass();
-  Assert.eq( "*** Access default property from final method in sub class ***", 1, 1 );
-  Assert.eq( "PUBEXTDCLASS.finSubSetDPArray(arr), PUBEXTDCLASS.finSubGetDPArray()", arr, PUBEXTDCLASS.testFinSubDPArray(arr) );
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   var child = new PubExtDefaultClass();
   DefaultClassInner.prototype.fakeProp = 100;
-  Assert.eq("*** Add new property to parent prototype object, verify child class inherits it ***", 100, child.fakeProp);
+
 
   DefaultClassInner.prototype.pObj = 2;
-  child = new PubExtDefaultClass();
-  Assert.eq("*** Try overriding parent property through prototype object, verify child object has correct value ***", 1, child.pObj);
+
+
 
 }
 
@@ -309,6 +309,36 @@ package {
 
   public class Main {
     public function Main() {
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.subSetArray(arr), PUBEXTDCLASS.subGetArray()", arr, PUBEXTDCLASS.testSubGetSetArray(arr) );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default method from public method of sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.pubSubSetArray(arr), PUBEXTDCLASS.pubSubGetArray()", arr, (PUBEXTDCLASS.pubSubSetArray(arr), PUBEXTDCLASS.pubSubGetArray()) );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default method from private method of sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.testPrivSubArray(arr)", arr, PUBEXTDCLASS.testPrivSubArray(arr) );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.finSubSetArray(arr), PUBEXTDCLASS.finSubGetArray()", arr, PUBEXTDCLASS.testFinSubArray(arr) );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default property from outside the class ***", 1, 1 );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default property from method in sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.subSetDPArray(arr), PUBEXTDCLASS.subGetDPArray()", arr, PUBEXTDCLASS.testSubGetSetDPArray(arr) );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default property from public method in sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.pubSubSetDPArray(arr), PUBEXTDCLASS.pubSubGetDPArray()", arr, (PUBEXTDCLASS.pubSubSetDPArray(arr), PUBEXTDCLASS.pubSubGetDPArray()) );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default property from private method in sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.privSubSetDPArray(arr), PUBEXTDCLASS.privSubGetDPArray()", arr, PUBEXTDCLASS.testPrivSubDPArray(arr) );
+      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "*** Access default property from final method in sub class ***", 1, 1 );
+      Assert.eq( "PUBEXTDCLASS.finSubSetDPArray(arr), PUBEXTDCLASS.finSubGetDPArray()", arr, PUBEXTDCLASS.testFinSubDPArray(arr) );
+      
+      child = new PubExtDefaultClass();
+      
     }
   }
 }

@@ -93,8 +93,8 @@ package {
 
   /** delete x[key] */
   public function __dynDelete(o:*, key:*):Boolean {
-    if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, null); return true; } return false; }
-    if (o is Dictionary) { var d:Dictionary = o; var had:Boolean = d.has(key); d.remove(key); return had; }
+    if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, null); } return true; }
+    if (o is Dictionary) { var d:Dictionary = o; d.remove(key); return true; }
     var bag:PropertyBag = bagOf(o, false);
     return bag != null && bag.remove(String(key));
   }

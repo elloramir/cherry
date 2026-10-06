@@ -22,5 +22,6 @@
 
 package {
   native function parseFloat(s:String):Number;
+  native function __toNumber(s:String):Number;
   native function parseInt(s:String, radix:int = 0):int;
 }

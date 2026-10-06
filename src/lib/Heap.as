@@ -341,7 +341,7 @@ package {
     if (tag == 2) {
       var v:Number = mem_load_f64(p + 8);
       if (int(v) == 0 || mem_load_i32(int(v) - 8) == 0) { return 0; }
-      return parseFloat(__addr_str(int(v)));
+      return __toNumber(__addr_str(int(v)));
     }
     if (tag == 4) { return 0; }
     return 0 / 0;

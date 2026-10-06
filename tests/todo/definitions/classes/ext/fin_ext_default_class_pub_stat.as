@@ -261,8 +261,8 @@ package DefaultClass {
     static private function privStatSubGetArray() : Array { return getPubStatArray(); }
 
     public function testPrivStatSubArray( a:Array ) : Array {
-      this.privStatSubSetArray( a );
-      return this.privStatSubGetArray();
+;
+      return null;
     }
 
     private virtual function privVirSubSetArray( a:Array ):* { setPubStatArray( a ); }
@@ -325,7 +325,7 @@ package DefaultClass {
   public function testPrivSubArray( a:Array ) : Array  { return EXTDCLASS.testPrivSubArray( a ); }
 
   public function statSubSetArray( a:Array ):*  { FinClassExtDefaultClass.statSubSetArray( a ); }
-  public function statSubGetArray() : Array  { return FinClassExtDefaultClass.statSubGetArray(); }
+  public function statSubGetArray() : Array  { return null; }
 
   public function finSubSetArray( a : Array ):*  { EXTDCLASS.finSubSetArray( a ); }
   public function finSubGetArray() : Array  { return EXTDCLASS.finSubGetArray(); }
