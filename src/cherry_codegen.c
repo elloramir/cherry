@@ -874,6 +874,7 @@ static unsigned char cg_arith_op(TokenType op, unsigned char wt);
 ** An expression whose value is a whole number (a variable of type int or uint, an integer literal, sums, differences and small multiples of
 ** those) is computed in i32 when what is wanted is an int: the wrap-around of the i32 operations is the ToInt32 of the exact result. */
 static int cg_is_intt(Type *t) { return t && (t->kind == TYPE_INT || t->kind == TYPE_UINT); }
+static int cg_is_uintt(Type *t) { return t && t->kind == TYPE_UINT; }
 
 static int cg_int_literal(Node *n, double lo, double hi) {
   double v;
@@ -889,6 +890,9 @@ static int cg_int_exact(Node *n) {
       return cg_is_intt((Type*) n->stype);
     case NODE_BINARY:
       if (n->as.binary.op == TOK_ADD || n->as.binary.op == TOK_SUB) { return cg_int_exact(n->as.binary.left) && cg_int_exact(n->as.binary.right); }
+      if (n->as.binary.op == TOK_MOD) {
+        return cg_int_exact(n->as.binary.left) && cg_int_literal(n->as.binary.right, 1.0, 2147483647.0) && !cg_is_uintt((Type*) n->as.binary.left->stype);
+      }
       if (n->as.binary.op == TOK_MUL) {
         Node *a = n->as.binary.left, *b = n->as.binary.right;
         if (cg_int_literal(a, -1048576.0, 1048576.0)) { Node *t = a; a = b; b = t; }
@@ -911,7 +915,7 @@ static int cg_i32_direct(Codegen *cg, Node *n) {
       l = cg_local(cg, n->as.ident.name);
       return l && l->narrow;
     case NODE_BINARY:
-      if (n->as.binary.op == TOK_ADD || n->as.binary.op == TOK_SUB || n->as.binary.op == TOK_MUL) { return cg_int_exact(n); }
+      if (n->as.binary.op == TOK_ADD || n->as.binary.op == TOK_SUB || n->as.binary.op == TOK_MUL || n->as.binary.op == TOK_MOD) { return cg_int_exact(n); }
       if (cg_is_bitop(n->as.binary.op)) { return cg_is_numeric_t((Type*) n->as.binary.left->stype) && cg_is_numeric_t((Type*) n->as.binary.right->stype); }
       return 0;
     case NODE_UNARY:
@@ -958,7 +962,7 @@ static void cg_expr_i(Codegen *cg, Node *n) {
       }
       cg_expr_i(cg, a);
       cg_expr_i(cg, b);
-      cg_op(cg, cg_arith_op(op, WASM_I32));
+      cg_op(cg, op == TOK_MOD ? 0x6F : cg_arith_op(op, WASM_I32));
       return;
     }
     case NODE_UNARY:
@@ -1132,8 +1136,16 @@ static int cg_intrinsic_id(String name) {
   return -1;
 }
 
+/* What each argument of an intrinsic is when it is written: i is an int in i32, f a Number in f64, p a reference or untyped value. */
+static const char *const intrinsic_args[INTR_COUNT] = {
+  "f", "f", "f", "f", "f", "ff", "ff",
+  "i", "if", "i", "ii", "i", "ip",
+  "i", "ii", "iii", "p", "i",
+  "iii", "", "i", "p", "i", "i", "p", "i", "i", "if"
+};
+
+/* The arguments are already on the stack as the instruction wants them. */
 static void cg_intrinsic(Codegen *cg, Intrinsic id) {
-  int t;
   switch (id) {
     case INTR_ABS: cg_op(cg, 0x99); break;
     case INTR_SQRT: cg_op(cg, 0x9F); break;
@@ -1142,86 +1154,31 @@ static void cg_intrinsic(Codegen *cg, Intrinsic id) {
     case INTR_ROUND: cg_f64(cg, 0.5); cg_op(cg, 0xA0); cg_op(cg, 0x9C); break;
     case INTR_MIN: cg_op(cg, 0xA4); break;
     case INTR_MAX: cg_op(cg, 0xA5); break;
-    case INTR_LOAD_F64: cg_toint32(cg); cg_load(cg, 0x2B, 0, 3); break;
-    case INTR_LOAD_I32: cg_toint32(cg); cg_load(cg, 0x28, 0, 2); cg_op(cg, 0xB8); break;
-    case INTR_LOAD_PTR: cg_toint32(cg); cg_load(cg, 0x28, 0, 2); break;
-    case INTR_STORE_F64:
-      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      cg_set(cg, t);
-      cg_toint32(cg);
-      cg_get(cg, t);
-      cg_store(cg, 0x39, 0, 3);
-      break;
-    case INTR_STORE_I32:
-      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      cg_set(cg, t);
-      cg_toint32(cg);
-      cg_get(cg, t);
-      cg_toint32(cg);
-      cg_store(cg, 0x36, 0, 2);
-      break;
-    case INTR_STORE_PTR:
-      t = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
-      cg_set(cg, t);
-      cg_toint32(cg);
-      cg_get(cg, t);
-      cg_store(cg, 0x36, 0, 2);
-      break;
-    case INTR_LOAD_U8: cg_toint32(cg); cg_load(cg, 0x2D, 0, 0); cg_op(cg, 0xB8); break;
-    case INTR_STORE_U8:
-      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      cg_set(cg, t);
-      cg_toint32(cg);
-      cg_get(cg, t);
-      cg_toint32(cg);
-      cg_store(cg, 0x3A, 0, 0);
-      break;
-    case INTR_COPY: {
-      int tn = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      int ts = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      cg_set(cg, tn);
-      cg_set(cg, ts);
-      cg_toint32(cg);
-      cg_get(cg, ts);
-      cg_toint32(cg);
-      cg_get(cg, tn);
-      cg_toint32(cg);
+    case INTR_LOAD_F64: cg_load(cg, 0x2B, 0, 3); break;
+    case INTR_LOAD_I32: cg_load(cg, 0x28, 0, 2); cg_cvt_i32(cg, 1); break;
+    case INTR_LOAD_PTR: cg_load(cg, 0x28, 0, 2); break;
+    case INTR_STORE_F64: cg_store(cg, 0x39, 0, 3); break;
+    case INTR_STORE_I32: case INTR_STORE_PTR: cg_store(cg, 0x36, 0, 2); break;
+    case INTR_LOAD_U8: cg_load(cg, 0x2D, 0, 0); cg_cvt_i32(cg, 1); break;
+    case INTR_STORE_U8: cg_store(cg, 0x3A, 0, 0); break;
+    case INTR_COPY:
       cg_op(cg, 0xFC);
       cg_op(cg, 0x0A);
       cg_op(cg, 0x00);
       cg_op(cg, 0x00);
       break;
-    }
-    case INTR_FILL: {
-      int tn = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      int tv = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      cg_set(cg, tn);
-      cg_set(cg, tv);
-      cg_toint32(cg);
-      cg_get(cg, tv);
-      cg_toint32(cg);
-      cg_get(cg, tn);
-      cg_toint32(cg);
+    case INTR_FILL:
       cg_op(cg, 0xFC);
       cg_op(cg, 0x0B);
       cg_op(cg, 0x00);
       break;
-    }
-    case INTR_PAGES: cg_op(cg, 0x3F); cg_op(cg, 0x00); cg_op(cg, 0xB8); break;
-    case INTR_GROW: cg_toint32(cg); cg_op(cg, 0x40); cg_op(cg, 0x00); cg_op(cg, 0xB7); break;
-    case INTR_LOAD_F32: cg_toint32(cg); cg_load(cg, 0x2A, 0, 2); cg_op(cg, 0xBB); break;
-    case INTR_STORE_F32:
-      t = wasm_add_local(cg->cur, WASM_F64) + cg->nparams;
-      cg_set(cg, t);
-      cg_toint32(cg);
-      cg_get(cg, t);
-      cg_op(cg, 0xB6);
-      cg_store(cg, 0x38, 0, 2);
-      break;
-    case INTR_STR_ADDR: case INTR_ANY_ADDR: case INTR_OBJ_ADDR: cg_op(cg, 0xB8); break;
-    case INTR_ADDR_ANY: case INTR_ADDR_OBJ: cg_toint32(cg); break;
-    case INTR_DESTROY: cg_toint32(cg); cg_op(cg, 0x10); wasm_buf_leb(&cg->cur->code, (uint32_t) cg->destroy_fn); break;
-    case INTR_ADDR_STR: cg_toint32(cg); break;
+    case INTR_PAGES: cg_op(cg, 0x3F); cg_op(cg, 0x00); cg_cvt_i32(cg, 1); break;
+    case INTR_GROW: cg_op(cg, 0x40); cg_op(cg, 0x00); cg_cvt_i32(cg, 0); break;
+    case INTR_LOAD_F32: cg_load(cg, 0x2A, 0, 2); cg_op(cg, 0xBB); break;
+    case INTR_STORE_F32: cg_op(cg, 0xB6); cg_store(cg, 0x38, 0, 2); break;
+    case INTR_STR_ADDR: case INTR_ANY_ADDR: case INTR_OBJ_ADDR: cg_cvt_i32(cg, 1); break;
+    case INTR_ADDR_ANY: case INTR_ADDR_OBJ: case INTR_ADDR_STR: break;
+    case INTR_DESTROY: cg_op(cg, 0x10); wasm_buf_leb(&cg->cur->code, (uint32_t) cg->destroy_fn); break;
     default: break;
   }
 }
@@ -1545,12 +1502,18 @@ static void cg_store(Codegen *cg, unsigned char op, int offset, int align) {
   wasm_buf_leb(&cg->cur->code, (uint32_t) offset);
 }
 
+/* A field of type int or uint takes four bytes; the value comes out as the f64 of the int, with the conversion noted so that a use that
+** wants the i32 can drop it. */
 static void cg_field_load(Codegen *cg, Type *ft, int offset) {
+  if (ft && (ft->kind == TYPE_INT || ft->kind == TYPE_UINT)) { cg_load(cg, 0x28, offset, 2); cg_cvt_i32(cg, ft->kind == TYPE_UINT); return; }
   if (wasm_type_of(ft) == WASM_F64) { cg_load(cg, 0x2B, offset, 3); }
   else { cg_load(cg, 0x28, offset, 2); }
 }
 
+static void cg_toint32(Codegen *cg);
+
 static void cg_field_store(Codegen *cg, Type *ft, int offset) {
+  if (ft && (ft->kind == TYPE_INT || ft->kind == TYPE_UINT)) { cg_toint32(cg); cg_store(cg, 0x36, offset, 2); return; }
   if (wasm_type_of(ft) == WASM_F64) { cg_store(cg, 0x39, offset, 3); }
   else { cg_store(cg, 0x36, offset, 2); }
 }
@@ -3808,21 +3771,21 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       if (callee->type == NODE_IDENT &&
           string_equal_cstr(callee->as.ident.name, "__cell_load")) {
         unsigned char wt = wasm_type_of((Type*) n->stype);
-        cg_expr(cg, n->as.call.args.items[0]);
-        cg_convert(cg, WASM_F64, WASM_I32);
+        cg_expr_i(cg, n->as.call.args.items[0]);
         if (wt == WASM_F64) { cg_load(cg, 0x2B, 0, 3); }
         else { cg_load(cg, 0x28, 0, 2); }
+        cg->check_pos = (int) cg->cur->code.len;
         return wt;
       }
       if (callee->type == NODE_IDENT &&
           string_equal_cstr(callee->as.ident.name, "__cell_store")) {
         unsigned char vt = wasm_type_of((Type*) n->as.call.args.items[1]->stype);
-        cg_expr(cg, n->as.call.args.items[0]);
-        cg_convert(cg, WASM_F64, WASM_I32);
+        cg_expr_i(cg, n->as.call.args.items[0]);
         cg_expr(cg, n->as.call.args.items[1]);
         if (vt == WASM_F64) { cg_store(cg, 0x39, 0, 3); }
         else { cg_store(cg, 0x36, 0, 2); }
         cg_i32(cg, 0);
+        cg->check_pos = (int) cg->cur->code.len;
         return WASM_I32;
       }
       if (callee->type == NODE_SUPER && cg->self && cg->self->info && cg->self->info->super) {
@@ -4105,6 +4068,20 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         return WASM_I32;
       }
       if (fi < 0) { cg_error(cg, n, "indexing requires a get method"); cg_i32(cg, 0); return WASM_I32; }
+      {
+        Method *gm = class_find_method(ot, GetStr("__get"));
+        if (gm && gm->decl && gm->owner && !gm->owner->value_of && gm->owner->info && !gm->owner->info->is_interface &&
+            !cg->no_devirt && !(gm->flags & MOD_STATIC) && n->as.index.obj->type != NODE_SUPER && !cg_decl_overridden(cg, gm->owner, gm->decl)) {
+          NodeList one = {0};
+          int inl;
+          nodelist_push(cg->arena, &one, n->as.index.index);
+          inl = cg_inline(cg, gm->owner, gm->decl, 0, n->as.index.obj, &one);
+          if (inl) {
+            cg->check_pos = (int) cg->cur->code.len;
+            return (unsigned char) inl;
+          }
+        }
+      }
       cg_expr(cg, n->as.index.obj);
       cg_expr(cg, n->as.index.index);
       {
@@ -4995,10 +4972,29 @@ static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type) {
   }
 }
 
+static void cg_emit_intrinsic_args(Codegen *cg, int id, NodeList *args, Node *decl) {
+  const char *kinds = intrinsic_args[id];
+  int i;
+  for (i = 0; i < args->count && kinds[i]; i++) {
+    Node *a = args->items[i];
+    Type *at = (Type*) a->stype;
+    Type *pt = (Type*) decl->as.function.params.items[i]->stype;
+    if (kinds[i] == 'i') {
+      if (cg_is_numeric_t(at)) { cg_expr_i(cg, a); }
+      else { cg_expr(cg, a); cg_coerce_to(cg, at, pt); cg_toint32(cg); }
+    } else {
+      cg_expr(cg, a);
+      if (pt) { cg_coerce_to(cg, at, pt); }
+    }
+  }
+}
+
 static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl) {
   int i;
+  int intr = decl && (decl->as.function.flags & MOD_NATIVE) ? cg_intrinsic_id(decl->as.function.name) : -1;
   int nparams = decl ? decl->as.function.params.count : 0;
   int rest = nparams && decl->as.function.params.items[nparams - 1]->as.param.rest;
+  if (intr >= 0 && args->count == nparams) { cg_emit_intrinsic_args(cg, intr, args, decl); return; }
   if (rest) {
     Node *rp = decl->as.function.params.items[nparams - 1];
     Node lit;
@@ -5242,7 +5238,14 @@ static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, No
   ic.result = void_ret || direct ? -1 : wasm_add_local(cg->cur, rwt) + cg->nparams;
   ic.tmp_base = cg->ntmp;
   ic.local_base = saved_nlocals;
-  if (!void_ret && !direct) { if (rwt == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); } cg_set(cg, ic.result); }
+  if (!void_ret && !direct) {
+    /* a body that ends with a return gives the result on every way out: no starting value is needed */
+    Node *body = decl->as.function.body;
+    int last_returns = body->type == NODE_BLOCK && body->as.block.stmts.count &&
+      body->as.block.stmts.items[body->as.block.stmts.count - 1]->type == NODE_RETURN &&
+      body->as.block.stmts.items[body->as.block.stmts.count - 1]->as.ret.value;
+    if (!last_returns) { if (rwt == WASM_F64) { cg_f64(cg, 0); } else { cg_i32(cg, 0); } cg_set(cg, ic.result); }
+  }
   if (!is_static) { cg_add_local_at(cg, GetStr("this"), WASM_I32, 0, NULL, this_local); }
   for (i = 0; i < ps->count; i++) {
     Type *pt = (Type*) ps->items[i]->stype;

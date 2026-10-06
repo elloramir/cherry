@@ -1363,7 +1363,7 @@ static void sema_var(Sema *s, Node *n) {
 
 static int type_size(Type *t) {
   if (!t) { return 4; }
-  if (t->kind == TYPE_NUMBER || t->kind == TYPE_INT || t->kind == TYPE_UINT) { return 8; }
+  if (t->kind == TYPE_NUMBER) { return 8; }
   return 4;
 }
 
