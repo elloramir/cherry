@@ -345,11 +345,73 @@ package {
       if (compareOrOptions is Function) { compare = compareOrOptions; }
       else if (compareOrOptions != null) { options = compareOrOptions; }
       if (length < 2) { return this; }
+      if (compare == null) { sortByKeys(options); return this; }
       var tmp:Array = new Array();
       tmp.__set_length(length);
       mergeSort(tmp, 0, length, compare, options);
       tmp.forget();
       return this;
+    }
+
+    /** The sort without a compare function: each element is turned into its key (text or number) once, and the positions are sorted by the keys. */
+    private function sortByKeys(options:int):void {
+      var n:int = length;
+      var numeric:Boolean = (options & 16) != 0;
+      var desc:Boolean = (options & 2) != 0;
+      var nocase:Boolean = (options & 1) != 0;
+      var keyN:Vector.<Number> = null;
+      var keyS:Vector.<String> = null;
+      var idx:Vector.<int> = new Vector.<int>(n, false);
+      var i:int = 0;
+      if (numeric) { keyN = new Vector.<Number>(n, false); } else { keyS = new Vector.<String>(n, false); }
+      while (i < n) {
+        idx[i] = i;
+        if (numeric) { keyN[i] = Number(rawGet(i)); }
+        else {
+          var text:String = String(rawGet(i));
+          keyS[i] = nocase ? text.toLowerCase() : text;
+        }
+        i += 1;
+      }
+      var tmp:Vector.<int> = new Vector.<int>(n, false);
+      var src:Vector.<int> = idx;
+      var dst:Vector.<int> = tmp;
+      var width:int = 1;
+      while (width < n) {
+        var lo:int = 0;
+        while (lo < n) {
+          var mid:int = lo + width;
+          if (mid > n) { mid = n; }
+          var hi:int = lo + width * 2;
+          if (hi > n) { hi = n; }
+          var a:int = lo;
+          var b:int = mid;
+          var k:int = lo;
+          while (a < mid && b < hi) {
+            var ia:int = src[a];
+            var ib:int = src[b];
+            var second:Boolean;
+            if (numeric) { second = desc ? keyN[ib] > keyN[ia] : keyN[ib] < keyN[ia]; }
+            else { second = desc ? keyS[ib] > keyS[ia] : keyS[ib] < keyS[ia]; }
+            if (second) { dst[k] = ib; b += 1; } else { dst[k] = ia; a += 1; }
+            k += 1;
+          }
+          while (a < mid) { dst[k] = src[a]; a += 1; k += 1; }
+          while (b < hi) { dst[k] = src[b]; b += 1; k += 1; }
+          lo += width * 2;
+        }
+        var swap:Vector.<int> = src;
+        src = dst;
+        dst = swap;
+        width *= 2;
+      }
+      var moved:Array = new Array();
+      moved.__set_length(n);
+      i = 0;
+      while (i < n) { moved.rawSet(i, rawGet(src[i])); i += 1; }
+      i = 0;
+      while (i < n) { rawSet(i, moved.rawGet(i)); i += 1; }
+      moved.forget();
     }
 
     /**

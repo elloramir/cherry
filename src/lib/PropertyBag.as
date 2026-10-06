@@ -24,22 +24,26 @@ package {
   /** The named properties of a dynamic object (internal). Small bags are scanned, bigger ones are hashed. */
   internal class PropertyBag {
     private var keys:int;
+    private var vals:int;
     private var cap:int;
     private var n:int;
     private var table:int;
     private var tcap:int;
-    private var values:Array = [];
 
     public function dispose():void {
       var i:int = 0;
       while (i < n) {
         var k:int = mem_load_i32(keys + i * 8);
         if (gcRelease(k)) { gcFree(k); }
+        var v:int = mem_load_i32(vals + i * 4);
+        if (gcRelease(v)) { gcFree(v); }
         i += 1;
       }
       mem_free(keys);
+      mem_free(vals);
       mem_free(table);
       keys = 0;
+      vals = 0;
       table = 0;
       n = 0;
     }
@@ -104,7 +108,15 @@ package {
 
     public function get(key:String):* {
       var i:int = find(key);
-      return i < 0 ? null : values[i];
+      if (i < 0) { return null; }
+      return mem_load_ptr(vals + i * 4);
+    }
+
+    /** Puts the value in slot i, letting go of the one that was there. */
+    private function store(i:int, value:*):void {
+      var old:int = mem_load_i32(vals + i * 4);
+      mem_store_ptr(vals + i * 4, gc_retain_ref(value));
+      if (gcRelease(old)) { gcFree(old); }
     }
 
     public function set(key:String, value:*):void {
@@ -113,16 +125,20 @@ package {
         if (n >= cap) {
           var nc:int = cap == 0 ? 4 : cap * 2;
           var nk:int = mem_alloc(nc * 8);
+          var nv:int = mem_alloc(nc * 4);
           mem_copy(nk, keys, n * 8);
+          mem_copy(nv, vals, n * 4);
           mem_free(keys);
+          mem_free(vals);
           keys = nk;
+          vals = nv;
           cap = nc;
         }
         var kp:int = __str_addr(key);
         mem_store_i32(keys + n * 8, gcRetain(kp));
         mem_store_i32(keys + n * 8 + 4, hashOf(kp));
+        mem_store_ptr(vals + n * 4, gc_retain_ref(value));
         n += 1;
-        values.__push(value);
         if (n > 8 && n * 2 > tcap) { rebuild(); }
         else if (n > 8) {
           var slot:int = mem_load_i32(keys + (n - 1) * 8 + 4) & (tcap - 1);
@@ -130,7 +146,7 @@ package {
           mem_store_i32(table + slot * 4, n);
         }
       } else {
-        values[i] = value;
+        store(i, value);
       }
     }
 
@@ -138,7 +154,7 @@ package {
     public function replace(key:String, value:*):Boolean {
       var i:int = find(key);
       if (i < 0) { return false; }
-      values[i] = value;
+      store(i, value);
       return true;
     }
 
@@ -148,16 +164,18 @@ package {
       var i:int = find(key);
       if (i < 0) { return false; }
       var old:int = mem_load_i32(keys + i * 8);
-      if (gcRelease(old)) { gcFree(old); }
+      var oldv:int = mem_load_i32(vals + i * 4);
       mem_copy(keys + i * 8, keys + (i + 1) * 8, (n - i - 1) * 8);
+      mem_copy(vals + i * 4, vals + (i + 1) * 4, (n - i - 1) * 4);
       n -= 1;
-      values.splice(i, 1);
+      if (gcRelease(old)) { gcFree(old); }
+      if (gcRelease(oldv)) { gcFree(oldv); }
       if (n > 8) { rebuild(); }
       return true;
     }
 
     public function get count():int { return n; }
     public function keyAt(i:int):String { return __addr_str(mem_load_i32(keys + i * 8)); }
-    public function valueAt(i:int):* { return values[i]; }
+    public function valueAt(i:int):* { return mem_load_ptr(vals + i * 4); }
   }
 }

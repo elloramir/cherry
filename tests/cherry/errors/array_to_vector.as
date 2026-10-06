@@ -8,4 +8,4 @@ var a:Array = new Vector.<int>();
   }
 }
 
-// error: a variable declared inside a function cannot have modifiers
+// error: cannot assign 'Vector.<int>' to 'Array'

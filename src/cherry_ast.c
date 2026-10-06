@@ -72,6 +72,8 @@ struct Node {
   int leaf;
   int inl;
   int inl_size;
+  void *infer;
+  int infer_off;
   void *stype;
   union {
     struct { NodeList body; } program;

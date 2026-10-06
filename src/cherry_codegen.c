@@ -222,6 +222,7 @@ typedef struct Codegen {
   int reflect_set_fn;
   int reflect_names_fn;
   int reflect_all_fn;
+  int reflect_flags_fn;
   int check_pos;
   int inline_used;
   Node *discard;
@@ -3264,10 +3265,12 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       if (callee->type == NODE_IDENT && (string_equal_cstr(callee->as.ident.name, "__reflect_get") ||
           string_equal_cstr(callee->as.ident.name, "__reflect_set") ||
           string_equal_cstr(callee->as.ident.name, "__reflect_names") ||
-          string_equal_cstr(callee->as.ident.name, "__reflect_all"))) {
+          string_equal_cstr(callee->as.ident.name, "__reflect_all") ||
+          string_equal_cstr(callee->as.ident.name, "__reflect_flags"))) {
         int which = string_equal_cstr(callee->as.ident.name, "__reflect_get") ? 0
           : (string_equal_cstr(callee->as.ident.name, "__reflect_set") ? 1 :
-            (string_equal_cstr(callee->as.ident.name, "__reflect_names") ? 2 : 3));
+            (string_equal_cstr(callee->as.ident.name, "__reflect_names") ? 2 :
+              (string_equal_cstr(callee->as.ident.name, "__reflect_all") ? 3 : 4)));
         int ai;
         for (ai = 0; ai < n->as.call.args.count; ai++) {
           Node *a = n->as.call.args.items[ai];
@@ -3276,7 +3279,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           if (ai == 0 && at && at->kind != TYPE_ANY && !is_ref_type(at)) { cg_coerce_to(cg, at, &t_any); }
           if (ai == 2 && at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
         }
-        cg_call(cg, which == 0 ? cg->reflect_get_fn : (which == 1 ? cg->reflect_set_fn : (which == 2 ? cg->reflect_names_fn : cg->reflect_all_fn)));
+        cg_call(cg, which == 0 ? cg->reflect_get_fn : (which == 1 ? cg->reflect_set_fn : (which == 2 ? cg->reflect_names_fn : (which == 3 ? cg->reflect_all_fn : cg->reflect_flags_fn))));
         if (which == 1) { cg_i32(cg, 0); }
         return WASM_I32;
       }
@@ -4962,6 +4965,203 @@ static String cg_package_key(Codegen *cg, String name) {
   return string_concat(string_concat(cg->pkg, GetStr(".")), name);
 }
 
+/* The code of one class in a reflection function (mode 0 get, 1 set, 2 names, 3 every name, 4 flags): written when the class id of the
+** object is the class's. */
+static void cg_reflect_class(Codegen *cg, int mode, Type *o) {
+  int j;
+  cg_get(cg, 0);
+  cg_load(cg, 0x28, 4, 2);
+  cg_i32(cg, o->info->id);
+  cg_op(cg, 0x46);
+  cg_if_begin(cg);
+  if (mode == 4) {
+    /* flags of the property of that name: 1 it exists, 2 only a getter, 4 only a setter, 8 public */
+    Type *cc;
+    String done[64];
+    int ndone = 0, i;
+    for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+      for (j = 0; j < cc->info->field_count; j++) {
+        Field *f = &cc->info->fields[j];
+        if ((f->flags & MOD_STATIC) || (f->flags & (MOD_PRIVATE | MOD_PROTECTED)) || f->has_const) { continue; }
+        cg_get(cg, 1);
+        cg_i32(cg, cg_string(cg, f->name));
+        cg_call(cg, cg->import_str_eq);
+        cg_if_begin(cg);
+        cg_f64(cg, (f->flags & MOD_PUBLIC) ? 9 : 1);
+        cg_op(cg, 0x0F);
+        cg_block_end(cg);
+      }
+      for (j = 0; j < cc->info->method_count; j++) {
+        Method *am = &cc->info->methods[j];
+        Method *g, *st;
+        int flags, dup = 0;
+        if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & (MOD_STATIC | MOD_PRIVATE | MOD_PROTECTED))) { continue; }
+        for (i = 0; i < ndone; i++) { if (string_equal(done[i], am->name)) { dup = 1; } }
+        if (dup || ndone == 64) { continue; }
+        done[ndone++] = am->name;
+        g = class_find_accessor(o, am->name, MOD_GET);
+        st = class_find_accessor(o, am->name, MOD_SET);
+        flags = 1 | (g && !st ? 2 : 0) | (st && !g ? 4 : 0) | ((am->flags & MOD_PUBLIC) ? 8 : 0);
+        cg_get(cg, 1);
+        cg_i32(cg, cg_string(cg, am->name));
+        cg_call(cg, cg->import_str_eq);
+        cg_if_begin(cg);
+        cg_f64(cg, flags);
+        cg_op(cg, 0x0F);
+        cg_block_end(cg);
+      }
+    }
+  } else if (mode >= 2) {
+    String names = GetStr("");
+    Type *cc;
+    int first = 1;
+    for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+      for (j = 0; j < cc->info->field_count; j++) {
+        Field *f = &cc->info->fields[j];
+        if ((f->flags & MOD_STATIC) || f->has_const || (mode == 2 ? !(f->flags & MOD_PUBLIC) : (f->flags & (MOD_PRIVATE | MOD_PROTECTED)))) { continue; }
+        if (!first) { names = string_concat(names, GetStr(",")); }
+        names = string_concat(names, f->name);
+        first = 0;
+      }
+    }
+    for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+      for (j = 0; j < cc->info->method_count; j++) {
+        Method *am = &cc->info->methods[j];
+        if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) ||
+            (mode == 2 ? !(am->flags & MOD_PUBLIC) : (am->flags & (MOD_PRIVATE | MOD_PROTECTED)))) { continue; }
+        if (!first) { names = string_concat(names, GetStr(",")); }
+        names = string_concat(names, am->name);
+        first = 0;
+      }
+    }
+    cg_i32(cg, cg_string(cg, names));
+    cg_op(cg, 0x0F);
+  } else {
+    Type *cc;
+    for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+      for (j = 0; j < cc->info->method_count; j++) {
+        Method *am = &cc->info->methods[j];
+        if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) || (am->flags & (MOD_PRIVATE | MOD_PROTECTED)) || am->func_index < 0) { continue; }
+        if ((mode == 0) != ((am->flags & MOD_GET) != 0)) { continue; }
+        cg_get(cg, 1);
+        cg_i32(cg, cg_string(cg, am->name));
+        cg_call(cg, cg->import_str_eq);
+        cg_if_begin(cg);
+        cg_get(cg, 0);
+        if (mode == 0) {
+          cg_call_typed(cg, am->func_index, am->type);
+          cg_coerce_to(cg, am->type, &t_any);
+          cg_op(cg, 0x0F);
+        } else {
+          Type *pt = (Type*) am->decl->as.function.params.items[0]->stype;
+          cg_get(cg, 2);
+          cg_coerce_to(cg, &t_any, pt);
+          cg_call(cg, am->func_index);
+          cg_op(cg, 0x0F);
+        }
+        cg_block_end(cg);
+      }
+    }
+    if (mode == 0) {
+      for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+        for (j = 0; j < cc->info->method_count; j++) {
+          Method *am = &cc->info->methods[j];
+          int fi;
+          if (!cg_reflects_method(cg, cc, am)) { continue; }
+          fi = cg_func_index(cg, cc, am->name);
+          if (fi < 0) { continue; }
+          cg_get(cg, 1);
+          cg_i32(cg, cg_string(cg, am->name));
+          cg_call(cg, cg->import_str_eq);
+          cg_if_begin(cg);
+          cg_thunk_value(cg, fi, cc, am->decl, 0);
+          cg_op(cg, 0x0F);
+          cg_block_end(cg);
+        }
+      }
+    }
+    for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+      for (j = 0; j < cc->info->field_count; j++) {
+        Field *f = &cc->info->fields[j];
+        if ((f->flags & MOD_STATIC) || (f->flags & (MOD_PRIVATE | MOD_PROTECTED)) || f->has_const) { continue; }
+        cg_get(cg, 1);
+        cg_i32(cg, cg_string(cg, f->name));
+        cg_call(cg, cg->import_str_eq);
+        cg_if_begin(cg);
+        if (mode == 0) {
+          cg_get(cg, 0);
+          cg_field_load(cg, f->type, 12 + f->offset);
+          cg_coerce_to(cg, f->type, &t_any);
+          cg_op(cg, 0x0F);
+        } else {
+          cg_get(cg, 0);
+          cg_get(cg, 2);
+          cg_coerce_to(cg, &t_any, f->type);
+          if (is_ref_type(f->type)) { cg_call(cg, cg->import_retain); }
+          cg_field_store(cg, f->type, 12 + f->offset);
+          cg_op(cg, 0x0F);
+        }
+        cg_block_end(cg);
+      }
+    }
+  }
+  cg_block_end(cg);
+}
+
+
+/* The reflection function of a mode over the classes in `l` (sorted by class id): the class of the object is found by halving. */
+static void cg_reflect_tree(Codegen *cg, int mode, Type **l, int lo, int hi) {
+  int i, mid;
+  if (hi - lo <= 4) {
+    for (i = lo; i < hi; i++) { cg_reflect_class(cg, mode, l[i]); }
+    return;
+  }
+  mid = (lo + hi) / 2;
+  cg_get(cg, 0);
+  cg_load(cg, 0x28, 4, 2);
+  cg_i32(cg, l[mid]->info->id);
+  cg_op(cg, 0x49);
+  cg_if_begin(cg);
+  cg_reflect_tree(cg, mode, l, lo, mid);
+  cg_op(cg, 0x05);
+  cg_reflect_tree(cg, mode, l, mid, hi);
+  cg_block_end(cg);
+}
+
+static int cg_class_id_order(const void *a, const void *b) {
+  return (*(Type* const*) a)->info->id - (*(Type* const*) b)->info->id;
+}
+
+/* The classes that a reflection function has something to say about, by class id. */
+static Type** cg_reflect_classes(Codegen *cg, int *count) {
+  Type **list = NULL;
+  int n = 0, cap = 0, k, j;
+  for (k = 0; k < cg->nfuncs; k++) {
+    Type *o = cg->funcs[k].owner;
+    Type *c;
+    int any = 0;
+    if (!o || !o->info || o->info->is_interface) { continue; }
+    for (j = 0; j < n; j++) { if (list[j] == o) { break; } }
+    if (j < n) { continue; }
+    for (c = o; c; c = c->info ? c->info->super : NULL) {
+      for (j = 0; j < c->info->field_count; j++) {
+        Field *f = &c->info->fields[j];
+        if (!((f->flags & MOD_STATIC) || (f->flags & (MOD_PRIVATE | MOD_PROTECTED)) || f->has_const)) { any = 1; }
+      }
+      for (j = 0; j < c->info->method_count; j++) {
+        if (cg_reflects_method(cg, c, &c->info->methods[j]) || (c->info->methods[j].flags & (MOD_GET | MOD_SET))) { any = 1; }
+      }
+    }
+    if (!any) { continue; }
+    if (n == cap) { cap = cap ? cap * 2 : 64; list = realloc(list, sizeof(Type*) * (size_t) cap); }
+    list[n++] = o;
+  }
+  if (n > 1) { qsort(list, (size_t) n, sizeof(Type*), cg_class_id_order); }
+  *count = n;
+  return list;
+}
+
+
 static void cg_walk(Codegen *cg, Node *n) {
   int i;
   if (!n) { return; }
@@ -5208,6 +5408,8 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     cg.reflect_names_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
     cg.reflect_all_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32_i32, 2, 1, WASM_F64), NULL);
+    cg.reflect_flags_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     cg.init_statics = -1;
     if (cg.nstatics > 0) {
       wasm_add_func(&cg.wasm, cg_sig(&cg, NULL, 0, 0, 0), NULL);
@@ -5267,143 +5469,23 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       cg_exc_check(&cg);
     }
     {
-      /* Reflection over public instance fields: get/set by name and the list of names. */
-      Type *seen[256];
-      int nseen = 0, k, j, mode;
-      for (mode = 0; mode < 4; mode++) {
-        int fn = mode == 0 ? cg.reflect_get_fn : (mode == 1 ? cg.reflect_set_fn : (mode == 2 ? cg.reflect_names_fn : cg.reflect_all_fn));
-        cg_begin_function(&cg, fn, mode == 0 ? 2 : (mode == 1 ? 3 : 1));
+      /* Reflection over the instance fields and accessors: get/set by name, the lists of names and the flags of a name. */
+      int mode, ncls;
+      Type **cls = cg_reflect_classes(&cg, &ncls);
+      for (mode = 0; mode < 5; mode++) {
+        int fn = mode == 0 ? cg.reflect_get_fn : (mode == 1 ? cg.reflect_set_fn : (mode == 2 ? cg.reflect_names_fn :
+          (mode == 3 ? cg.reflect_all_fn : cg.reflect_flags_fn)));
+        cg_begin_function(&cg, fn, (mode == 0 || mode == 4) ? 2 : (mode == 1 ? 3 : 1));
         cg.cur_ret = NULL;
         cg.cur_has_result = mode != 1;
-        cg.cur_ret_wtype = WASM_I32;
+        cg.cur_ret_wtype = mode == 4 ? WASM_F64 : WASM_I32;
         cg.cur_is_closure = 0;
-        nseen = 0;
-        for (k = 0; k < cg.nfuncs && nseen < 256; k++) {
-          Type *o = cg.funcs[k].owner;
-          Type *c;
-          int any = 0;
-          if (!o || !o->info || o->info->is_interface) { continue; }
-          for (j = 0; j < nseen; j++) { if (seen[j] == o) { break; } }
-          if (j < nseen) { continue; }
-          seen[nseen++] = o;
-          for (c = o; c; c = c->info ? c->info->super : NULL) {
-            for (j = 0; j < c->info->field_count; j++) {
-              Field *f = &c->info->fields[j];
-              if ((f->flags & MOD_STATIC) || (f->flags & (MOD_PRIVATE | MOD_PROTECTED)) || f->has_const) { continue; }
-              any = 1;
-            }
-            for (j = 0; j < c->info->method_count; j++) {
-              if (cg_reflects_method(&cg, c, &c->info->methods[j])) { any = 1; }
-            }
-          }
-          if (!any) { continue; }
-          cg_get(&cg, 0);
-          cg_load(&cg, 0x28, 4, 2);
-          cg_i32(&cg, o->info->id);
-          cg_op(&cg, 0x46);
-          cg_if_begin(&cg);
-          if (mode >= 2) {
-            String names = GetStr("");
-            Type *cc;
-            int first = 1;
-            for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
-              for (j = 0; j < cc->info->field_count; j++) {
-                Field *f = &cc->info->fields[j];
-                if ((f->flags & MOD_STATIC) || f->has_const || (mode == 2 ? !(f->flags & MOD_PUBLIC) : (f->flags & (MOD_PRIVATE | MOD_PROTECTED)))) { continue; }
-                if (!first) { names = string_concat(names, GetStr(",")); }
-                names = string_concat(names, f->name);
-                first = 0;
-              }
-            }
-            for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
-              for (j = 0; j < cc->info->method_count; j++) {
-                Method *am = &cc->info->methods[j];
-                if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) ||
-                    (mode == 2 ? !(am->flags & MOD_PUBLIC) : (am->flags & (MOD_PRIVATE | MOD_PROTECTED)))) { continue; }
-                if (!first) { names = string_concat(names, GetStr(",")); }
-                /* in the list of every name a read-only property is written with a leading '-', a write-only one with '+' */
-                if (mode == 3 && (am->flags & MOD_GET) && !class_find_accessor(o, am->name, MOD_SET)) { names = string_concat(names, GetStr("-")); }
-                if (mode == 3 && (am->flags & MOD_SET) && !class_find_accessor(o, am->name, MOD_GET)) { names = string_concat(names, GetStr("+")); }
-                names = string_concat(names, am->name);
-                first = 0;
-              }
-            }
-            cg_i32(&cg, cg_string(&cg, names));
-            cg_op(&cg, 0x0F);
-          } else {
-            Type *cc;
-            for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
-              for (j = 0; j < cc->info->method_count; j++) {
-                Method *am = &cc->info->methods[j];
-                if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) || (am->flags & (MOD_PRIVATE | MOD_PROTECTED)) || am->func_index < 0) { continue; }
-                if ((mode == 0) != ((am->flags & MOD_GET) != 0)) { continue; }
-                cg_get(&cg, 1);
-                cg_i32(&cg, cg_string(&cg, am->name));
-                cg_call(&cg, cg.import_str_eq);
-                cg_if_begin(&cg);
-                cg_get(&cg, 0);
-                if (mode == 0) {
-                  cg_call_typed(&cg, am->func_index, am->type);
-                  cg_coerce_to(&cg, am->type, &t_any);
-                  cg_op(&cg, 0x0F);
-                } else {
-                  Type *pt = (Type*) am->decl->as.function.params.items[0]->stype;
-                  cg_get(&cg, 2);
-                  cg_coerce_to(&cg, &t_any, pt);
-                  cg_call(&cg, am->func_index);
-                  cg_op(&cg, 0x0F);
-                }
-                cg_block_end(&cg);
-              }
-            }
-            if (mode == 0) {
-              for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
-                for (j = 0; j < cc->info->method_count; j++) {
-                  Method *am = &cc->info->methods[j];
-                  int fi;
-                  if (!cg_reflects_method(&cg, cc, am)) { continue; }
-                  fi = cg_func_index(&cg, cc, am->name);
-                  if (fi < 0) { continue; }
-                  cg_get(&cg, 1);
-                  cg_i32(&cg, cg_string(&cg, am->name));
-                  cg_call(&cg, cg.import_str_eq);
-                  cg_if_begin(&cg);
-                  cg_thunk_value(&cg, fi, cc, am->decl, 0);
-                  cg_op(&cg, 0x0F);
-                  cg_block_end(&cg);
-                }
-              }
-            }
-            for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
-              for (j = 0; j < cc->info->field_count; j++) {
-                Field *f = &cc->info->fields[j];
-                if ((f->flags & MOD_STATIC) || (f->flags & (MOD_PRIVATE | MOD_PROTECTED)) || f->has_const) { continue; }
-                cg_get(&cg, 1);
-                cg_i32(&cg, cg_string(&cg, f->name));
-                cg_call(&cg, cg.import_str_eq);
-                cg_if_begin(&cg);
-                if (mode == 0) {
-                  cg_get(&cg, 0);
-                  cg_field_load(&cg, f->type, 12 + f->offset);
-                  cg_coerce_to(&cg, f->type, &t_any);
-                  cg_op(&cg, 0x0F);
-                } else {
-                  cg_get(&cg, 0);
-                  cg_get(&cg, 2);
-                  cg_coerce_to(&cg, &t_any, f->type);
-                  if (is_ref_type(f->type)) { cg_call(&cg, cg.import_retain); }
-                  cg_field_store(&cg, f->type, 12 + f->offset);
-                  cg_op(&cg, 0x0F);
-                }
-                cg_block_end(&cg);
-              }
-            }
-          }
-          cg_block_end(&cg);
-        }
+        cg_reflect_tree(&cg, mode, cls, 0, ncls);
         if (mode == 0) { cg_i32(&cg, 0); cg_op(&cg, 0x0F); }
+        else if (mode == 4) { cg_f64(&cg, 0); cg_op(&cg, 0x0F); }
         else if (mode >= 2) { cg_i32(&cg, cg_string(&cg, GetStr(""))); cg_op(&cg, 0x0F); }
       }
+      free(cls);
     }
     {
       /* __className: the name of the class of an instance, from the class id in its header. */

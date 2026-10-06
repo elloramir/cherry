@@ -166,6 +166,8 @@ typedef struct Sema {
   int in_assign_target;
   int ambiguous;
   int quiet;
+  struct InferSet *collect;
+  int collect_init_only;
   PendingInst *pending;
   int npending;
   int cpending;
@@ -844,7 +846,7 @@ static void hoist_vars(Sema *s, Node *n) {
       if (n->as.var.flags & MOD_CONST) { break; }
       for (i = 0; i < n->as.var.decls.count; i++) {
         Node *d = n->as.var.decls.items[i];
-        Type *dt = d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_any;
+        Type *dt = d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : (d->infer ? (Type*) d->infer : &t_any);
         Symbol *old = local_var(s, d->as.vardecl.name);
         if (old && old->kind == SYM_VAR && old->type != dt && old->type->kind != TYPE_UNKNOWN && dt->kind != TYPE_UNKNOWN) {
           sema_error(s, d, "variable '%s' is already declared with the type '%s'", d->as.vardecl.name.c_str, old->type->name.c_str);
@@ -1156,7 +1158,111 @@ static int cb_default_const(Node *n, void *ud) {
   }
 }
 
+/* Types for the untyped locals of a function. A variable declared with `var x = value` and no type is untyped (*) in AS3; when everything
+** that is ever assigned to it has one and the same type (numbers, a class, text) the code can keep it in that type instead of in a box,
+** which is much faster and cannot be told apart. The function is analyzed once to see what is assigned, then again with the answer. */
+typedef struct InferEntry {
+  Node *decl;
+  Type *type;
+  int null_seen;
+  int blocked;
+} InferEntry;
+
+typedef struct InferSet {
+  InferEntry *items;
+  int count;
+  int cap;
+} InferSet;
+
+static InferEntry* infer_entry(InferSet *set, Node *decl) {
+  int i;
+  for (i = 0; i < set->count; i++) { if (set->items[i].decl == decl) { return &set->items[i]; } }
+  if (set->count == set->cap) {
+    set->cap = set->cap ? set->cap * 2 : 16;
+    set->items = realloc(set->items, sizeof(InferEntry) * (size_t) set->cap);
+  }
+  memset(&set->items[set->count], 0, sizeof(InferEntry));
+  set->items[set->count].decl = decl;
+  return &set->items[set->count++];
+}
+
+/* A value of this type is assigned to the variable of `decl`. */
+static void infer_add(Sema *s, Node *decl, Type *t) {
+  InferEntry *e;
+  if (!s->collect || !decl) { return; }
+  e = infer_entry(s->collect, decl);
+  if (e->blocked) { return; }
+  if (!t) { e->blocked = 1; return; }
+  switch (t->kind) {
+    case TYPE_NULL: e->null_seen = 1; return;
+    case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER: t = &t_number; break;
+    case TYPE_BOOL: case TYPE_STRING: break;
+    case TYPE_CLASS: case TYPE_OBJECT: case TYPE_ARRAY: case TYPE_FUNCTION:
+      /* a class of the program stays untyped: what AS3 finds out when it runs (a private member, a missing method) is then not an error here */
+      if (t->kind == TYPE_CLASS && (!t->info || t->info->is_interface || !t->is_lib)) { e->blocked = 1; return; }
+      break;
+    default: e->blocked = 1; return;
+  }
+  if (!e->type) { e->type = t; return; }
+  if (e->type == t) { return; }
+  if (e->type->kind == TYPE_CLASS && t->kind == TYPE_CLASS) {
+    if (class_is_a(t, e->type)) { return; }
+    if (class_is_a(e->type, t)) { e->type = t; return; }
+  }
+  e->blocked = 1;
+}
+
+/* The local variable an identifier names, when it was declared without a type (and is not a variable of a package). */
+static Node* infer_decl_of(Sema *s, Node *target) {
+  Symbol *sym;
+  if (!s->collect || target->type != NODE_IDENT || s->fn_depth == 0) { return NULL; }
+  sym = lookup(s, target->as.ident.name);
+  if (!sym || (sym->kind != SYM_VAR && sym->kind != SYM_CONST) || !sym->decl || sym->decl->type != NODE_VARDECL) { return NULL; }
+  if (sym->decl->as.vardecl.type.size || sym_in_root_scope(s, sym)) { return NULL; }
+  return sym->decl;
+}
+
+static int cb_untyped_local(Node *n, void *ud) {
+  if (n->type == NODE_VARDECL && !n->as.vardecl.type.size && n->as.vardecl.init) { *(int*) ud = 1; }
+  return 0;
+}
+
+static void sema_function_run(Sema *s, Node *n);
+
 static void sema_function(Sema *s, Node *n) {
+  int untyped = 0;
+  if (!s->in_lib && !s->collect && n->as.function.body) { ast_walk(n->as.function.body, cb_untyped_local, &untyped); }
+  if (untyped) {
+    /* The types are found by trying them: first each variable is given the type of its initial value, then the function is analyzed
+    ** again and a variable that gets something else assigned goes back to being untyped, until nothing changes. */
+    InferSet set;
+    int i, round, changed;
+    memset(&set, 0, sizeof set);
+    for (round = 0; round < 6; round++) {
+      set.count = 0;
+      s->collect = &set;
+      s->collect_init_only = round == 0;
+      s->quiet++;
+      sema_function_run(s, n);
+      s->quiet--;
+      s->collect = NULL;
+      changed = 0;
+      for (i = 0; i < set.count; i++) {
+        InferEntry *e = &set.items[i];
+        Type *want = (!e->blocked && e->type && !(e->null_seen && (e->type->kind == TYPE_NUMBER || e->type->kind == TYPE_BOOL))) ? e->type : NULL;
+        if (e->decl->infer_off) { want = NULL; }
+        if (round > 0 && !want) { e->decl->infer_off = 1; }
+        if (want != (Type*) e->decl->infer) { e->decl->infer = want; changed = 1; }
+      }
+      if (round > 0 && !changed) { break; }
+    }
+    s->collect_init_only = 0;
+    free(set.items);
+  }
+  sema_function_run(s, n);
+}
+
+static void sema_function_run(Sema *s, Node *n) {
   Type *ret = type_ref(s, n->as.function.rettype);
   Type *saved_ret = s->ret;
   int saved_static = s->in_static;
@@ -1231,7 +1337,12 @@ static void sema_var(Sema *s, Node *n) {
           init->name.c_str, t->name.c_str);
       }
     }
-    if (!d->as.vardecl.type.size) { t = &t_any; }
+    if (!d->as.vardecl.type.size) {
+      t = d->infer ? (Type*) d->infer : &t_any;
+      if (s->collect && s->fn_depth > 0) {
+        if (d->as.vardecl.init) { infer_add(s, d, init); } else { infer_add(s, d, NULL); }
+      }
+    }
     if (!d->as.vardecl.type.size && s->self && s->fn_depth == 0) {
       Field *cf = class_find_field(s->self, d->as.vardecl.name);
       if (cf) { t = cf->type; }
@@ -1460,7 +1571,7 @@ static String resolve_untyped_member(Sema *s, String name) {
 }
 
 static void check_qualifier(Sema *s, Node *at, String name) {
-  int d = ns_split(name);
+  int d = strchr(name.c_str, ',') ? -1 : ns_split(name);
   String q;
   Type *t;
   if (d < 0) { return; }
@@ -2263,6 +2374,10 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_string;
       }
+      if (n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_flags")) {
+        for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
+        return &t_number;
+      }
       if (n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__isDynamic")) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_bool;
@@ -2345,6 +2460,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_UPDATE: {
       Type *ot = sema_expr(s, n->as.unary.operand);
       check_assignable(s, n->as.unary.operand);
+      if (s->collect && !s->collect_init_only) { Node *dd = infer_decl_of(s, n->as.unary.operand); if (dd) { infer_add(s, dd, &t_number); } }
       /* x++ is a number, whatever x held */
       return types_numeric(ot) ? ot : &t_number;
     }
@@ -2389,6 +2505,14 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       s->in_assign_target = 0;
       value = sema_expr(s, n->as.assign.value);
       check_assignable(s, n->as.assign.target);
+      if (s->collect && !s->collect_init_only) {
+        Node *dd = infer_decl_of(s, n->as.assign.target);
+        if (dd) {
+          if (n->as.assign.op == TOK_ASSIGN) { infer_add(s, dd, value); }
+          else if (n->as.assign.op == TOK_ADD_ASSIGN && value && value->kind == TYPE_STRING) { infer_add(s, dd, value); }
+          else if (!value || (value->kind != TYPE_NUMBER && value->kind != TYPE_INT && value->kind != TYPE_UINT)) { infer_add(s, dd, NULL); }
+        }
+      }
       if (n->as.assign.op == TOK_ASSIGN && !types_compat(target, value)) {
         sema_error(s, n, "cannot assign '%s' to '%s'",
           value->name.c_str, target->name.c_str);

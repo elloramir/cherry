@@ -47,16 +47,26 @@ package {
     return box_tag(o) == 3 && !__isDynamic(o);
   }
 
+  /** What the class of the value says about a property: 1 it exists, 2 it has a getter and no setter, 4 a setter and no getter, 8 it is public. */
+  internal function flagsOf(o:*, name:String):int {
+    if (name == "__dyn") { return 0; }
+    return __reflect_flags(o, name);
+  }
+
   internal function hasField(o:*, name:String):Boolean {
-    var names:String = __reflect_all(o);
-    if (names == "__dyn" || name == "__dyn") { return false; }
-    var all:Array = names.split(",");
-    return all.indexOf(name) >= 0 || all.indexOf("-" + name) >= 0 || all.indexOf("+" + name) >= 0;
+    return (flagsOf(o, name) & 1) != 0;
   }
 
   /** Whether the property has a getter and no setter ("-") or a setter and no getter ("+"). */
   internal function accessOnly(o:*, mark:String, name:String):Boolean {
-    return __reflect_all(o).split(",").indexOf(mark + name) >= 0;
+    var f:int = flagsOf(o, name);
+    return mark == "-" ? (f & 2) != 0 : (f & 4) != 0;
+  }
+
+  /** Whether the property exists and is not public: a program in another package cannot see it. */
+  internal function internalOnly(o:*, name:String):Boolean {
+    var f:int = flagsOf(o, name);
+    return (f & 1) != 0 && (f & 8) == 0;
   }
 
   /** Object(value): the value itself, a new object when there is none. */
@@ -132,11 +142,6 @@ package {
     return String(all[0]);
   }
 
-  /** Whether the property exists and is not public: a program in another package cannot see it. */
-  internal function internalOnly(o:*, name:String):Boolean {
-    return __reflect_names(o).split(",").indexOf(name) < 0 && hasField(o, name);
-  }
-
   /** x.name on an untyped value, written in another package than the declaration of an internal property of that name. */
   public function __dynMemberOut(o:*, name:String):* {
     if (o != null && internalOnly(o, name)) {
@@ -156,8 +161,9 @@ package {
   /** x.name on an untyped value. */
   public function __dynMember(o:*, name:String):* {
     if (o == null) { throw new TypeError("Cannot access a property or method of a null object reference."); }
+    var bag:PropertyBag = bagOf(o, false);
+    if (bag != null && bag.has(name)) { return bag.get(name); }
     if (name.indexOf(",") >= 0) { return __dynMember(o, pickName(o, name)); }
-
     if (o is Array) {
       var a:Array = o;
       if (name == "length") { return a.length; }
@@ -170,8 +176,6 @@ package {
     if (accessOnly(o, "+", name)) { throw new ReferenceError("Error #1077: Illegal read of write-only property " + name + " on " + __className(o) + ".", 1077); }
     var v:* = __reflect_get(o, name);
     if (v != null) { return v; }
-    var bag:PropertyBag = bagOf(o, false);
-    if (bag != null && bag.has(name)) { return bag.get(name); }
     if (sealed(o) && !hasField(o, name)) {
       throw new ReferenceError("Error #1069: Property " + name + " not found on " + __className(o) + " and there is no default value.", 1069);
     }
