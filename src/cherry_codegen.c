@@ -336,8 +336,7 @@ static int cg_sig(Codegen *cg, const unsigned char *params, int nparams,
 }
 
 /* The wasm parameter types of `fn` (the receiver first when `recv` is not 0) and its result, for cg_sig. Returns the number of parameters. */
-static int cg_fn_sig(Node *fn, unsigned char recv, unsigned char *params, int *has_result, unsigned char *result)
-{
+static int cg_fn_sig(Node *fn, unsigned char recv, unsigned char *params, int *has_result, unsigned char *result) {
   int np = 0;
   int i;
   if (recv) { params[np++] = recv; }
