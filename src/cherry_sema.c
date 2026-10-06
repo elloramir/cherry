@@ -2321,6 +2321,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       sema_expr(s, n->as.unary.operand);
       if (n->as.unary.op == TOK_NOT) { return &t_bool; }
       if (n->as.unary.op == TOK_TYPEOF) { return &t_string; }
+      if (n->as.unary.op == TOK_VOID) { return &t_any; }
       if (n->as.unary.op == TOK_DELETE) { return &t_bool; }
       return &t_number;
     case NODE_UPDATE: {

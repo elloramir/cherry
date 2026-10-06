@@ -18,6 +18,7 @@ package {
     public function testSuperPostInc():*
     {
       Assert.eq("typeof super.x++", "number", typeof super.x++);
+      Assert.eq("super.x", Number.NaN, super.x);
       Assert.eq("super.intField++", 0, super.intField++);
       Assert.eq("typeof super.intField", "number", typeof super.intField);
       Assert.eq("super.intField", 1, super.intField);
@@ -28,6 +29,7 @@ package {
     public function testSuperPostDec():*
     {
       Assert.eq("typeof super.x--", "number", typeof super.x--);
+      Assert.eq("super.x", Number.NaN, super.x);
       Assert.eq("super.intField--", 0, super.intField--);
       Assert.eq("typeof super.intField", "number", typeof super.intField);
       Assert.eq("super.intField", -1, super.intField);

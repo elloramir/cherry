@@ -203,8 +203,9 @@ package {
     return mem_load_f64(p + 8);
   }
 
+  /** The kind of an untyped value: 0 number, 1 boolean, 2 string, 3 object, 4 null, 5 undefined (the empty reference). */
   internal function boxTag(p:int):Number {
-    if (p == 0) { return 4; }
+    if (p == 0) { return 5; }
     if (!isBox(p)) { return 3; }
     return mem_load_i32(p + 4);
   }
@@ -352,7 +353,7 @@ package {
     if (a == b) { return true; }
     var ta:Number = boxTag(a);
     var tb:Number = boxTag(b);
-    if (ta == 4 || tb == 4) { return valueIsNull(a) && valueIsNull(b); }
+    if (ta == 4 || tb == 4 || ta == 5 || tb == 5) { return valueIsNull(a) && valueIsNull(b); }
     if (ta == tb) { return valueEqual(a, b); }
     if (ta == 3 || tb == 3) { return false; }
     return anyToNumber(a) == anyToNumber(b);
@@ -361,7 +362,6 @@ package {
   /** a === b for two untyped values: the kinds must match too. */
   internal function strictEquals(a:int, b:int):Boolean {
     if (a == b) { return true; }
-    if (valueIsNull(a) && valueIsNull(b)) { return true; }
     if (boxTag(a) != boxTag(b)) { return false; }
     return valueEqual(a, b);
   }

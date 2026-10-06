@@ -175,7 +175,7 @@ package {
     if (sealed(o) && !hasField(o, name)) {
       throw new ReferenceError("Error #1069: Property " + name + " not found on " + __className(o) + " and there is no default value.", 1069);
     }
-    return null;
+    return undefined;
   }
 
   /** key in x */
@@ -187,7 +187,7 @@ package {
 
   /** delete x[key] */
   public function __dynDelete(o:*, key:*):Boolean {
-    if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, null); } return true; }
+    if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, undefined); } return true; }
     if (o is Dictionary) { var d:Dictionary = o; d.remove(key); return true; }
     if (sealed(o) || hasField(o, String(key))) { return false; }
     var bag:PropertyBag = bagOf(o, false);

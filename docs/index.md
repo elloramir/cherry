@@ -34,6 +34,7 @@ CHERRY, PEACH, PLUM
 |---|---|
 | [Getting started](getting-started.md) | Build the compiler, run and package a program |
 | [Overview](overview.md) | The whole language, top to bottom, with runnable snippets |
+| [ActionScript 3](as3.md) | What differs from AS3 and why |
 | [Runtime](runtime.md) | Windows, input, drawing and the program lifecycle |
 | [API reference](api/) | Every class and function of the standard library, generated from the doc comments |
 

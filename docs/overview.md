@@ -86,7 +86,7 @@ Forgetting an import is a compile error that names the import you probably want.
 ```as
 var count:int = 3;
 var name:String = "cherry";
-var ratio:Number;            // declared without a value: 0 for numbers, false, null otherwise
+var ratio:Number;            // declared without a value: 0 for numbers, false, null otherwise, undefined for *
 var anything:* = 5;          // untyped: holds any value
 const LIMIT:int = 100;       // cannot be assigned again
 var a:int = 1, b:int = 2;
@@ -521,6 +521,11 @@ var p:* = new Vec2(1, 2);
 p.x = 10;
 trace(p["x"], p.y);                                // 10 2
 ```
+
+An untyped value can be `undefined` as well as `null`: they are equal with `==` and different with `===`, and what was never assigned
+(a `*` variable, a property that does not exist, an array element past the end) is `undefined`. Operators work on what the value holds:
+`+` adds numbers and joins text, so `x + 1` is `"a1"` when `x` is `"a"`. A method that the value does not have, a property that is not visible, or
+a call with too few arguments throws the error AS3 throws; see [ActionScript 3](as3.md) for the list.
 
 ## Timers
 

@@ -39,6 +39,12 @@ package {
     throw new TypeError("Cannot access a property or method of a null object reference.");
   }
 
+  /** What a call on a value that is not a function does: null and undefined are not objects, anything else is not callable. */
+  public function __notCallable(f:*):void {
+    if (f == null) { throw new TypeError("Cannot access a property or method of a null object reference."); }
+    throw new TypeError("Error #1006: value is not a function.", 1006);
+  }
+
   /** Function.apply: calls `f` with the elements of `args` (at most 10). */
   public function __apply(f:Function, args:*):* {
     var a:Array = args is Array ? args : new Array();

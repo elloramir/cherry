@@ -98,7 +98,7 @@ package {
     }
 
     public function __get(index:int):* {
-      if (index < 0 || index >= length) { return null; }
+      if (index < 0 || index >= length) { return undefined; }
       return mem_load_ptr(data + index * 8);
     }
 

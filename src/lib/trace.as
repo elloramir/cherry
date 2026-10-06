@@ -23,6 +23,7 @@
 package {
   /** Text used by trace() and string concatenation for any value. */
   public function __str(v:*):String {
+    if (box_tag(v) == 5) { return "undefined"; }
     if (v == null) { return "null"; }
     if (v is String) { var s:String = v; return s; }
     if (v is Number) { var n:Number = v; return "" + n; }
