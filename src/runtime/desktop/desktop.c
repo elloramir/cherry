@@ -366,7 +366,7 @@ static double desktop_run_timers(void) {
 
 /* Without a window the program lives as long as it has timers. */
 static void desktop_run_timers_until_done(void) {
-  if (H.object) { return; }
+  if (W[0].used) { return; }
   for (;;) {
     double wait = desktop_run_timers();
     struct timespec ts;

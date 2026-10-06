@@ -40,8 +40,8 @@ package {
     override public function onFrame():void {
       var dt:Number = this.deltaTime();
       if (dt > 0.05) { dt = 0.05; }
-      if (Keyboard.isKeyDown(Keyboard.LEFT)) { angle -= 120 * dt; }
-      else if (Keyboard.isKeyDown(Keyboard.RIGHT)) { angle += 120 * dt; }
+      if (keyboard.isDown(Keyboard.LEFT)) { angle -= 120 * dt; }
+      else if (keyboard.isDown(Keyboard.RIGHT)) { angle += 120 * dt; }
       else { angle += 40 * dt; }
 
       gpu.clear(0.08, 0.08, 0.1, 1.0);

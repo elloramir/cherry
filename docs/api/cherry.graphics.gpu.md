@@ -61,7 +61,7 @@ The window this device draws to.
 #### GPU.clear
 
 ```as
-public native function clear(r:Number, g:Number, b:Number, a:Number):void
+public function clear(r:Number, g:Number, b:Number, a:Number):void
 ```
 
 Clears the frame (and the depth buffer) with a color, discarding what was drawn before.
@@ -69,7 +69,7 @@ Clears the frame (and the depth buffer) with a color, discarding what was drawn 
 #### GPU.begin
 
 ```as
-public native function begin(mode:int):void
+public function begin(mode:int):void
 ```
 
 Starts a primitive; follow with vertex calls and end().
@@ -77,7 +77,7 @@ Starts a primitive; follow with vertex calls and end().
 #### GPU.end
 
 ```as
-public native function end():void
+public function end():void
 ```
 
 Ends the current primitive.
@@ -85,7 +85,7 @@ Ends the current primitive.
 #### GPU.vertex2f
 
 ```as
-public native function vertex2f(x:Number, y:Number):void
+public function vertex2f(x:Number, y:Number):void
 ```
 
 Adds a 2D vertex.
@@ -93,7 +93,7 @@ Adds a 2D vertex.
 #### GPU.vertex3f
 
 ```as
-public native function vertex3f(x:Number, y:Number, z:Number):void
+public function vertex3f(x:Number, y:Number, z:Number):void
 ```
 
 Adds a 3D vertex.
@@ -101,7 +101,7 @@ Adds a 3D vertex.
 #### GPU.color3f
 
 ```as
-public native function color3f(r:Number, g:Number, b:Number):void
+public function color3f(r:Number, g:Number, b:Number):void
 ```
 
 Sets the current color (opaque).
@@ -109,7 +109,7 @@ Sets the current color (opaque).
 #### GPU.color4f
 
 ```as
-public native function color4f(r:Number, g:Number, b:Number, a:Number):void
+public function color4f(r:Number, g:Number, b:Number, a:Number):void
 ```
 
 Sets the current color.
@@ -117,7 +117,7 @@ Sets the current color.
 #### GPU.color4ub
 
 ```as
-public native function color4ub(r:int, g:int, b:int, a:int):void
+public function color4ub(r:int, g:int, b:int, a:int):void
 ```
 
 Sets the current color from 0-255 components.
@@ -125,7 +125,7 @@ Sets the current color from 0-255 components.
 #### GPU.texCoord2f
 
 ```as
-public native function texCoord2f(x:Number, y:Number):void
+public function texCoord2f(x:Number, y:Number):void
 ```
 
 Sets the current texture coordinate.
@@ -133,7 +133,7 @@ Sets the current texture coordinate.
 #### GPU.matrixMode
 
 ```as
-public native function matrixMode(mode:int):void
+public function matrixMode(mode:int):void
 ```
 
 Selects the matrix stack (MODELVIEW, PROJECTION, TEXTURE_MATRIX).
@@ -141,7 +141,7 @@ Selects the matrix stack (MODELVIEW, PROJECTION, TEXTURE_MATRIX).
 #### GPU.loadIdentity
 
 ```as
-public native function loadIdentity():void
+public function loadIdentity():void
 ```
 
 Resets the current matrix.
@@ -149,7 +149,7 @@ Resets the current matrix.
 #### GPU.pushMatrix
 
 ```as
-public native function pushMatrix():void
+public function pushMatrix():void
 ```
 
 Saves the current matrix.
@@ -157,7 +157,7 @@ Saves the current matrix.
 #### GPU.popMatrix
 
 ```as
-public native function popMatrix():void
+public function popMatrix():void
 ```
 
 Restores the saved matrix.
@@ -165,7 +165,7 @@ Restores the saved matrix.
 #### GPU.translatef
 
 ```as
-public native function translatef(x:Number, y:Number, z:Number):void
+public function translatef(x:Number, y:Number, z:Number):void
 ```
 
 Multiplies the current matrix by a translation.
@@ -173,7 +173,7 @@ Multiplies the current matrix by a translation.
 #### GPU.rotatef
 
 ```as
-public native function rotatef(angle:Number, x:Number, y:Number, z:Number):void
+public function rotatef(angle:Number, x:Number, y:Number, z:Number):void
 ```
 
 Multiplies the current matrix by a rotation of `angle` degrees around (x, y, z).
@@ -181,7 +181,7 @@ Multiplies the current matrix by a rotation of `angle` degrees around (x, y, z).
 #### GPU.scalef
 
 ```as
-public native function scalef(x:Number, y:Number, z:Number):void
+public function scalef(x:Number, y:Number, z:Number):void
 ```
 
 Multiplies the current matrix by a scale.
@@ -189,7 +189,7 @@ Multiplies the current matrix by a scale.
 #### GPU.ortho
 
 ```as
-public native function ortho(left:Number, right:Number, bottom:Number, top:Number, near:Number, far:Number):void
+public function ortho(left:Number, right:Number, bottom:Number, top:Number, near:Number, far:Number):void
 ```
 
 Orthographic projection.
@@ -197,7 +197,7 @@ Orthographic projection.
 #### GPU.perspective
 
 ```as
-public native function perspective(fovY:Number, aspect:Number, near:Number, far:Number):void
+public function perspective(fovY:Number, aspect:Number, near:Number, far:Number):void
 ```
 
 Perspective projection (`fovY` in radians).
@@ -205,7 +205,7 @@ Perspective projection (`fovY` in radians).
 #### GPU.frustum
 
 ```as
-public native function frustum(left:Number, right:Number, bottom:Number, top:Number, near:Number, far:Number):void
+public function frustum(left:Number, right:Number, bottom:Number, top:Number, near:Number, far:Number):void
 ```
 
 Perspective projection from a frustum.
@@ -213,7 +213,7 @@ Perspective projection from a frustum.
 #### GPU.viewport
 
 ```as
-public native function viewport(x:int, y:int, w:int, h:int):void
+public function viewport(x:int, y:int, w:int, h:int):void
 ```
 
 Sets the viewport rectangle in pixels (origin at the top-left).
@@ -221,7 +221,7 @@ Sets the viewport rectangle in pixels (origin at the top-left).
 #### GPU.scissor
 
 ```as
-public native function scissor(x:int, y:int, w:int, h:int):void
+public function scissor(x:int, y:int, w:int, h:int):void
 ```
 
 Sets the scissor rectangle in pixels (origin at the top-left).

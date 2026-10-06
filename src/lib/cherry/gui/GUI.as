@@ -39,7 +39,7 @@ package cherry.gui {
    * It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
    *
    * <pre>
-   * gui.poll();
+   * gui.poll(window);
    * gui.begin();
    * if (gui.beginWindow("Settings", 20, 20, 240, 180)) {
    *   gui.row([120, -1]);
@@ -57,7 +57,7 @@ package cherry.gui {
    * splits between docked windows can be dragged. What no window takes stays free (`dockCenter`) for the program to draw in. A program sets
    * up the first layout with `dockRoot`, `dockSplit` and `dockWindow`.
    *
-   * The controls must be inside a window (or a panel inside one). Feed the input with `poll()`, or with the `mouse*`, `key*` and
+   * The controls must be inside a window (or a panel inside one). Feed the input with `poll(window)`, or with the `mouse*`, `key*` and
    * `typed` methods when the program has events of its own.
    */
   public class GUI {
@@ -210,30 +210,32 @@ package cherry.gui {
       typedText += text;
     }
 
-    /** Reads the mouse and the keyboard of the program (`cherry.system`); call it once per frame, before `begin`. */
-    public function poll():void {
-      var x:Number = Mouse.x();
-      var y:Number = Mouse.y();
+    /** Reads the mouse and the keyboard of a window; call it once per frame, before `begin`. */
+    public function poll(window:Window):void {
+      var pointer:Mouse = window.mouse;
+      var board:Keyboard = window.keyboard;
+      var x:Number = pointer.x;
+      var y:Number = pointer.y;
       var b:int = 0;
       var i:int = 0;
       while (i < 3) {
         var mask:int = 1 << i;
-        var held:Boolean = Mouse.isButtonDown(i);
+        var held:Boolean = pointer.isDown(i);
         if (held && (buttons & mask) == 0) { mouseDown(x, y, mask); }
         else if (!held && (buttons & mask) != 0) { mouseUp(x, y, mask); }
         i += 1;
       }
       mouseMove(x, y);
-      scroll(-Mouse.wheelX() * 30, -Mouse.wheelY() * 30);
-      pollKey(Keyboard.SHIFT, KEY_SHIFT);
-      pollKey(Keyboard.CONTROL, KEY_CTRL);
-      pollKey(Keyboard.ALT, KEY_ALT);
-      pollKey(Keyboard.BACKSPACE, KEY_BACKSPACE);
-      pollKey(Keyboard.ENTER, KEY_RETURN);
-      var shift:Boolean = Keyboard.isKeyDown(Keyboard.SHIFT);
+      scroll(-pointer.wheelX * 30, -pointer.wheelY * 30);
+      pollKey(board, Keyboard.SHIFT, KEY_SHIFT);
+      pollKey(board, Keyboard.CONTROL, KEY_CTRL);
+      pollKey(board, Keyboard.ALT, KEY_ALT);
+      pollKey(board, Keyboard.BACKSPACE, KEY_BACKSPACE);
+      pollKey(board, Keyboard.ENTER, KEY_RETURN);
+      var shift:Boolean = board.isDown(Keyboard.SHIFT);
       var code:int = 32;
       while (code < 127) {
-        var now:Boolean = Keyboard.isKeyDown(code);
+        var now:Boolean = board.isDown(code);
         var was:Boolean = down[code] == true;
         if (now && !was) {
           var ch:String = printable(code, shift);
@@ -921,8 +923,8 @@ package cherry.gui {
       return new Rect(r.x, r.y, r.width, r.height);
     }
 
-    private function pollKey(code:int, flag:int):void {
-      var now:Boolean = Keyboard.isKeyDown(code);
+    private function pollKey(board:Keyboard, code:int, flag:int):void {
+      var now:Boolean = board.isDown(code);
       var was:Boolean = (keys & flag) != 0;
       if (now && !was) { keyDown(flag); }
       else if (!now && was) { keyUp(flag); }

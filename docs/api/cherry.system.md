@@ -8,8 +8,8 @@ nav_order: 9
 
 | Name | Kind | Summary |
 |---|---|---|
-| [Keyboard](#keyboard) | class | Keyboard state and key codes (same values as AS3). |
-| [Mouse](#mouse) | class | Mouse state. |
+| [Keyboard](#keyboard) | class | The keyboard of a window (`Window.keyboard`), and the key codes (same values as AS3). |
+| [Mouse](#mouse) | class | The mouse over a window (`Window.mouse`). |
 | [Window](#window) | class | Base class of a game: extend it, open a window in the constructor and override the callbacks. |
 
 ## Keyboard
@@ -18,7 +18,7 @@ nav_order: 9
 public class Keyboard
 ```
 
-Keyboard state and key codes (same values as AS3).
+The keyboard of a window (`Window.keyboard`), and the key codes (same values as AS3).
 
 ### Properties
 
@@ -114,19 +114,21 @@ Keyboard state and key codes (same values as AS3).
 
 ### Methods
 
-#### Keyboard.isKeyDown
-
-```as
-public static native function isKeyDown(code:int):Boolean
-```
-
-True while the key with this code is held.
-
 #### constructor Keyboard
 
 ```as
-public function Keyboard()
+public function Keyboard(window:int)
 ```
+
+The keyboard of the window with this handle; a program gets it from `Window.keyboard`.
+
+#### Keyboard.isDown
+
+```as
+public function isDown(code:int):Boolean
+```
+
+True while the key with this code is held.
 
 ## Mouse
 
@@ -134,14 +136,22 @@ public function Keyboard()
 public class Mouse
 ```
 
-Mouse state.
+The mouse over a window (`Window.mouse`).
 
 ### Methods
+
+#### constructor Mouse
+
+```as
+public function Mouse(window:int)
+```
+
+The mouse of the window with this handle; a program gets it from `Window.mouse`.
 
 #### Mouse.x
 
 ```as
-public static native function x():Number
+public function get x():Number
 ```
 
 Cursor x in window pixels.
@@ -149,15 +159,15 @@ Cursor x in window pixels.
 #### Mouse.y
 
 ```as
-public static native function y():Number
+public function get y():Number
 ```
 
 Cursor y in window pixels.
 
-#### Mouse.isButtonDown
+#### Mouse.isDown
 
 ```as
-public static native function isButtonDown(button:int):Boolean
+public function isDown(button:int):Boolean
 ```
 
 True while the button (0 left, 1 right, 2 middle) is held.
@@ -165,7 +175,7 @@ True while the button (0 left, 1 right, 2 middle) is held.
 #### Mouse.wheelX
 
 ```as
-public static native function wheelX():Number
+public function get wheelX():Number
 ```
 
 Wheel turned sideways since the previous frame (positive to the right).
@@ -173,16 +183,10 @@ Wheel turned sideways since the previous frame (positive to the right).
 #### Mouse.wheelY
 
 ```as
-public static native function wheelY():Number
+public function get wheelY():Number
 ```
 
 Wheel turned since the previous frame (positive away from the user, up).
-
-#### constructor Mouse
-
-```as
-public function Mouse()
-```
 
 ## Window
 
@@ -190,7 +194,9 @@ public function Mouse()
 public class Window
 ```
 
-Base class of a game: extend it, open a window in the constructor and override the callbacks.
+Base class of a game: extend it, open a window in the constructor and override the callbacks. A window is a handle the runtime gives
+it; the `keyboard` and the `mouse` belong to that window, and so does the `GPU` that is made from it. A runtime that cannot open
+another window makes `open` throw.
 
 ### Methods
 
@@ -200,7 +206,15 @@ Base class of a game: extend it, open a window in the constructor and override t
 public function open(title:String = "cherry", width:int = 960, height:int = 540):void
 ```
 
-Opens the window.
+Opens the window. Throws an Error when the runtime has no room for another one.
+
+#### Window.handle
+
+```as
+public function get handle():int
+```
+
+The number the runtime gave the window, for what is made from it; -1 until it is open.
 
 #### Window.isOpen
 
@@ -210,10 +224,26 @@ public function get isOpen():Boolean
 
 True once the window exists, from `onInit` on; graphics objects need it.
 
+#### Window.keyboard
+
+```as
+public function get keyboard():Keyboard
+```
+
+The keyboard of the window.
+
+#### Window.mouse
+
+```as
+public function get mouse():Mouse
+```
+
+The mouse over the window.
+
 #### Window.close
 
 ```as
-public native function close():void
+public function close():void
 ```
 
 Closes the window and ends the program.
@@ -221,7 +251,7 @@ Closes the window and ends the program.
 #### Window.width
 
 ```as
-public native function width():int
+public function width():int
 ```
 
 Client width in pixels.
@@ -229,7 +259,7 @@ Client width in pixels.
 #### Window.height
 
 ```as
-public native function height():int
+public function height():int
 ```
 
 Client height in pixels.
@@ -237,7 +267,7 @@ Client height in pixels.
 #### Window.deltaTime
 
 ```as
-public native function deltaTime():Number
+public function deltaTime():Number
 ```
 
 Seconds the last frame took; scale movement by it so speed does not depend on the refresh rate.

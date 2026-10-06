@@ -21,17 +21,30 @@
 */
 
 package cherry.system {
-  /** Mouse state. */
+  /** The mouse over a window (`Window.mouse`). */
   public class Mouse {
+    private var id:int;
+
+    /** The mouse of the window with this handle; a program gets it from `Window.mouse`. */
+    public function Mouse(window:int) {
+      id = window;
+    }
+
     /** Cursor x in window pixels. */
-    public static native function x():Number;
+    public function get x():Number { return mouse_x(id); }
     /** Cursor y in window pixels. */
-    public static native function y():Number;
+    public function get y():Number { return mouse_y(id); }
     /** True while the button (0 left, 1 right, 2 middle) is held. */
-    public static native function isButtonDown(button:int):Boolean;
+    public function isDown(button:int):Boolean { return mouse_down(id, button); }
     /** Wheel turned sideways since the previous frame (positive to the right). */
-    public static native function wheelX():Number;
+    public function get wheelX():Number { return wheel_x(id); }
     /** Wheel turned since the previous frame (positive away from the user, up). */
-    public static native function wheelY():Number;
+    public function get wheelY():Number { return wheel_y(id); }
+
+    private static native function mouse_x(window:int):Number;
+    private static native function mouse_y(window:int):Number;
+    private static native function mouse_down(window:int, button:int):Boolean;
+    private static native function wheel_x(window:int):Number;
+    private static native function wheel_y(window:int):Number;
   }
 }

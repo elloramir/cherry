@@ -733,9 +733,10 @@ static Field* class_find_field(Type *ct, String name);
 static Method* class_find_method(Type *ct, String name);
 static Method* class_find_accessor(Type *ct, String name, int flag);
 
-/* A method that is not the constructor of its class (a constructor is not a member one can name). */
+/* A method that is not the constructor of its class (a constructor is not a member one can name) and not an accessor (those are properties). */
 static Method* find_plain_method(Type *ct, String name) {
   Method *m = class_find_method(ct, name);
+  if (m && (m->flags & (MOD_GET | MOD_SET))) { return NULL; }
   return m && m->owner && string_equal(m->name, m->owner->name) ? NULL : m;
 }
 

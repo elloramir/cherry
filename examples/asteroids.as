@@ -129,9 +129,9 @@ package {
 
     public function update(dt:Number):void {
       var turn:Number = 3.4;
-      if (Keyboard.isKeyDown(Keyboard.LEFT)) { ship.angle -= turn * dt; }
-      if (Keyboard.isKeyDown(Keyboard.RIGHT)) { ship.angle += turn * dt; }
-      if (Keyboard.isKeyDown(Keyboard.UP)) {
+      if (keyboard.isDown(Keyboard.LEFT)) { ship.angle -= turn * dt; }
+      if (keyboard.isDown(Keyboard.RIGHT)) { ship.angle += turn * dt; }
+      if (keyboard.isDown(Keyboard.UP)) {
         ship.vx += Math.cos(ship.angle) * 260 * dt;
         ship.vy += Math.sin(ship.angle) * 260 * dt;
       }
@@ -142,7 +142,7 @@ package {
       wrap(ship);
 
       cooldown -= dt;
-      if (Keyboard.isKeyDown(Keyboard.SPACE) && cooldown <= 0) {
+      if (keyboard.isDown(Keyboard.SPACE) && cooldown <= 0) {
         fire();
         cooldown = 0.18;
       }

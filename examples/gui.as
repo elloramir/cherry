@@ -62,7 +62,7 @@ package {
     }
 
     override public function onFrame():void {
-      gui.poll();
+      gui.poll(this);
       gui.begin();
       if (!laidOut) {
         layout();

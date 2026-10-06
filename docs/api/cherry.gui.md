@@ -256,7 +256,7 @@ It draws nothing: a frame produces a list of `Command` that `Renderer2D.gui` car
 It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
 
 <pre>
-gui.poll();
+gui.poll(window);
 gui.begin();
 if (gui.beginWindow("Settings", 20, 20, 240, 180)) {
   gui.row([120, -1]);
@@ -274,7 +274,7 @@ windows dock into: a window dragged by its title can be dropped on it as a tab, 
 splits between docked windows can be dragged. What no window takes stays free (`dockCenter`) for the program to draw in. A program sets
 up the first layout with `dockRoot`, `dockSplit` and `dockWindow`.
 
-The controls must be inside a window (or a panel inside one). Feed the input with `poll()`, or with the `mouse*`, `key*` and
+The controls must be inside a window (or a panel inside one). Feed the input with `poll(window)`, or with the `mouse*`, `key*` and
 `typed` methods when the program has events of its own.
 
 ### Properties
@@ -388,10 +388,10 @@ Text was typed.
 #### GUI.poll
 
 ```as
-public function poll():void
+public function poll(window:Window):void
 ```
 
-Reads the mouse and the keyboard of the program (`cherry.system`); call it once per frame, before `begin`.
+Reads the mouse and the keyboard of a window; call it once per frame, before `begin`.
 
 #### GUI.begin
 

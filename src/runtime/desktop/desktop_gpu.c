@@ -191,12 +191,15 @@ static void gpu_frame_end(void) {
 
 static void gpu_apply(void) { sgl_load_pipeline(gpu_pipeline()); }
 
+static int window_live(double h);
+
+#define GPU_CHECK(h) if (!window_live(h)) { m3ApiTrap("invalid window handle"); }
 #define GPU_NATIVE(NAME) static const char* NAME(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem)
-#define GPU_ARGS m3ApiGetArg(uint32_t, self); (void) runtime; (void) _ctx; (void) _mem; (void) self
+#define GPU_ARGS m3ApiGetArg(double, self); (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self)
 
 GPU_NATIVE(gpu_clear) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b); m3ApiGetArg(double, a);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b); m3ApiGetArg(double, a);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if (G.target) {
     Tex *t = &G.tex[G.target - 1];
     target_flush(t);
@@ -210,8 +213,8 @@ GPU_NATIVE(gpu_clear) {
 }
 
 GPU_NATIVE(gpu_begin) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, mode);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, mode);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   mark_dirty();
   switch ((int) mode) {
     case 0: sgl_begin_points(); break;
@@ -225,50 +228,50 @@ GPU_NATIVE(gpu_begin) {
 GPU_NATIVE(gpu_end) { GPU_ARGS; sgl_end(); m3ApiSuccess(); }
 
 GPU_NATIVE(gpu_vertex2f) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_v2f((float) x, (float) y);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_vertex3f) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_v3f((float) x, (float) y, (float) z);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_color3f) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_c3f((float) r, (float) g, (float) b);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_color4f) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b); m3ApiGetArg(double, a);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b); m3ApiGetArg(double, a);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_c4f((float) r, (float) g, (float) b, (float) a);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_color4ub) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b); m3ApiGetArg(double, a);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, r); m3ApiGetArg(double, g); m3ApiGetArg(double, b); m3ApiGetArg(double, a);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_c4b((uint8_t) (unsigned) r, (uint8_t) (unsigned) g, (uint8_t) (unsigned) b, (uint8_t) (unsigned) a);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_texcoord2f) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_t2f((float) x, (float) y);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_matrix_mode) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, mode);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, mode);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if ((int) mode == 1) { sgl_matrix_mode_projection(); }
   else if ((int) mode == 2) { sgl_matrix_mode_texture(); }
   else { sgl_matrix_mode_modelview(); }
@@ -280,59 +283,59 @@ GPU_NATIVE(gpu_push_matrix) { GPU_ARGS; sgl_push_matrix(); m3ApiSuccess(); }
 GPU_NATIVE(gpu_pop_matrix) { GPU_ARGS; sgl_pop_matrix(); m3ApiSuccess(); }
 
 GPU_NATIVE(gpu_translatef) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_translate((float) x, (float) y, (float) z);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_rotatef) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, angle); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, angle); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_rotate((float) (angle * 0.017453292519943295), (float) x, (float) y, (float) z);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_scalef) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, z);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_scale((float) x, (float) y, (float) z);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_ortho) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, l); m3ApiGetArg(double, r); m3ApiGetArg(double, b);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, l); m3ApiGetArg(double, r); m3ApiGetArg(double, b);
   m3ApiGetArg(double, t); m3ApiGetArg(double, n); m3ApiGetArg(double, f);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_ortho((float) l, (float) r, (float) b, (float) t, (float) n, (float) f);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_perspective) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, f); m3ApiGetArg(double, a); m3ApiGetArg(double, n); m3ApiGetArg(double, fa);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, f); m3ApiGetArg(double, a); m3ApiGetArg(double, n); m3ApiGetArg(double, fa);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_perspective((float) f, (float) a, (float) n, (float) fa);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_frustum) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, l); m3ApiGetArg(double, r); m3ApiGetArg(double, b);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, l); m3ApiGetArg(double, r); m3ApiGetArg(double, b);
   m3ApiGetArg(double, t); m3ApiGetArg(double, n); m3ApiGetArg(double, f);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_frustum((float) l, (float) r, (float) b, (float) t, (float) n, (float) f);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_viewport) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, w); m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, w); m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_viewport((int) x, (int) y, (int) w, (int) h, true);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_scissor) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, w); m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, x); m3ApiGetArg(double, y); m3ApiGetArg(double, w); m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   sgl_scissor_rect((int) x, (int) y, (int) w, (int) h, true);
   m3ApiSuccess();
 }
@@ -360,12 +363,12 @@ static sg_sampler make_sampler(int smooth) {
 
 GPU_NATIVE(gpu_create_texture) {
   m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, off); m3ApiGetArg(double, w); m3ApiGetArg(double, h); m3ApiGetArg(uint32_t, smooth);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, off); m3ApiGetArg(double, w); m3ApiGetArg(double, h); m3ApiGetArg(uint32_t, smooth);
   sg_image_desc idesc; sg_view_desc vdesc;
   uint32_t size = (uint32_t) w * (uint32_t) h * 4;
   uint8_t *pixels = gpu_mem((uint32_t) off, size);
   int i;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if (!pixels || w < 1 || h < 1) { m3ApiReturn(0.0); }
   i = tex_slot();
   memset(&idesc, 0, sizeof idesc);
@@ -384,10 +387,10 @@ GPU_NATIVE(gpu_create_texture) {
 }
 
 GPU_NATIVE(gpu_destroy_texture) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, id);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, id);
   int i = (int) id - 1;
   int p;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if (i >= 0 && i < G.ntex && G.tex[i].used) {
     Tex *t = &G.tex[i];
     if (t->target) {
@@ -416,14 +419,14 @@ GPU_NATIVE(gpu_destroy_texture) {
 /* An empty image that can be drawn into (see gpu_set_target) and sampled like any texture. */
 GPU_NATIVE(gpu_create_target) {
   m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, w); m3ApiGetArg(double, h); m3ApiGetArg(uint32_t, smooth);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, w); m3ApiGetArg(double, h); m3ApiGetArg(uint32_t, smooth);
   sg_image_desc idesc;
   sg_view_desc vdesc;
   sgl_context_desc_t cdesc;
   sgl_context prev = sgl_get_context();
   Tex *t;
   int i;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if (w < 1 || h < 1) { m3ApiReturn(0.0); }
   i = tex_slot();
   t = &G.tex[i];
@@ -463,23 +466,23 @@ GPU_NATIVE(gpu_create_target) {
 
 GPU_NATIVE(gpu_flipped) {
   m3ApiReturnType(uint32_t);
-  m3ApiGetArg(uint32_t, self);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   m3ApiReturn(sg_query_features().origin_top_left ? 0u : 1u);
 }
 
 GPU_NATIVE(gpu_set_target) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, id);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, id);
   int i = (int) id - 1;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   gpu_switch(i >= 0 && i < G.ntex && G.tex[i].used && G.tex[i].target ? i + 1 : 0);
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_bind_texture) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, id);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, id);
   int i = (int) id - 1;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if (i >= 0 && i < G.ntex && G.tex[i].used) {
     sgl_texture(G.tex[i].view, G.tex[i].smp);
     sgl_enable_texture();
@@ -513,7 +516,7 @@ static const char shd_vs_body[] =
 
 GPU_NATIVE(gpu_create_shader) {
   m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(uint32_t, src);
+  m3ApiGetArg(double, self); m3ApiGetArg(uint32_t, src);
   sg_shader_desc d;
   sg_shader shd;
   char vs[1024];
@@ -521,7 +524,7 @@ GPU_NATIVE(gpu_create_shader) {
   size_t n;
   int i;
   const char *effect = (const char*) gpu_mem(src, 1);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if (!effect) { m3ApiReturn(0.0); }
   n = strlen(effect) + 512;
   fs = malloc(n);
@@ -566,10 +569,10 @@ GPU_NATIVE(gpu_create_shader) {
 }
 
 GPU_NATIVE(gpu_destroy_shader) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, id);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, id);
   int i = (int) id - 1;
   int p;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   if (i >= 0 && i < G.nshd && G.shd[i].used) {
     for (p = 0; p < G.npip; p++) {
       if (G.pip[p].shader == i + 1) {
@@ -586,25 +589,25 @@ GPU_NATIVE(gpu_destroy_shader) {
 }
 
 GPU_NATIVE(gpu_use_shader) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, id);
+  m3ApiGetArg(double, self); m3ApiGetArg(double, id);
   int i = (int) id - 1;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   G.shader = i >= 0 && i < G.nshd && G.shd[i].used ? i + 1 : 0;
   gpu_apply();
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_set_depth) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(uint32_t, on);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(uint32_t, on);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   G.depth = on != 0;
   gpu_apply();
   m3ApiSuccess();
 }
 
 GPU_NATIVE(gpu_set_blend) {
-  m3ApiGetArg(uint32_t, self); m3ApiGetArg(double, mode);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, self); m3ApiGetArg(double, mode);
+  (void) runtime; (void) _ctx; (void) _mem; GPU_CHECK(self);
   G.blend = (int) mode >= 0 && (int) mode < BLEND_COUNT ? (int) mode : BLEND_ALPHA;
   gpu_apply();
   m3ApiSuccess();
@@ -612,24 +615,24 @@ GPU_NATIVE(gpu_set_blend) {
 
 static void desktop_gpu_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
-    { "clear", "v(iFFFF)", gpu_clear },
-    { "begin", "v(iF)", gpu_begin }, { "end", "v(i)", gpu_end },
-    { "vertex2f", "v(iFF)", gpu_vertex2f }, { "vertex3f", "v(iFFF)", gpu_vertex3f },
-    { "color3f", "v(iFFF)", gpu_color3f }, { "color4f", "v(iFFFF)", gpu_color4f },
-    { "color4ub", "v(iFFFF)", gpu_color4ub }, { "texCoord2f", "v(iFF)", gpu_texcoord2f },
-    { "matrixMode", "v(iF)", gpu_matrix_mode }, { "loadIdentity", "v(i)", gpu_load_identity },
-    { "pushMatrix", "v(i)", gpu_push_matrix }, { "popMatrix", "v(i)", gpu_pop_matrix },
-    { "translatef", "v(iFFF)", gpu_translatef }, { "rotatef", "v(iFFFF)", gpu_rotatef },
-    { "scalef", "v(iFFF)", gpu_scalef }, { "ortho", "v(iFFFFFF)", gpu_ortho },
-    { "perspective", "v(iFFFF)", gpu_perspective }, { "frustum", "v(iFFFFFF)", gpu_frustum },
-    { "viewport", "v(iFFFF)", gpu_viewport }, { "scissor", "v(iFFFF)", gpu_scissor },
-    { "__createTexture", "F(iFFFi)", gpu_create_texture }, { "__destroyTexture", "v(iF)", gpu_destroy_texture },
-    { "__bindTexture", "v(iF)", gpu_bind_texture },
-    { "__createTarget", "F(iFFi)", gpu_create_target }, { "__setTarget", "v(iF)", gpu_set_target },
-    { "__flipped", "i(i)", gpu_flipped },
-    { "__createShader", "F(ii)", gpu_create_shader }, { "__destroyShader", "v(iF)", gpu_destroy_shader },
-    { "__useShader", "v(iF)", gpu_use_shader },
-    { "__setDepth", "v(ii)", gpu_set_depth }, { "__setBlend", "v(iF)", gpu_set_blend },
+    { "gpu_clear", "v(FFFFF)", gpu_clear },
+    { "gpu_begin", "v(FF)", gpu_begin }, { "gpu_end", "v(F)", gpu_end },
+    { "gpu_vertex2f", "v(FFF)", gpu_vertex2f }, { "gpu_vertex3f", "v(FFFF)", gpu_vertex3f },
+    { "gpu_color3f", "v(FFFF)", gpu_color3f }, { "gpu_color4f", "v(FFFFF)", gpu_color4f },
+    { "gpu_color4ub", "v(FFFFF)", gpu_color4ub }, { "gpu_texCoord2f", "v(FFF)", gpu_texcoord2f },
+    { "gpu_matrixMode", "v(FF)", gpu_matrix_mode }, { "gpu_loadIdentity", "v(F)", gpu_load_identity },
+    { "gpu_pushMatrix", "v(F)", gpu_push_matrix }, { "gpu_popMatrix", "v(F)", gpu_pop_matrix },
+    { "gpu_translatef", "v(FFFF)", gpu_translatef }, { "gpu_rotatef", "v(FFFFF)", gpu_rotatef },
+    { "gpu_scalef", "v(FFFF)", gpu_scalef }, { "gpu_ortho", "v(FFFFFFF)", gpu_ortho },
+    { "gpu_perspective", "v(FFFFF)", gpu_perspective }, { "gpu_frustum", "v(FFFFFFF)", gpu_frustum },
+    { "gpu_viewport", "v(FFFFF)", gpu_viewport }, { "gpu_scissor", "v(FFFFF)", gpu_scissor },
+    { "gpu_createTexture", "F(FFFFi)", gpu_create_texture }, { "gpu_destroyTexture", "v(FF)", gpu_destroy_texture },
+    { "gpu_bindTexture", "v(FF)", gpu_bind_texture },
+    { "gpu_createTarget", "F(FFFi)", gpu_create_target }, { "gpu_setTarget", "v(FF)", gpu_set_target },
+    { "gpu_flipped", "i(F)", gpu_flipped },
+    { "gpu_createShader", "F(Fi)", gpu_create_shader }, { "gpu_destroyShader", "v(FF)", gpu_destroy_shader },
+    { "gpu_useShader", "v(FF)", gpu_use_shader },
+    { "gpu_setDepth", "v(Fi)", gpu_set_depth }, { "gpu_setBlend", "v(FF)", gpu_set_blend },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {

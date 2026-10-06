@@ -87,7 +87,7 @@ the GUI keeps only what must survive between frames (window places and stacking,
 `Command` (clip, rectangle, text, icon) that `Renderer2D.gui` carries out. See `examples/gui.as`.
 
 ```as
-gui.poll();                        // the mouse and the keyboard
+gui.poll(window);                  // the mouse and the keyboard of a window
 gui.begin();
 if (gui.beginWindow("Settings", 20, 20, 240, 180)) {
   gui.row([120, -1]);              // cells: 120 pixels, then what is left
@@ -107,13 +107,20 @@ sizes and the colors. Two controls with the same label share an id, so scope the
 called. A window dragged by its title can be dropped on the guides that appear (as a tab, beside a window, or on an edge of the dockspace), a tab dragged out becomes a free window
 again, and the splitters between docked windows can be dragged; what no window takes stays free, `gui.dockCenter()`, for the program to draw in. A program sets up the first layout with
 `dockRoot()`, `dockSplit(node, side, ratio)` and `dockWindow(title, node)`; `NO_DOCK` keeps a window free. Without a window, call `gui.dockspace(x, y, w, h)` every frame.
-Without `poll()`, feed the input with `mouseMove`,
+Without `poll`, feed the input with `mouseMove`,
 `mouseDown`, `mouseUp`, `scroll`, `keyDown`, `keyUp` and `typed`.
 
 ## Input
 
-`Keyboard.isKeyDown(Keyboard.LEFT)` and `Mouse.x()`, `Mouse.y()`, `Mouse.isButtonDown(0)` report the state at the time of the call; `Mouse.wheelX()` and `Mouse.wheelY()` report how far the wheel turned since the previous frame.
-Key codes are the AS3 ones.
+The keyboard and the mouse belong to a window: `keyboard.isDown(Keyboard.LEFT)`, `mouse.x`, `mouse.y` and `mouse.isDown(0)` report the state at the time of
+the call, and `mouse.wheelX` and `mouse.wheelY` how far the wheel turned since the previous frame. Inside a `Window` they are its own properties; elsewhere
+use `window.keyboard` and `window.mouse`. Key codes are the AS3 ones.
+
+## Windows
+
+A `Window` is a handle the runtime gives it when it is opened (`window.handle`), and everything that depends on a window is made from it: its `keyboard`
+and `mouse`, the `GPU` (`new GPU(window)`), and through the GPU the renderers, textures, shaders and render targets. Nothing is global, so a runtime
+that can open several windows needs no change in programs. The desktop runtime has one window: opening a second one throws an `Error`.
 
 ## Memory
 

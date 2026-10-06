@@ -27,10 +27,13 @@ enum {
   DESKTOP_CALLBACK_CLOSE
 };
 
-/* Window, input and time natives. */
+/* Windows are handles, indexes into W. sokol_app runs one window, so MAX_WINDOWS is 1 and opening another fails; the natives take
+** the handle all the same, which is what a backend with more windows would use. */
 
-static struct {
-  IM3Function callback_fn;
+#define MAX_WINDOWS 1
+
+typedef struct {
+  int used;
   uint32_t object;
   char title[256];
   int width;
@@ -40,12 +43,26 @@ static struct {
   int mouse[8];
   float mx, my;
   float wx, wy;
-} H = { .title = "cherry", .width = 960, .height = 540 };
+} Wnd;
+
+static Wnd W[MAX_WINDOWS];
+static IM3Function window_callback;
+
+static Wnd* window_of(double h) {
+  int i = (int) h;
+  return i >= 0 && i < MAX_WINDOWS && W[i].used ? &W[i] : NULL;
+}
+
+static int window_live(double h) {
+  return window_of(h) != NULL;
+}
+
+#define WINDOW_ARG(h, w) Wnd *w = window_of(h); if (!w) { m3ApiTrap("invalid window handle"); }
 
 static void window_call(uint32_t callback) {
   M3Result result;
-  if (!H.callback_fn || !H.object) { return; }
-  result = m3_CallV(H.callback_fn, H.object, callback);
+  if (!window_callback || !W[0].used) { return; }
+  result = m3_CallV(window_callback, W[0].object, callback);
   if (result) {
     fprintf(stderr, "window callback: %s\n", result);
     sapp_request_quit();
@@ -76,12 +93,12 @@ static int window_key(int k) {
 
 static void window_event(const sapp_event *e) {
   switch (e->type) {
-    case SAPP_EVENTTYPE_KEY_DOWN: H.keys[window_key(e->key_code) & 511] = 1; break;
-    case SAPP_EVENTTYPE_KEY_UP: H.keys[window_key(e->key_code) & 511] = 0; break;
-    case SAPP_EVENTTYPE_MOUSE_DOWN: H.mouse[e->mouse_button & 7] = 1; break;
-    case SAPP_EVENTTYPE_MOUSE_UP: H.mouse[e->mouse_button & 7] = 0; break;
-    case SAPP_EVENTTYPE_MOUSE_MOVE: H.mx = e->mouse_x; H.my = e->mouse_y; break;
-    case SAPP_EVENTTYPE_MOUSE_SCROLL: H.wx += e->scroll_x; H.wy += e->scroll_y; break;
+    case SAPP_EVENTTYPE_KEY_DOWN: W[0].keys[window_key(e->key_code) & 511] = 1; break;
+    case SAPP_EVENTTYPE_KEY_UP: W[0].keys[window_key(e->key_code) & 511] = 0; break;
+    case SAPP_EVENTTYPE_MOUSE_DOWN: W[0].mouse[e->mouse_button & 7] = 1; break;
+    case SAPP_EVENTTYPE_MOUSE_UP: W[0].mouse[e->mouse_button & 7] = 0; break;
+    case SAPP_EVENTTYPE_MOUSE_MOVE: W[0].mx = e->mouse_x; W[0].my = e->mouse_y; break;
+    case SAPP_EVENTTYPE_MOUSE_SCROLL: W[0].wx += e->scroll_x; W[0].wy += e->scroll_y; break;
     default: break;
   }
   window_call(DESKTOP_CALLBACK_EVENT);
@@ -93,8 +110,8 @@ static void window_frame(void) {
   desktop_run_timers();
   gpu_frame_begin();
   window_call(DESKTOP_CALLBACK_FRAME);
-  H.wx = 0;
-  H.wy = 0;
+  W[0].wx = 0;
+  W[0].wy = 0;
   gpu_frame_end();
 }
 
@@ -104,7 +121,7 @@ static void window_init(void) {
   desc.logger.func = slog_func;
   sg_setup(&desc);
   sgl_setup(&(sgl_desc_t){0});
-  H.ready = 1;
+  W[0].ready = 1;
   window_call(DESKTOP_CALLBACK_INIT);
 }
 
@@ -115,120 +132,135 @@ static void window_cleanup(void) {
 }
 
 static const char* win_open(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, self);
   m3ApiGetArg(uint32_t, title);
   m3ApiGetArg(double, w);
   m3ApiGetArg(double, h);
+  int i;
   rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0);
   (void) _ctx; (void) _mem;
-  H.object = self;
-  if (title && title < rt.mem_size) { snprintf(H.title, sizeof H.title, "%s", (char*) (rt.mem + title)); }
-  if (w > 0) { H.width = (int) w; }
-  if (h > 0) { H.height = (int) h; }
-  m3ApiSuccess();
+  for (i = 0; i < MAX_WINDOWS && W[i].used; i++) {}
+  if (i == MAX_WINDOWS) { m3ApiReturn(-1.0); }
+  memset(&W[i], 0, sizeof W[i]);
+  W[i].used = 1;
+  W[i].object = self;
+  W[i].width = w > 0 ? (int) w : 960;
+  W[i].height = h > 0 ? (int) h : 540;
+  snprintf(W[i].title, sizeof W[i].title, "cherry");
+  if (title && title < rt.mem_size) { snprintf(W[i].title, sizeof W[i].title, "%s", (char*) (rt.mem + title)); }
+  m3ApiReturn((double) i);
 }
 
 static const char* win_close(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiGetArg(uint32_t, self);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  { WINDOW_ARG(h, w) (void) w; }
   sapp_request_quit();
   m3ApiSuccess();
 }
 
 static const char* win_width(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, self);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
-  m3ApiReturn(H.object && sapp_isvalid() ? (double) sapp_width() : (double) H.width);
+  m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  { WINDOW_ARG(h, w) m3ApiReturn(sapp_isvalid() ? (double) sapp_width() : (double) w->width); }
 }
 
 static const char* win_height(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, self);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
-  m3ApiReturn(H.object && sapp_isvalid() ? (double) sapp_height() : (double) H.height);
+  m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  { WINDOW_ARG(h, w) m3ApiReturn(sapp_isvalid() ? (double) sapp_height() : (double) w->height); }
 }
 
 static const char* win_ready(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
-  m3ApiGetArg(uint32_t, self);
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
-  m3ApiReturn(H.ready ? 1u : 0u);
+  m3ApiGetArg(double, h);
+  (void) runtime; (void) _ctx; (void) _mem;
+  { WINDOW_ARG(h, w) m3ApiReturn(w->ready ? 1u : 0u); }
 }
 
 static const char* win_delta_time(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, self);
+  m3ApiGetArg(double, h);
   double dt = sapp_isvalid() ? sapp_frame_duration() : 0.0;
-  (void) runtime; (void) _ctx; (void) _mem; (void) self;
+  (void) runtime; (void) _ctx; (void) _mem;
+  { WINDOW_ARG(h, w) (void) w; }
   m3ApiReturn(dt > 0.0 ? dt : 1.0 / 60.0);
 }
 
-static const char* sys_key_down(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+static const char* key_down(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, h);
   m3ApiGetArg(double, code);
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn(H.keys[(int) code & 511] ? 1u : 0u);
+  { WINDOW_ARG(h, w) m3ApiReturn(w->keys[(int) code & 511] ? 1u : 0u); }
 }
 
-static const char* sys_mouse_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+static const char* mouse_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
+  m3ApiGetArg(double, h);
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) H.mx);
+  { WINDOW_ARG(h, w) m3ApiReturn((double) w->mx); }
 }
 
-static const char* sys_mouse_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+static const char* mouse_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
+  m3ApiGetArg(double, h);
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) H.my);
+  { WINDOW_ARG(h, w) m3ApiReturn((double) w->my); }
 }
 
-static const char* sys_mouse_wheel_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+static const char* mouse_wheel_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
+  m3ApiGetArg(double, h);
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) H.wx);
+  { WINDOW_ARG(h, w) m3ApiReturn((double) w->wx); }
 }
 
-static const char* sys_mouse_wheel_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+static const char* mouse_wheel_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(double);
+  m3ApiGetArg(double, h);
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn((double) H.wy);
+  { WINDOW_ARG(h, w) m3ApiReturn((double) w->wy); }
 }
 
-static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+static const char* mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
+  m3ApiGetArg(double, h);
   m3ApiGetArg(double, b);
   (void) runtime; (void) _ctx; (void) _mem;
-  m3ApiReturn(H.mouse[(int) b & 7] ? 1u : 0u);
+  { WINDOW_ARG(h, w) m3ApiReturn(w->mouse[(int) b & 7] ? 1u : 0u); }
 }
 
 static void desktop_window_link(IM3Module mod) {
   const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
-    { "__open", "v(iiFF)", win_open }, { "__ready", "i(i)", win_ready }, { "close", "v(i)", win_close },
-    { "width", "F(i)", win_width }, { "height", "F(i)", win_height },
-    { "deltaTime", "F(i)", win_delta_time },
-    { "isKeyDown", "i(F)", sys_key_down },
-    { "x", "F()", sys_mouse_x }, { "y", "F()", sys_mouse_y },
-    { "isButtonDown", "i(F)", sys_mouse_button },
-    { "wheelX", "F()", sys_mouse_wheel_x }, { "wheelY", "F()", sys_mouse_wheel_y },
+    { "window_open", "F(iiFF)", win_open }, { "window_ready", "i(F)", win_ready }, { "window_close", "v(F)", win_close },
+    { "window_width", "F(F)", win_width }, { "window_height", "F(F)", win_height },
+    { "window_delta", "F(F)", win_delta_time },
+    { "key_down", "i(FF)", key_down },
+    { "mouse_x", "F(F)", mouse_x }, { "mouse_y", "F(F)", mouse_y },
+    { "mouse_down", "i(FF)", mouse_button },
+    { "wheel_x", "F(F)", mouse_wheel_x }, { "wheel_y", "F(F)", mouse_wheel_y },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {
     m3_LinkRawFunction(mod, "env", links[i].name, links[i].sig, links[i].fn);
   }
-  m3_FindFunction(&H.callback_fn, rt.runtime, "__cherry_dispatch_callback");
+  m3_FindFunction(&window_callback, rt.runtime, "__cherry_dispatch_callback");
 }
 
 static void desktop_window_run(void) {
   sapp_desc d = {0};
-  if (!H.object) { return; }
+  if (!W[0].used) { return; }
   d.init_cb = window_init;
   d.frame_cb = window_frame;
   d.event_cb = window_event;
   d.cleanup_cb = window_cleanup;
-  d.width = H.width;
-  d.height = H.height;
-  d.window_title = H.title;
+  d.width = W[0].width;
+  d.height = W[0].height;
+  d.window_title = W[0].title;
   d.logger.func = slog_func;
   sapp_run(&d);
 }

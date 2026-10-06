@@ -21,26 +21,44 @@
 */
 
 package cherry.system {
-  /** Base class of a game: extend it, open a window in the constructor and override the callbacks. */
+  /**
+   * Base class of a game: extend it, open a window in the constructor and override the callbacks. A window is a handle the runtime gives
+   * it; the `keyboard` and the `mouse` belong to that window, and so does the `GPU` that is made from it. A runtime that cannot open
+   * another window makes `open` throw.
+   */
   public class Window {
-    /** Opens the window. */
+    private var id:int = -1;
+    private var keys:Keyboard;
+    private var pointer:Mouse;
+
+    /** Opens the window. Throws an Error when the runtime has no room for another one. */
     public function open(title:String = "cherry", width:int = 960, height:int = 540):void {
+      if (id >= 0) { throw new Error("the window is already open"); }
+      var handle:int = window_open(title, width, height);
+      if (handle < 0) { throw new Error("this runtime cannot open another window"); }
       gc_retain_ref(this);
-      __open(title, width, height);
+      id = handle;
+      keys = new Keyboard(handle);
+      pointer = new Mouse(handle);
     }
 
-    private native function __open(title:String, width:int, height:int):void;
-    private native function __ready():Boolean;
+    /** The number the runtime gave the window, for what is made from it; -1 until it is open. */
+    public function get handle():int { return id; }
     /** True once the window exists, from `onInit` on; graphics objects need it. */
-    public function get isOpen():Boolean { return __ready(); }
+    public function get isOpen():Boolean { return id >= 0 && window_ready(id); }
+    /** The keyboard of the window. */
+    public function get keyboard():Keyboard { return keys; }
+    /** The mouse over the window. */
+    public function get mouse():Mouse { return pointer; }
+
     /** Closes the window and ends the program. */
-    public native function close():void;
+    public function close():void { window_close(opened()); }
     /** Client width in pixels. */
-    public native function width():int;
+    public function width():int { return window_width(opened()); }
     /** Client height in pixels. */
-    public native function height():int;
+    public function height():int { return window_height(opened()); }
     /** Seconds the last frame took; scale movement by it so speed does not depend on the refresh rate. */
-    public native function deltaTime():Number;
+    public function deltaTime():Number { return window_delta(opened()); }
 
     /** Called once after the window is created. */
     public function onInit():void {}
@@ -50,5 +68,17 @@ package cherry.system {
     public function onEvent():void {}
     /** Called when the window is closing. */
     public function onClose():void {}
+
+    private function opened():int {
+      if (id < 0) { throw new Error("the window is not open yet"); }
+      return id;
+    }
+
+    private native function window_open(title:String, width:int, height:int):int;
+    private static native function window_ready(window:int):Boolean;
+    private static native function window_close(window:int):void;
+    private static native function window_width(window:int):int;
+    private static native function window_height(window:int):int;
+    private static native function window_delta(window:int):Number;
   }
 }
