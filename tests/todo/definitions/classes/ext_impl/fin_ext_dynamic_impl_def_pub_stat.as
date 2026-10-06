@@ -330,6 +330,8 @@ package {
   import cherry.test.Assert;
   import DynamicClass.*;
   import cherry.test.Assert;
+  var si:*;
+  var simple:*;
 
   public class Main {
     public function Main() {

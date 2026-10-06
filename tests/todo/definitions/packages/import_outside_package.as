@@ -23,6 +23,7 @@ package {
   import cherry.test.Assert;
   import test.*;
   import cherry.test.Assert;
+  var b:*;
 
   class C {
     import test2.*;

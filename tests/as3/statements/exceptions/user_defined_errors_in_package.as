@@ -1,10 +1,11 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/TryCatchBlockPackage2.as
+// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/UserDefinedErrorsInPackage.as
 
-package UserDefinedErrorsPackageTryBlockOutside
+package UserDefinedErrorsInPackage
 {
+  import cherry.test.Assert;
   public class BoxDimensionException extends Error
   {
 
@@ -36,8 +37,7 @@ package UserDefinedErrorsPackageTryBlockOutside
     }
 
   }
-
-  public class Box
+  class Box
   {
     private var width:Number;
 
@@ -62,13 +62,7 @@ package UserDefinedErrorsPackageTryBlockOutside
     }
   }
 
-}
-
-package TryCatchBlockPackage2
-{
-  import UserDefinedErrorsPackageTryBlockOutside.*;
-  import cherry.test.Assert;
-  public class TryAndCatchBlockWithUserDefinedErrors
+  public class TryAndCatchBlockWithUserDefinedErrorsInPackage
   {
     var b:Box = new Box();
     var someWidth:Number=-10;
@@ -80,9 +74,6 @@ package TryCatchBlockPackage2
         b.setWidth(someWidth);
       }catch(e:BoxOverflowException){
         thisError = e.message;
-
-      }catch(e1:BoxUnderzeroException){
-        thisError=e1.message;
 
       }catch(e2:BoxDimensionException){
         thisError = e2.message;
@@ -99,11 +90,12 @@ package TryCatchBlockPackage2
 
 package {
   import cherry.test.Assert;
-  import TryCatchBlockPackage2.*;
+  import UserDefinedErrorsInPackage.*;
+  var thisError:*;
 
   public class Main {
     public function Main() {
-      var trythrow:TryAndCatchBlockWithUserDefinedErrors = new TryAndCatchBlockWithUserDefinedErrors();
+      var trythrow  = new TryAndCatchBlockWithUserDefinedErrorsInPackage();
       trythrow.MyTryThrowCatchFunction();
     }
   }

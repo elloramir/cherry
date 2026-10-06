@@ -3751,6 +3751,9 @@ static int cg_stmt(Codegen *cg, Node *n) {
         return 0;
       }
     }
+    case NODE_USENS:
+    case NODE_NAMESPACE:
+      return 0;
     default:
       cg_error(cg, n, "statement not supported yet");
       return 0;
@@ -3880,7 +3883,10 @@ static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl) {
     }
     for (i = args->count; i < nparams; i++) {
       Node *p = decl->as.function.params.items[i];
-      if (p->as.param.value) { cg_expr(cg, p->as.param.value); }
+      if (p->as.param.value) {
+        cg_expr(cg, p->as.param.value);
+        if (p->stype && p->as.param.value->stype) { cg_coerce_to(cg, (Type*) p->as.param.value->stype, (Type*) p->stype); }
+      }
       else if (wasm_type_from_name(p->as.param.type) == WASM_F64) { cg_f64(cg, 0); }
       else { cg_i32(cg, 0); }
     }
@@ -3903,7 +3909,10 @@ static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl) {
   }
   for (i = args->count; i < nparams; i++) {
     Node *p = decl->as.function.params.items[i];
-    if (p->as.param.value) { cg_expr(cg, p->as.param.value); }
+    if (p->as.param.value) {
+      cg_expr(cg, p->as.param.value);
+      if (p->stype && p->as.param.value->stype) { cg_coerce_to(cg, (Type*) p->as.param.value->stype, (Type*) p->stype); }
+    }
     else if (wasm_type_from_name(p->as.param.type) == WASM_F64) { cg_f64(cg, 0); }
     else { cg_i32(cg, 0); }
   }
@@ -4245,6 +4254,8 @@ static void cg_walk(Codegen *cg, Node *n) {
       }
       break;
     case NODE_IMPORT:
+    case NODE_USENS:
+    case NODE_NAMESPACE:
     case NODE_INTERFACE:
       break;
     case NODE_FUNCTION:

@@ -1,9 +1,9 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/UserDefinedErrorsPackage2.as
+// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/UserDefinedErrorsPackage3.as
 
-package UserDefinedErrorsPackage2
+package UserDefinedErrorsPackage3
 {
   import cherry.test.Assert;
   class BoxDimensionException extends Error
@@ -13,14 +13,12 @@ package UserDefinedErrorsPackage2
       super(boxErrMsg);
 
     }
-
   }
   class BoxUnderzeroException extends BoxDimensionException
   {
     public function BoxUnderzeroException(boxErrMsg2:String)
     {
       super(boxErrMsg2);
-
     }
   }
 
@@ -42,26 +40,21 @@ package UserDefinedErrorsPackage2
       var errmsg:String="Illegal Box Dimension specified";
       var errmsg2:String="Box dimensions should be greater than 0";
       var errmsg3:String="Box dimensions must be less than Number.MAX_VALUE";
-      if (isNaN(w))
-      {
+      if (isNaN(w)){
         throw new BoxDimensionException(errmsg);
-      }else if (w<= 0)
-      {
+      }else if (w<= 0){
         throw new BoxUnderzeroException(errmsg2);
-      }else if (w>Number.MAX_VALUE)
-      {
+      }else if (w>Number.MAX_VALUE){
         throw new BoxOverflowException(errmsg3);
       }
-
       width = w;
-
     }
   }
 
-  public class TryAndCatchBlockWithUserDefinedErrors2
+  public class TryAndCatchBlockWithUserDefinedErrors3
   {
     var b:Box = new Box();
-    var someWidth:Number=-10;
+    var someWidth:Number=NaN;
     thisError = "no error";
 
     public function MyTryThrowCatchFunction():void
@@ -78,10 +71,10 @@ package UserDefinedErrorsPackage2
         thisError = e2.message;
 
       }catch(e3:Error){
-        thisError=e3.message;
+        thisError = e3.message;
 
       }finally{
-        Assert.eq( "Testing try block and multiple catch blocks with custom error classes", "Box dimensions should be greater than 0",thisError );
+        Assert.eq( "Testing try block and multiple catch blocks with custom error classes", "Illegal Box Dimension specified",thisError );
       }
     }
   }
@@ -89,11 +82,12 @@ package UserDefinedErrorsPackage2
 
 package {
   import cherry.test.Assert;
-  import UserDefinedErrorsPackage2.*;
+  import UserDefinedErrorsPackage3.*;
+  var thisError:*;
 
   public class Main {
     public function Main() {
-      var trythrow:TryAndCatchBlockWithUserDefinedErrors2 = new TryAndCatchBlockWithUserDefinedErrors2();
+      var trythrow:TryAndCatchBlockWithUserDefinedErrors3 = new TryAndCatchBlockWithUserDefinedErrors3();
       trythrow.MyTryThrowCatchFunction();
     }
   }

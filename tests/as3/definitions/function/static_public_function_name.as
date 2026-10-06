@@ -1,30 +1,32 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/Function/StaticPrivateFunctionName.as
+// Adapted from avmplus test/acceptance/as3/Definitions/Function/StaticPublicFunctionName.as
 
-package StaticPrivateFunctionName {
+package StaticPublicFunctionName {
 
-  public class TestNameObj {
+  class TestNameObjInner {
 
-    function TestNameObj() { res = "EmptyName"; }
+    function TestNameObjInner() { res = "EmptyName"; }
 
     function testNameObjInner():* { return "not the constructor" }
 
-    static private function a1 ():* { return "a1"; }
-    static private function a_1 ():* { return "a_1"; }
-    static private function _a1 ():* { return "_a1"; }
-    static private function __a1 ():* { return "__a1"; }
-    static private function _a1_ ():* { return "_a1_"; }
-    static private function __a1__ ():* { return "__a1__"; }
-    static private function $a1 ():* { return "$a1"; }
-    static private function a$1 ():* { return "a$1"; }
-    static private function a1$ ():* { return "a1$"; }
-    static private function A1 ():* { return "A1"; }
-    static private function cases ():* { return "cases"; }
-    static private function Cases ():* { return "Cases"; }
-    static private function abcdefghijklmnopqrstuvwxyz0123456789$_ ():* { return "all"; }
+    static public function a1 ():* { return "a1"; }
+    static public function a_1 ():* { return "a_1"; }
+    static public function _a1 ():* { return "_a1"; }
+    static public function __a1 ():* { return "__a1"; }
+    static public function _a1_ ():* { return "_a1_"; }
+    static public function __a1__ ():* { return "__a1__"; }
+    static public function $a1 ():* { return "$a1"; }
+    static public function a$1 ():* { return "a$1"; }
+    static public function a1$ ():* { return "a1$"; }
+    static public function A1 ():* { return "A1"; }
+    static public function cases ():* { return "cases"; }
+    static public function Cases ():* { return "Cases"; }
+    static public function abcdefghijklmnopqrstuvwxyz0123456789$_ ():* { return "all"; }
+  }
 
+  public class TestNameObj extends TestNameObjInner {
     public function pubTestConst():* { return testNameObjInner(); }
     public function puba1 ():* { return a1(); }
     public function puba_1 ():* { return a_1(); }
@@ -45,8 +47,9 @@ package StaticPrivateFunctionName {
 
 package {
   import cherry.test.Assert;
-  import StaticPrivateFunctionName.*;
+  import StaticPublicFunctionName.*;
   import cherry.test.Assert;
+  var res:*;
 
   public class Main {
     public function Main() {

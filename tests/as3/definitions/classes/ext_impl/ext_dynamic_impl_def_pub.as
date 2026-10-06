@@ -1,11 +1,21 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/Classes/Override/ExtDefaultOverRideDefault.as
+// Adapted from avmplus test/acceptance/as3/Definitions/Classes/ExtImpl/ExtDynamicImplDefPub.as
 
-package DefaultClass {
+package DynamicClass {
 
-  class DefaultClass {
+  interface DefaultIntDef {
+
+    function iGetBoolean() : Boolean
+
+  }
+
+}
+
+package DynamicClass {
+
+  dynamic class DynamicClassInner {
 
     var array:Array;
     var boolean:Boolean;
@@ -43,6 +53,15 @@ package DefaultClass {
     static var statObject:Object;
     static var statString:String;
 
+    internal var finArray:Array;
+    internal var finBoolean:Boolean;
+    internal var finDate:Date;
+    internal var finFunction:Function;
+    internal var finMath:Math;
+    internal var finNumber:Number;
+    internal var finObject:Object;
+    internal var finString:String;
+
     public static var pubStatArray:Array;
     public static var pubStatBoolean:Boolean;
     public static var pubStatDate:Date;
@@ -61,14 +80,7 @@ package DefaultClass {
     private static var privStatObject:Object;
     private static var privStatString:String;
 
-    var overLoadVar:*;
-    public var pubOverLoadVar:*;
-    private var privOverLoadVar:*;
-    static var statOverLoadVar:*;
-    public static var pubStatOverLoadVar:*;
-    private static var privStatOverLoadVar:*;
-
-    function DefaultClass() {
+    function DynamicClass() {
     }
 
     function getArray() : Array { return array; }
@@ -96,9 +108,7 @@ package DefaultClass {
       m:Math,
       n:Number,
       o:Object,
-      s:String
-      ):* {
-
+      s:String):* {
       array = a;
       boolean = b;
       date = d;
@@ -107,43 +117,7 @@ package DefaultClass {
       number = n;
       object = o;
       string = s;
-
-    }
-
-    virtual function getVirtualArray() : Array { return array; }
-    virtual function getVirtualBoolean() : Boolean { return boolean; }
-    virtual function getVirtualDate() : Date { return date; }
-    virtual function getVirtualFunction() : Function { return myFunction; }
-    virtual function getVirtualMath() : Math { return math; }
-    virtual function getVirtualNumber() : Number { return number; }
-    virtual function getVirtualObject() : Object { return object; }
-    virtual function getVirtualString() : String { return string; }
-    virtual function setVirtualArray( a:Array ):* { array = a; }
-    virtual function setVirtualBoolean( b:Boolean ):* { boolean = b; }
-    virtual function setVirtualDate( d:Date ):* { date = d; }
-    virtual function setVirtualFunction( f:Function ):* { myFunction = f; }
-    virtual function setVirtualMath( m:Math ):* { math = m; }
-    virtual function setVirtualNumber( n:Number ):* { number = n; }
-    virtual function setVirtualObject( o:Object ):* { object = o; }
-    virtual function setVirtualString( s:String ):* { string = s; }
-
-    virtual function setVirtualAll( a:Array,
-      b:Boolean,
-      d:Date,
-      f:Function,
-      m:Math,
-      n:Number,
-      o:Object,
-      s:String
-      ):* {
-      array = a;
-      boolean = b;
-      date = d;
-      myFunction = f;
-      math = m;
-      number = n;
-      object = o;
-      string = s;
+      simple = si;
     }
 
     public function setPubArray( a:Array ):* { pubArray = a; }
@@ -187,6 +161,9 @@ package DefaultClass {
 
     static function getStatArray():* { return statArray; }
 
+    final function setFinArray(a:Array):* { finArray=a; }
+    final function getFinArray():* { return finArray; }
+
     public static function setPubStatArray(a:Array):* { pubStatArray=a; }
     public static function setPubStatBoolean( b:Boolean ):* { pubStatBoolean = b; }
 
@@ -196,53 +173,82 @@ package DefaultClass {
     private static function setPrivStatBoolean( b:Boolean ):* { privStatBoolean = b; }
 
     private static function getPrivStatArray():* { return privStatArray; }
-
-    function overLoad():* { return "This is the parent class"; }
-    public function pubOverLoad():* { return "This is the parent class"; }
-    private function privOverLoad():* { return "This is the parent class"; }
-    static function statOverLoad():* { return "This is the parent class"; }
-    public static function pubStatOverLoad():* { return "This is the parent class"; }
-    private static function privStatOverLoad():* { return "This is the parent class"; }
   }
+  public class DynamicClass extends DynamicClassInner {}
 
 }
 
-package DefaultClass {
+package DynamicClass {
 
-  import DefaultClass.*;
+  import DynamicClass.*;
 
-  class ExtDefaultOverRideDefaultInner extends DefaultClass {
+  class ExtDynImplDefPubInner extends DynamicClass implements DefaultIntDef {
 
-    override function setArray( newArray:Array):* {
-      a = ["override","worked"];
-      a.push(newArray);
+    public function iGetBoolean() : Boolean { return this.boolean; }
+
+    public function testGetSetBoolean( flag:Boolean ) : Boolean {
+
+      setBoolean(flag);
+      return iGetBoolean();
     }
 
-    override function getArray() : Array{
-      return a;
+    public function iGetPubBoolean() : Boolean { return this.pubBoolean; }
+
+    function subGetArray() : Array { return this.getPubArray(); }
+    function subSetArray(a:Array):* { this.setPubArray(a); }
+
+    public function testGetSubArray(a:Array) : Array {
+      this.subSetArray(a);
+      return this.subGetArray();
     }
 
-    public function setGetArray(arr:Array) : Array {
-      setArray(arr);
-      return getArray();
+    public function pubSubGetArray() : Array { return this.getPubArray(); }
+    public function pubSubSetArray(a:Array):* { this.setPubArray(a); }
+
+    private function privSubGetArray() : Array { return this.getPubArray(); }
+    private function privSubSetArray(a:Array):* { this.setPubArray(a); }
+
+    public function testPrivSubArray(a:Array) : Array {
+      this.privSubSetArray(a);
+      return this.privSubGetArray();
     }
 
   }
 
-  public class ExtDefaultOverRideDefault extends ExtDefaultOverRideDefaultInner {}
-
+  public class ExtDynamicImplDefPub extends ExtDynImplDefPubInner {}
 }
 
 package {
   import cherry.test.Assert;
-  import DefaultClass.*;
+  import DynamicClass.*;
   import cherry.test.Assert;
+  var si:*;
+  var simple:*;
+
+  var arr:*;
 
   public class Main {
     public function Main() {
-      var CLASSDEFN = new ExtDefaultOverRideDefault();
-      Assert.eq( "*** Default Methods and Default properites ***", 1, 1 );
-      Assert.eq( "CLASSDEFN.setGetArray([test])", ["override","worked","test"].toString(), ( CLASSDEFN.setGetArray(["test"]).toString()) );
+      var THISTEST = new ExtDynamicImplDefPub();
+      Assert.eq( "*** default(<empty>) method implemented interface ***", 1, 1 );
+      Assert.eq( "THISTEST.testGetSetBoolean(false)", false, THISTEST.testGetSetBoolean(false) );
+      Assert.eq( "THISTEST.testGetSetBoolean(true)", true, THISTEST.testGetSetBoolean(true) );
+      Assert.eq( "*** public method implemented interface ***", 1, 1 );
+      Assert.eq( "THISTEST.setPubBoolean(false), THISTEST.iGetPubBoolean()", false, (THISTEST.setPubBoolean(false), THISTEST.iGetPubBoolean()) );
+      Assert.eq( "THISTEST.setPubBoolean(true), THISTEST.iGetPubBoolean()", true, (THISTEST.setPubBoolean(true), THISTEST.iGetPubBoolean()) );
+      var EXTDCLASS = new ExtDynamicImplDefPub();
+      arr = new Array(1, 2, 3);
+      Assert.eq( "*** access public method from outside class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.setPubArray(arr), EXTDCLASS.pubArray", arr, (EXTDCLASS.setPubArray(arr), EXTDCLASS.pubArray) );
+      EXTDCLASS = new ExtDynamicImplDefPub();
+      Assert.eq( "*** Access public method from default method of sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.testGetSubArray(arr)", arr, EXTDCLASS.testGetSubArray(arr) );
+      EXTDCLASS = new ExtDynamicImplDefPub();
+      Assert.eq( "*** Access public method from public method of sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.pubSubSetArray(arr), EXTDCLASS.pubSubGetArray()", arr, (EXTDCLASS.pubSubSetArray(arr), EXTDCLASS.pubSubGetArray()) );
+      EXTDCLASS = new ExtDynamicImplDefPub();
+      Assert.eq( "*** Access public method from private method of sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.testPrivSubArray(arr)", arr, EXTDCLASS.testPrivSubArray(arr) );
     }
   }
 }

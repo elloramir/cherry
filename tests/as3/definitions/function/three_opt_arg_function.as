@@ -23,6 +23,7 @@ package {
   import cherry.test.Assert;
   import ThreeOptArgFunction.*;
   import cherry.test.Assert;
+  var num:*;
 
   class ThreeOptArgFunctionClass {
     function returnArguments(s:String = "Str3", b:Boolean = true, n:Number = 30):* {

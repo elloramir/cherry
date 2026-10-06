@@ -88,6 +88,7 @@ package {
   import cherry.test.Assert;
   import GetSetInternal.*;
   import cherry.test.Assert;
+  var internalC:*;
 
   var OBJ:*;
   var internObj:*;

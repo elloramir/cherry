@@ -246,6 +246,8 @@ package {
   import cherry.test.Assert;
   import DynamicClass.*;
   import cherry.test.Assert;
+  var si:*;
+  var simple:*;
 
   var arr:*;
 

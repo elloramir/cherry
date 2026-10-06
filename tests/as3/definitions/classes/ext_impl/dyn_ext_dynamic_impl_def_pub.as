@@ -1,17 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/Classes/ExtImpl/PubExtDynamicImplDefPub.as
-
-package DynamicClass {
-
-  interface DefaultIntDef {
-
-    function iGetBoolean() : Boolean
-
-  }
-
-}
+// Adapted from avmplus test/acceptance/as3/Definitions/Classes/ExtImpl/DynExtDynamicImplDefPub.as
 
 package DynamicClass {
 
@@ -180,9 +170,19 @@ package DynamicClass {
 
 package DynamicClass {
 
+  interface DefaultIntDef {
+
+    function iGetBoolean() : Boolean
+
+  }
+
+}
+
+package DynamicClass {
+
   import DynamicClass.*;
 
-  public class PubExtDynamicImplDefPub extends DynamicClass implements DefaultIntDef {
+  dynamic class DynExtDynImplDefPubInner extends DynamicClass implements DefaultIntDef {
 
     public function iGetBoolean() : Boolean { return this.boolean; }
 
@@ -221,37 +221,43 @@ package DynamicClass {
 
   }
 
+  public class DynExtDynamicImplDefPub extends DynExtDynImplDefPubInner {}
 }
 
 package {
   import cherry.test.Assert;
   import DynamicClass.*;
   import cherry.test.Assert;
+  var si:*;
+  var simple:*;
 
   var arr:*;
 
   public class Main {
     public function Main() {
-      var PUBEXTDYNIMPLDEFPUB = new PubExtDynamicImplDefPub();
+      var THISTEST = new DynExtDynamicImplDefPub();
       Assert.eq( "*** default(<empty>) method implemented interface ***", 1, 1 );
-      Assert.eq( "PUBEXTDYNIMPLDEFPUB.testGetSetBoolean(false)", false, PUBEXTDYNIMPLDEFPUB.testGetSetBoolean(false) );
-      Assert.eq( "PUBEXTDYNIMPLDEFPUB.testGetSetBoolean(true)", true, PUBEXTDYNIMPLDEFPUB.testGetSetBoolean(true) );
+      Assert.eq( "THISTEST.testGetSetBoolean(false)", false, THISTEST.testGetSetBoolean(false) );
+      Assert.eq( "THISTEST.testGetSetBoolean(true)", true, THISTEST.testGetSetBoolean(true) );
       Assert.eq( "*** public method implemented interface ***", 1, 1 );
-      Assert.eq( "PUBEXTDYNIMPLDEFPUB.testPubGetSetBoolean(false)", false, PUBEXTDYNIMPLDEFPUB.testPubGetSetBoolean(false) );
-      Assert.eq( "PUBEXTDYNIMPLDEFPUB.testPubGetSetBoolean(true)", true, PUBEXTDYNIMPLDEFPUB.testPubGetSetBoolean(true) );
-      var EXTDCLASS = new PubExtDynamicImplDefPub();
+      Assert.eq( "THISTEST.testPubGetSetBoolean(false)", false, THISTEST.testPubGetSetBoolean(false) );
+      Assert.eq( "THISTEST.testPubGetSetBoolean(true)", true, THISTEST.testPubGetSetBoolean(true) );
+      var EXTDCLASS = new DynExtDynamicImplDefPub();
       arr = new Array(1, 2, 3);
       Assert.eq( "*** access public method from outside class ***", 1, 1 );
       Assert.eq( "EXTDCLASS.setPubArray(arr), EXTDCLASS.pubArray", arr, (EXTDCLASS.setPubArray(arr), EXTDCLASS.pubArray) );
-      EXTDCLASS = new PubExtDynamicImplDefPub();
+      EXTDCLASS = new DynExtDynamicImplDefPub();
       Assert.eq( "*** Access public method from default method of sub class ***", 1, 1 );
       Assert.eq( "EXTDCLASS.testGetSubArray(arr)", arr, EXTDCLASS.testGetSubArray(arr) );
-      EXTDCLASS = new PubExtDynamicImplDefPub();
+      EXTDCLASS = new DynExtDynamicImplDefPub();
       Assert.eq( "*** Access public method from public method of sub class ***", 1, 1 );
       Assert.eq( "EXTDCLASS.pubSubSetArray(arr), EXTDCLASS.pubSubGetArray()", arr, (EXTDCLASS.pubSubSetArray(arr), EXTDCLASS.pubSubGetArray()) );
-      EXTDCLASS = new PubExtDynamicImplDefPub();
+      EXTDCLASS = new DynExtDynamicImplDefPub();
       Assert.eq( "*** Access public method from private method of sub class ***", 1, 1 );
       Assert.eq( "EXTDCLASS.testPrivSubArray(arr)", arr, EXTDCLASS.testPrivSubArray(arr) );
+      EXTDCLASS = new DynExtDynamicImplDefPub();
+      Assert.eq( "*** Access public property from outside the class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.pubArray = arr", arr, (EXTDCLASS.pubArray = arr, EXTDCLASS.pubArray) );
     }
   }
 }

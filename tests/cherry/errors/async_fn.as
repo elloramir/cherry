@@ -8,4 +8,4 @@ private async function f():void {}
   }
 }
 
-// error: expected declaration
+// error: undefined namespace 'async'

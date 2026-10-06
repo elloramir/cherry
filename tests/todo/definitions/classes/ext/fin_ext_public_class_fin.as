@@ -370,6 +370,8 @@ package {
   import cherry.test.Assert;
   import PublicClass.*;
   import cherry.test.Assert;
+  var array:*;
+  var finArray:*;
 
   public class Main {
     public function Main() {

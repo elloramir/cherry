@@ -6,6 +6,10 @@
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
+  var Assert:*;
+  var Math:*;
+  var Number:*;
+  var String:*;
 
   function getTestCases():* {
     var array = new Array();

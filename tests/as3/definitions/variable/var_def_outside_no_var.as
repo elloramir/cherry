@@ -6,6 +6,12 @@
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
+  var id:*;
+  var id1:*;
+  var id2:*;
+  var id2AssignExpr:*;
+  var id3:*;
+  var id3AssignExpr:*;
 
   var idAssignExpr:*;
   var id1AssignExpr:*;

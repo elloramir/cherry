@@ -110,6 +110,7 @@ typedef struct Scope {
   int count;
   int cap;
   int is_var_scope;
+  int open_mark;
 } Scope;
 
 /* The Object class: root of every class, and where interfaces find toString() and friends. */
@@ -152,6 +153,12 @@ typedef struct Sema {
   String *pkg_defs;
   int npkg_defs;
   int cpkg_defs;
+  String *ns_names;
+  int nns;
+  int cns;
+  String *open_ns;
+  int nopen;
+  int copen;
   Node **tmpl_pkg;
   int in_decl;
   int in_static;
@@ -436,6 +443,7 @@ static Type* type_decl(Sema *s, String name) {
 static void enter_package(Sema *s, Node *pkg) {
   int i, n = 0;
   s->cur_pkgnode = pkg;
+  s->nopen = 0;
   s->cur_pkg.size = 0;
   s->cur_pkg.c_str = NULL;
   s->nimports = 0;
@@ -659,11 +667,21 @@ static Scope* scope_push(Sema *s, int is_var_scope) {
   sc->count = 0;
   sc->cap = 0;
   sc->is_var_scope = is_var_scope;
+  sc->open_mark = s->nopen;
   return s->scope = sc;
 }
 
 static void scope_pop(Sema *s) {
+  s->nopen = s->scope->open_mark;
   s->scope = s->scope->parent;
+}
+
+static int ns_split_name(String name) {
+  int i;
+  for (i = 0; i + 1 < (int) name.size; i++) {
+    if (name.c_str[i] == ':' && name.c_str[i + 1] == ':') { return i; }
+  }
+  return -1;
 }
 
 /* A function, variable or constant directly in a named package is known by "pkg.name"; the others by their name. */
@@ -709,6 +727,12 @@ static Field* class_find_field(Type *ct, String name);
 static Method* class_find_method(Type *ct, String name);
 static Method* class_find_accessor(Type *ct, String name, int flag);
 
+/* A method that is not the constructor of its class (a constructor is not a member one can name). */
+static Method* find_plain_method(Type *ct, String name) {
+  Method *m = class_find_method(ct, name);
+  return m && m->owner && string_equal(m->name, m->owner->name) ? NULL : m;
+}
+
 static Symbol* lookup_key(Sema *s, String key) {
   Scope *sc;
   int i;
@@ -727,7 +751,7 @@ static Symbol* lookup(Sema *s, String name) {
   int i;
   s->ambiguous = 0;
   if (sym) { return sym; }
-  if (s->self && (class_find_field(s->self, name) || class_find_method(s->self, name) ||
+  if (s->self && (class_find_field(s->self, name) || find_plain_method(s->self, name) ||
       class_find_accessor(s->self, name, MOD_GET))) { return NULL; }
   if (s->cur_pkg.size && (sym = lookup_key(s, package_key(s, name)))) { return sym; }
   for (i = 0; i < s->nimports; i++) {
@@ -866,7 +890,7 @@ static int is_class_ref(Sema *s, Node *n) {
   if (sym && (sym->kind == SYM_VAR || sym->kind == SYM_PARAM || sym->kind == SYM_CONST)) { return 0; }
   if (s->self && (class_find_field(s->self, n->as.ident.name) ||
       class_find_accessor(s->self, n->as.ident.name, MOD_GET) ||
-      (class_find_method(s->self, n->as.ident.name) && !string_equal(n->as.ident.name, s->self->name)))) { return 0; }
+      find_plain_method(s->self, n->as.ident.name))) { return 0; }
   ct = resolve_visible(s, n->as.ident.name);
   return ct && ct->kind == TYPE_CLASS && ct->declared;
 }
@@ -877,7 +901,7 @@ static void check_access(Sema *s, Node *at, String name, Type *owner, int flags)
     sema_error(s, at, "'%s' is private to class '%s'", name.c_str, owner->name.c_str);
   } else if ((flags & MOD_PROTECTED) && !(s->self && class_is_a(s->self, owner))) {
     sema_error(s, at, "'%s' is protected in class '%s'", name.c_str, owner->name.c_str);
-  } else if (!(flags & (MOD_PUBLIC | MOD_PRIVATE | MOD_PROTECTED)) && owner->info && !owner->info->is_interface &&
+  } else if (!(flags & (MOD_PUBLIC | MOD_PRIVATE | MOD_PROTECTED)) && ns_split_name(name) < 0 && owner->info && !owner->info->is_interface &&
              !string_equal(owner->pkg, s->cur_pkg)) {
     sema_error(s, at, "'%s' is internal to the package of class '%s'", name.c_str, owner->name.c_str);
   }
@@ -1218,6 +1242,95 @@ static Method* class_find_accessor(Type *ct, String name, int flag) {
   return NULL;
 }
 
+/* Namespaces: a name in a namespace is one name with "::" in it ("Football::play"); the namespaces that exist are collected before the analysis
+** and the ones a `use namespace` opened are kept while its scope lasts. */
+static int ns_split(String name) {
+  int i;
+  for (i = 0; i + 1 < (int) name.size; i++) {
+    if (name.c_str[i] == ':' && name.c_str[i + 1] == ':') { return i; }
+  }
+  return -1;
+}
+
+static int ns_declared(Sema *s, String name) {
+  int i;
+  for (i = 0; i < s->nns; i++) { if (string_equal(s->ns_names[i], name)) { return 1; } }
+  return 0;
+}
+
+static void ns_add(Sema *s, String name) {
+  if (s->nns == s->cns) {
+    int cap = s->cns ? s->cns * 2 : 8;
+    String *items = arena_alloc(s->arena, sizeof(String) * (size_t) cap, ARENA_ALIGN);
+    if (s->nns) { memcpy(items, s->ns_names, sizeof(String) * (size_t) s->nns); }
+    s->ns_names = items;
+    s->cns = cap;
+  }
+  s->ns_names[s->nns++] = name;
+}
+
+static void ns_open(Sema *s, String name) {
+  if (s->nopen == s->copen) {
+    int cap = s->copen ? s->copen * 2 : 8;
+    String *items = arena_alloc(s->arena, sizeof(String) * (size_t) cap, ARENA_ALIGN);
+    if (s->nopen) { memcpy(items, s->open_ns, sizeof(String) * (size_t) s->nopen); }
+    s->open_ns = items;
+    s->copen = cap;
+  }
+  s->open_ns[s->nopen++] = name;
+}
+
+static int has_member(Type *ct, String name) {
+  return class_find_field(ct, name) || class_find_method(ct, name) ||
+    class_find_accessor(ct, name, MOD_GET) || class_find_accessor(ct, name, MOD_SET);
+}
+
+/* The member name that `name` stands for in the class: a qualified name that is not a member itself is reached through its interface
+** or namespace as the plain name; a plain name that is not a member may be one in a namespace that is open. */
+static String resolve_member(Sema *s, Type *ct, String name) {
+  int d = ns_split(name);
+  int i;
+  if (!ct || !ct->info) { return name; }
+  if (d >= 0) {
+    if (has_member(ct, name)) { return name; }
+    return string_from_parts(name.c_str + d + 2, name.size - (size_t) d - 2);
+  }
+  if (has_member(ct, name)) { return name; }
+  for (i = s->nopen - 1; i >= 0; i--) {
+    String q = string_concat(string_concat(s->open_ns[i], GetStr("::")), name);
+    if (has_member(ct, q)) { return q; }
+  }
+  {
+    /* inside a class, the names a method has through the interfaces it implements are open */
+    Type *c;
+    for (c = ct; c && c->info; c = c->info->super) {
+      int k;
+      for (k = 0; k < c->info->iface_count; k++) {
+        String q = string_concat(string_concat(c->info->ifaces[k]->name, GetStr("::")), name);
+        if (has_member(ct, q)) { return q; }
+      }
+    }
+  }
+  return name;
+}
+
+static void check_qualifier(Sema *s, Node *at, String name) {
+  int d = ns_split(name);
+  String q;
+  Type *t;
+  if (d < 0) { return; }
+  q = string_from_parts(name.c_str, (size_t) d);
+  if (ns_declared(s, q)) { return; }
+  t = resolve_visible(s, q);
+  if (t && t->kind == TYPE_CLASS && t->declared) { return; }
+  sema_error(s, at, "undefined namespace '%s'", q.c_str);
+}
+
+static int cb_collect_ns(Node *n, void *ud) {
+  if (n->type == NODE_NAMESPACE) { ns_add((Sema*) ud, n->as.import.name); }
+  return 0;
+}
+
 static Method* class_find_method_slot(Type *ct, int slot) {
   ClassInfo *ci = ct ? ct->info : NULL;
   int i;
@@ -1380,7 +1493,7 @@ static void sema_decl(Sema *s, Node *n) {
         for (i = 0; i < n->as.package.body->as.block.stmts.count; i++) {
           Node *st = n->as.package.body->as.block.stmts.items[i];
           if (!s->in_lib && st->type != NODE_IMPORT && st->type != NODE_CLASS && st->type != NODE_INTERFACE &&
-              st->type != NODE_FUNCTION && st->type != NODE_VAR) {
+              st->type != NODE_FUNCTION && st->type != NODE_VAR && st->type != NODE_NAMESPACE && st->type != NODE_USENS) {
             sema_error(s, st, "only definitions can appear directly in a package");
           }
           if (!s->in_lib) {
@@ -1449,6 +1562,26 @@ static void sema_decl(Sema *s, Node *n) {
     case NODE_VAR:
       sema_var(s, n);
       break;
+    case NODE_NAMESPACE:
+      break;
+    case NODE_USENS: {
+      /* the names are separated by commas; a name from another package is written with dots, the last part is the namespace */
+      const char *c = n->as.import.name.c_str;
+      size_t len = n->as.import.name.size;
+      size_t from = 0, k;
+      for (k = 0; k <= len; k++) {
+        if (k == len || c[k] == ',') {
+          size_t b = from, e = k, m;
+          String one;
+          for (m = b; m < e; m++) { if (c[m] == '.') { b = m + 1; } }
+          one = string_from_parts(c + b, e - b);
+          if (!ns_declared(s, one)) { sema_error(s, n, "undefined namespace '%s'", one.c_str); }
+          else { ns_open(s, one); }
+          from = k + 1;
+        }
+      }
+      break;
+    }
     default:
       sema_stmt(s, n);
       break;
@@ -1660,7 +1793,10 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (sym && sym->kind == SYM_CLASS) { sym = NULL; }
       if (!sym) {
         if (s->self) {
-          Field *f = class_find_field(s->self, n->as.ident.name);
+          Field *f;
+          check_qualifier(s, n, n->as.ident.name);
+          n->as.ident.name = resolve_member(s, s->self, n->as.ident.name);
+          f = class_find_field(s->self, n->as.ident.name);
           Method *im;
           if (f) {
             if (s->in_static && !(f->flags & MOD_STATIC)) {
@@ -1669,9 +1805,9 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
             check_access(s, n, n->as.ident.name, f->owner, f->flags);
             return f->type;
           }
-          im = class_find_method(s->self, n->as.ident.name);
+          im = find_plain_method(s->self, n->as.ident.name);
           if (im) {
-            if (s->in_static && !(im->flags & MOD_STATIC) && !string_equal(im->name, s->self->name)) {
+            if (s->in_static && !(im->flags & MOD_STATIC)) {
               sema_error(s, n, "'%s' is an instance member and cannot be used in a static method", n->as.ident.name.c_str);
             }
             check_access(s, n, n->as.ident.name, im->owner, im->flags);
@@ -1708,8 +1844,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           if (cf && (cf->decl == sym->decl || sym->decl->type == NODE_BLOCK)) { member = 1; mflags = cf->flags; }
         }
         else if (sym->kind == SYM_FUNC && sym->decl && sym->decl->type == NODE_FUNCTION) {
-          Method *cm = class_find_method(s->self, n->as.ident.name);
-          member = cm && cm->decl == sym->decl && !string_equal(n->as.ident.name, s->self->name);
+          Method *cm = find_plain_method(s->self, n->as.ident.name);
+          member = cm && cm->decl == sym->decl;
         }
         if (member && !(mflags & MOD_STATIC)) {
           sema_error(s, n, "'%s' is an instance member and cannot be used in a static method", n->as.ident.name.c_str);
@@ -1768,6 +1904,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       o = sema_expr(s, n->as.member.obj);
       look = value_class(s, o);
       if (!look) { look = o; }
+      check_qualifier(s, n, n->as.member.name);
+      n->as.member.name = resolve_member(s, look, n->as.member.name);
       if (o->kind == TYPE_ANY && in_callee &&
           (string_equal_cstr(n->as.member.name, "call") || string_equal_cstr(n->as.member.name, "apply"))) {
         return &t_any;
@@ -2319,6 +2457,7 @@ static void validate_members(Sema *s, Type *ct) {
   int i, j;
   for (i = 0; i < ci->field_count; i++) {
     Field *a = &ci->fields[i];
+    check_qualifier(s, a->decl ? a->decl : ci->node, a->name);
     if (visibility_count(a->flags) > 1) { sema_error(s, a->decl ? a->decl : ci->node, "'%s' has more than one access modifier", a->name.c_str); }
     if (a->flags & MOD_FINAL) { sema_error(s, a->decl ? a->decl : ci->node, "'final' cannot be used on the variable '%s'", a->name.c_str); }
     if (a->flags & MOD_DYNAMIC) { sema_error(s, a->decl ? a->decl : ci->node, "'dynamic' can only be used on classes"); }
@@ -2335,6 +2474,7 @@ static void validate_members(Sema *s, Type *ct) {
   }
   for (i = 0; i < ci->method_count; i++) {
     Method *a = &ci->methods[i];
+    check_qualifier(s, a->decl ? a->decl : ci->node, a->name);
     for (j = i + 1; j < ci->method_count; j++) {
       Method *b = &ci->methods[j];
       if (!string_equal(a->name, b->name) || !a->decl || !b->decl) { continue; }
@@ -2369,7 +2509,8 @@ static void validate_members(Sema *s, Type *ct) {
         Method *b = &ci->methods[j];
         if ((b->flags & MOD_SET) && string_equal(a->name, b->name) && b->decl && b->decl->as.function.params.count == 1 &&
             a->decl->as.function.params.count == 0 &&
-            !signature_type_ok(type_ref(s, a->decl->as.function.rettype), param_type_of(s, b->decl, 0), 0)) {
+            !signature_type_ok(type_ref(s, a->decl->as.function.rettype), param_type_of(s, b->decl, 0), 0) &&
+            type_ref(s, a->decl->as.function.rettype)->kind != TYPE_ANY && param_type_of(s, b->decl, 0)->kind != TYPE_ANY) {
           sema_error(s, b->decl, "the setter '%s' does not take the type the getter returns", a->name.c_str);
         }
       }
@@ -2456,10 +2597,13 @@ static void check_implements(Sema *s, Type *ct, Type *iface) {
   for (i = 0; i < ii->method_count; i++) {
     Method *im = &ii->methods[i];
     Method *impl = find_inherited(ct, im->name, im->flags & (MOD_GET | MOD_SET));
+    if (!impl) {
+      impl = find_inherited(ct, string_concat(string_concat(iface->name, GetStr("::")), im->name), im->flags & (MOD_GET | MOD_SET));
+    }
     if (!im->decl) { continue; }
     if (!impl || !impl->decl) {
       sema_error(s, ct->info->node, "class '%s' does not implement '%s' of interface '%s'", ct->name.c_str, im->name.c_str, iface->name.c_str);
-    } else if (impl->flags & MOD_STATIC || !(impl->flags & MOD_PUBLIC)) {
+    } else if (impl->flags & MOD_STATIC || (!(impl->flags & MOD_PUBLIC) && ns_split(impl->name) < 0)) {
       sema_error(s, impl->decl, "'%s' implements an interface method and must be public and not static", im->name.c_str);
     } else if (!same_signature(s, im, impl)) {
       sema_error(s, impl->decl, "'%s' does not match the signature declared by interface '%s'", im->name.c_str, iface->name.c_str);
@@ -2636,6 +2780,7 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
   sema_inst_list.items = NULL;
   scope_push(&s, 1);
   declare_builtins(&s);
+  ast_walk(root, cb_collect_ns, &s);
   sema_predeclare_types(&s, root);
   sema_predeclare(&s, root);
   sema_structure(&s, root);

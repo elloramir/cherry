@@ -1,14 +1,12 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/UserDefinedErrorsInPackage.as
+// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/TryCatchBlockPackage.as
 
-package UserDefinedErrorsInPackage
+package UserDefinedErrorsPackageTryBlockOutside
 {
-  import cherry.test.Assert;
   public class BoxDimensionException extends Error
   {
-
     public function BoxDimensionException(boxErrMsg:String)
     {
       super(boxErrMsg);
@@ -29,7 +27,6 @@ package UserDefinedErrorsInPackage
 
   public class BoxOverflowException extends BoxDimensionException
   {
-
     public function BoxOverflowException(boxErrMsg3:String)
     {
       super(boxErrMsg3);
@@ -37,7 +34,8 @@ package UserDefinedErrorsInPackage
     }
 
   }
-  class Box
+
+  public class Box
   {
     private var width:Number;
 
@@ -46,7 +44,7 @@ package UserDefinedErrorsInPackage
       var errmsg:String="Illegal Box Dimension specified";
       var errmsg2:String="Box dimensions should be greater than 0";
       var errmsg3:String="Box dimensions must be less than Number.MAX_VALUE";
-      if (isNaN(w))
+      if (w == NaN)
       {
         throw new BoxDimensionException(errmsg);
       }else if (w<= 0)
@@ -56,16 +54,21 @@ package UserDefinedErrorsInPackage
       {
         throw new BoxOverflowException(errmsg3);
       }
-
       width = w;
 
     }
   }
 
-  public class TryAndCatchBlockWithUserDefinedErrorsInPackage
+}
+
+package TryCatchBlockPackage
+{
+  import UserDefinedErrorsPackageTryBlockOutside.*;
+  import cherry.test.Assert;
+  public class TryAndCatchBlockWithUserDefinedErrors
   {
     var b:Box = new Box();
-    var someWidth:Number=-10;
+    var someWidth:Number=(Number.MAX_VALUE)*10;
     thisError = "no error";
 
     public function MyTryThrowCatchFunction():void
@@ -75,26 +78,32 @@ package UserDefinedErrorsInPackage
       }catch(e:BoxOverflowException){
         thisError = e.message;
 
+      }catch(e1:BoxUnderzeroException){
+        thisError=e1.message;
+
       }catch(e2:BoxDimensionException){
         thisError = e2.message;
 
       }catch(e3:Error){
-        thisError=e3.message;
+        thisError = e3.toString();
 
       }finally{
-        Assert.eq( "Testing try block and multiple catch blocks with custom error classes", "Box dimensions should be greater than 0",thisError );
+        Assert.eq( "Testing try block and multiple catch blocks with custom error classes", "Box dimensions must be less than Number.MAX_VALUE",thisError );
       }
+
     }
   }
+
 }
 
 package {
   import cherry.test.Assert;
-  import UserDefinedErrorsInPackage.*;
+  import TryCatchBlockPackage.*;
+  var thisError:*;
 
   public class Main {
     public function Main() {
-      var trythrow  = new TryAndCatchBlockWithUserDefinedErrorsInPackage();
+      var trythrow:TryAndCatchBlockWithUserDefinedErrors = new TryAndCatchBlockWithUserDefinedErrors();
       trythrow.MyTryThrowCatchFunction();
     }
   }

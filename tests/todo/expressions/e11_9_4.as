@@ -6,6 +6,9 @@
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
+  var x:*;
+  var y:*;
+  var z:*;
 
   class AObj {
     function AObj() {}

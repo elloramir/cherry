@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/Classes/Override/DynExtDefaultOverRideDefault.as
+// Adapted from avmplus test/acceptance/as3/Definitions/Classes/Override/ExtDefaultOverRideDefault.as
 
 package DefaultClass {
 
@@ -211,7 +211,7 @@ package DefaultClass {
 
   import DefaultClass.*;
 
-  dynamic class DynExtDefaultOverRideDefaultInner extends DefaultClass {
+  class ExtDefaultOverRideDefaultInner extends DefaultClass {
 
     override function setArray( newArray:Array):* {
       a = ["override","worked"];
@@ -229,7 +229,7 @@ package DefaultClass {
 
   }
 
-  public class DynExtDefaultOverRideDefault extends DynExtDefaultOverRideDefaultInner {}
+  public class ExtDefaultOverRideDefault extends ExtDefaultOverRideDefaultInner {}
 
 }
 
@@ -237,12 +237,11 @@ package {
   import cherry.test.Assert;
   import DefaultClass.*;
   import cherry.test.Assert;
+  var a:*;
 
   public class Main {
     public function Main() {
-      var CLASSDEFN = new DynExtDefaultOverRideDefault();
-      var booleanValue:Boolean = true;
-      var abc:Boolean;
+      var CLASSDEFN = new ExtDefaultOverRideDefault();
       Assert.eq( "*** Default Methods and Default properites ***", 1, 1 );
       Assert.eq( "CLASSDEFN.setGetArray([test])", ["override","worked","test"].toString(), ( CLASSDEFN.setGetArray(["test"]).toString()) );
     }

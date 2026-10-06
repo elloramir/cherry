@@ -108,6 +108,7 @@ package {
   import cherry.test.Assert;
   import EmptyFunctionName.*;
   import cherry.test.Assert;
+  var res:*;
 
   class EmptyFunctionNameClass {
 

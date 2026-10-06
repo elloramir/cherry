@@ -6,6 +6,8 @@
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
+  var incFunc:*;
+  var include:*;
 
   public class Main {
     public function Main() {

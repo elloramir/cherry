@@ -23,6 +23,7 @@ package {
   import cherry.test.Assert;
   import MultipleCatchBlocksReference.*;
   import cherry.test.Assert;
+  var m:*;
 
   var thisError:*;
 

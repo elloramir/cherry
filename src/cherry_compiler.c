@@ -37,7 +37,7 @@
 
 #include "cherry_lib.inc"
 
-#define CHERRY_ARENA_SIZE (8 * 1024 * 1024)
+#define CHERRY_ARENA_SIZE (64 * 1024 * 1024)
 static unsigned char cherry_mem[CHERRY_ARENA_SIZE];
 
 static Node* program_new(Arena *a) {

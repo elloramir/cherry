@@ -384,6 +384,7 @@ package {
   import cherry.test.Assert;
   import PublicClass.*;
   import cherry.test.Assert;
+  var array:*;
 
   public class Main {
     public function Main() {

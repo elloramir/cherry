@@ -87,6 +87,7 @@ package {
   import cherry.test.Assert;
   import ExtError.*;
   import cherry.test.Assert;
+  var err:*;
 
   public class Main {
     public function Main() {

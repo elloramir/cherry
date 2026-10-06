@@ -49,6 +49,7 @@ typedef struct Parser {
   char error[256];
   int line;
   int keep_docs;
+  String ns_attr;
 } Parser;
 
 void parser_init(Parser *p, Arena *a, const char *src);
@@ -68,6 +69,8 @@ static Node* parse_interface(Parser *p, int flags);
 static Node* parse_import(Parser *p);
 static int parse_modifiers(Parser *p);
 static int is_modifier(TokenType t);
+static int at_virtual(Parser *p);
+static int at_ns_attr(Parser *p);
 
 static void error(Parser *p, const char *fmt, ...) {
   va_list ap;
@@ -166,6 +169,32 @@ static int binary_prec(TokenType t) {
     default:
       return 0;
   }
+}
+
+static int is_access_keyword(TokenType t) {
+  return t == TOK_PUBLIC || t == TOK_PRIVATE || t == TOK_PROTECTED || t == TOK_INTERNAL;
+}
+
+/* `first` or `first::name`: a name in a namespace (an interface name works as one too) is one name with the "::" kept in it. */
+static String parse_qualified_rest(Parser *p, String first) {
+  String second;
+  if (!check(p, TOK_DCOLON)) { return first; }
+  parser_next(p);
+  second = expect_ident(p, "name after '::'");
+  return string_concat(string_concat(first, GetStr("::")), second);
+}
+
+/* The name written after a '.', with the qualifier of `public::name` and friends dropped. */
+static String parse_member_name(Parser *p) {
+  if (is_access_keyword(p->cur.type)) {
+    Lexer ahead = p->lx;
+    if (lexer_next(&ahead).type == TOK_DCOLON) {
+      parser_next(p);
+      parser_next(p);
+      return expect_ident(p, "name after '::'");
+    }
+  }
+  return parse_qualified_rest(p, expect_ident(p, "member name"));
 }
 
 static String parse_dotted_name(Parser *p) {
@@ -359,6 +388,28 @@ static Node* parse_new(Parser *p) {
   callee->as.ident.name = parse_type_string(p);
   n->as.new_.callee = callee;
   if (check(p, TOK_LPAREN)) { n->as.new_.args = parse_args(p); }
+  if (string_equal_cstr(callee->as.ident.name, "String") || string_equal_cstr(callee->as.ident.name, "Number") ||
+      string_equal_cstr(callee->as.ident.name, "Boolean")) {
+    /* new String(x), new Number(x), new Boolean(x) are the values themselves (there are no wrapper objects). */
+    if (n->as.new_.args.count == 0) {
+      /* the default value */
+      Node *v;
+      if (string_equal_cstr(callee->as.ident.name, "String")) { v = node_new(p->arena, NODE_STRING, n->line); v->as.string.value = GetStr(""); }
+      else if (string_equal_cstr(callee->as.ident.name, "Number")) { v = node_new(p->arena, NODE_NUMBER, n->line); v->as.number.value = 0; }
+      else { v = node_new(p->arena, NODE_BOOL, n->line); v->as.bool_.value = 0; }
+      return v;
+    }
+    Node *call = node_new(p->arena, NODE_CALL, n->line);
+    call->as.call.callee = callee;
+    call->as.call.args = n->as.new_.args;
+    return call;
+  }
+  if (string_equal_cstr(callee->as.ident.name, "Function") && n->as.new_.args.count == 0) {
+    /* new Function() is a function that does nothing. */
+    Node *fn = node_new(p->arena, NODE_FUNCTION, n->line);
+    fn->as.function.body = node_new(p->arena, NODE_BLOCK, n->line);
+    return fn;
+  }
   return n;
 }
 
@@ -430,6 +481,7 @@ static Node* parse_primary(Parser *p) {
       n = node_new(p->arena, NODE_IDENT, tok.line);
       n->as.ident.name = token_string(&tok);
       parser_next(p);
+      n->as.ident.name = parse_qualified_rest(p, n->as.ident.name);
       return n;
     case TOK_THIS:
       n = node_new(p->arena, NODE_THIS, tok.line);
@@ -467,7 +519,7 @@ static Node* parse_postfix(Parser *p) {
         parser_next(p);
         n = node_new(p->arena, NODE_MEMBER, e->line);
         n->as.member.obj = e;
-        n->as.member.name = expect_ident(p, "member name");
+        n->as.member.name = parse_member_name(p);
         e = n;
         break;
       }
@@ -707,16 +759,28 @@ static Node* parse_var_decls(Parser *p, int flags) {
   do {
     Node *d = node_new(p->arena, NODE_VARDECL, p->cur.line);
     d->as.vardecl.name = expect_ident(p, "variable name");
+    if (p->ns_attr.size) { d->as.vardecl.name = string_concat(string_concat(p->ns_attr, GetStr("::")), d->as.vardecl.name); }
     d->as.vardecl.type = parse_opt_type(p);
     if (match(p, TOK_ASSIGN)) { d->as.vardecl.init = parse_expr(p, PREC_ASSIGN); }
     nodelist_push(p->arena, &n->as.var.decls, d);
   } while (match(p, TOK_COMMA));
+  p->ns_attr.size = 0;
   return n;
 }
 
 static Node* parse_var(Parser *p, int flags) {
   Node *n = parse_var_decls(p, flags);
   expect_semi(p);
+  return n;
+}
+
+/* `namespace x = "uri";`: namespaces are names; the declaration itself has no effect. */
+static Node* parse_namespace(Parser *p) {
+  Node *n = node_new(p->arena, NODE_NAMESPACE, p->cur.line);
+  parser_next(p);
+  n->as.import.name = expect_ident(p, "namespace name");
+  while (!check(p, TOK_SEMI) && !check(p, TOK_RBRACE) && !check(p, TOK_EOF) && p->cur.line == n->line) { parser_next(p); }
+  match(p, TOK_SEMI);
   return n;
 }
 
@@ -728,6 +792,7 @@ static Node* parse_declaration(Parser *p) {
     case TOK_FUNCTION:  return parse_function(p, flags, 1);
     case TOK_VAR:
     case TOK_CONST:     return parse_var(p, flags);
+    case TOK_NAMESPACE: return parse_namespace(p);
     default:            error(p, "expected declaration");
   }
   return NULL;
@@ -799,7 +864,7 @@ static Node* parse_statement(Parser *p) {
 
 static Node* parse_statement_inner(Parser *p) {
   while (at_metadata(p)) { skip_metadata(p); }
-  if (is_modifier(p->cur.type)) { return parse_declaration(p); }
+  if (is_modifier(p->cur.type) || at_virtual(p) || at_ns_attr(p)) { return parse_declaration(p); }
   switch (p->cur.type) {
     case TOK_LBRACE:   return parse_block(p);
     case TOK_IMPORT:   return parse_import(p);
@@ -818,11 +883,17 @@ static Node* parse_statement_inner(Parser *p) {
     case TOK_BREAK:    return parse_jump(p, NODE_BREAK);
     case TOK_CONTINUE: return parse_jump(p, NODE_CONTINUE);
     case TOK_FUNCTION: return parse_function(p, 0, 1);
-    case TOK_USE: case TOK_NAMESPACE: {
-      /* namespaces are accepted and ignored: `namespace x = "uri";` and `use namespace x;` */
-      Node *n = node_new(p->arena, NODE_BLOCK, p->cur.line);
-      while (!check(p, TOK_SEMI) && !check(p, TOK_RBRACE) && !check(p, TOK_EOF) && p->cur.line == n->line) { parser_next(p); }
-      match(p, TOK_SEMI);
+    case TOK_NAMESPACE: return parse_namespace(p);
+    case TOK_USE: {
+      /* use namespace a, b; */
+      Node *n = node_new(p->arena, NODE_USENS, p->cur.line);
+      parser_next(p);
+      if (check(p, TOK_NAMESPACE)) { parser_next(p); }
+      n->as.import.name = parse_dotted_name(p);
+      while (match(p, TOK_COMMA)) {
+        n->as.import.name = string_concat(string_concat(n->as.import.name, GetStr(",")), parse_dotted_name(p));
+      }
+      expect_semi(p);
       return n;
     }
     case TOK_SEMI: {
@@ -933,17 +1004,22 @@ static Node* parse_function(Parser *p, int flags, int is_decl) {
     }
   }
   if (n->as.function.name.size == 0) {
-    if (check(p, TOK_IDENT)) {
+    if (check(p, TOK_IDENT) || is_soft_keyword(p->cur.type)) {
       n->as.function.name = token_string(&p->cur);
       parser_next(p);
+      n->as.function.name = parse_qualified_rest(p, n->as.function.name);
     } else if (is_decl) {
       error(p, "expected function name");
     }
   }
+  if (p->ns_attr.size && n->as.function.name.size) {
+    n->as.function.name = string_concat(string_concat(p->ns_attr, GetStr("::")), n->as.function.name);
+  }
+  p->ns_attr.size = 0;
   n->as.function.params = parse_params(p);
   n->as.function.rettype = parse_opt_type(p);
   if (check(p, TOK_LBRACE)) { n->as.function.body = parse_block(p); }
-  else { expect(p, TOK_SEMI, "';' or '{'"); }
+  else { expect_semi(p); }
   /* A parameterless function that reads `arguments` receives all its arguments as a rest array. */
   if (n->as.function.body && n->as.function.params.count == 0) {
     int uses = 0;
@@ -979,9 +1055,38 @@ static int is_modifier(TokenType t) {
   }
 }
 
+/* `virtual` is not reserved: it is a modifier (without an effect, every method can be overridden) only before a definition. */
+static int at_virtual(Parser *p) {
+  Lexer ahead;
+  TokenType next;
+  String s;
+  if (p->cur.type != TOK_IDENT) { return 0; }
+  s = token_string(&p->cur);
+  if (!string_equal_cstr(s, "virtual")) { return 0; }
+  ahead = p->lx;
+  next = lexer_next(&ahead).type;
+  return next == TOK_FUNCTION || next == TOK_VAR || next == TOK_CONST || is_modifier(next);
+}
+
+/* A namespace name before a definition on the same line (`Football function play()`) puts the member in that namespace. */
+static int at_ns_attr(Parser *p) {
+  Lexer ahead;
+  Token next;
+  if (p->cur.type != TOK_IDENT || at_virtual(p)) { return 0; }
+  ahead = p->lx;
+  next = lexer_next(&ahead);
+  return next.line == p->cur.line && (next.type == TOK_FUNCTION || next.type == TOK_VAR || next.type == TOK_CONST || is_modifier(next.type));
+}
+
 static int parse_modifiers(Parser *p) {
   int flags = 0;
   for (;;) {
+    if (at_virtual(p)) { parser_next(p); continue; }
+    if (at_ns_attr(p)) {
+      p->ns_attr = token_string(&p->cur);
+      parser_next(p);
+      continue;
+    }
     switch (p->cur.type) {
       case TOK_PUBLIC:    flags |= MOD_PUBLIC; break;
       case TOK_PRIVATE:   flags |= MOD_PRIVATE; break;
@@ -1063,9 +1168,9 @@ static Node* parse_import(Parser *p) {
 static Node* parse_package(Parser *p) {
   Node *n = node_new(p->arena, NODE_PACKAGE, p->cur.line);
   parser_next(p);
-  if (check(p, TOK_IDENT)) { n->as.package.name = parse_dotted_name(p); }
+  if (check(p, TOK_IDENT) || is_soft_keyword(p->cur.type)) { n->as.package.name = parse_dotted_name(p); }
   if (check(p, TOK_LBRACE)) { n->as.package.body = parse_block(p); }
-  else { expect(p, TOK_SEMI, "';' or '{'"); }
+  else { expect_semi(p); }
   return n;
 }
 

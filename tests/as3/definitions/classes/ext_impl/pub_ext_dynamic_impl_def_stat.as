@@ -1,7 +1,17 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/Classes/ExtImpl/ExtDynamicImplDefPub.as
+// Adapted from avmplus test/acceptance/as3/Definitions/Classes/ExtImpl/PubExtDynamicImplDefStat.as
+
+package DynamicClass {
+
+  interface DefaultInt {
+
+    function iGetBoolean() : Boolean
+
+  }
+
+}
 
 package DynamicClass {
 
@@ -182,71 +192,136 @@ package DynamicClass {
 
   import DynamicClass.*;
 
-  class ExtDynImplDefPubInner extends DynamicClass implements DefaultIntDef {
+  public class PubExtDynamicImplDefStat extends DynamicClass implements DefaultIntDef {
 
     public function iGetBoolean() : Boolean { return this.boolean; }
-
-    public function testGetSetBoolean( flag:Boolean ) : Boolean {
-
-      setBoolean(flag);
-      return iGetBoolean();
-    }
-
     public function iGetPubBoolean() : Boolean { return this.pubBoolean; }
 
-    function subGetArray() : Array { return this.getPubArray(); }
-    function subSetArray(a:Array):* { this.setPubArray(a); }
+    function subGetArray() : Array { return getStatArray(); }
+    function subSetArray(a:Array):* { setStatArray(a); }
 
-    public function testGetSubArray(a:Array) : Array {
+    public function testSubSetArray(a:Array) : Array {
       this.subSetArray(a);
       return this.subGetArray();
     }
 
-    public function pubSubGetArray() : Array { return this.getPubArray(); }
-    public function pubSubSetArray(a:Array):* { this.setPubArray(a); }
+    public function pubSubGetArray() : Array { return getStatArray(); }
+    public function pubSubSetArray(a:Array):* { setStatArray(a); }
 
-    private function privSubGetArray() : Array { return this.getPubArray(); }
-    private function privSubSetArray(a:Array):* { this.setPubArray(a); }
+    private function privSubGetArray() : Array { return getStatArray(); }
+    private function privSubSetArray(a:Array):* { setStatArray(a); }
 
     public function testPrivSubArray(a:Array) : Array {
       this.privSubSetArray(a);
       return this.privSubGetArray();
     }
 
-  }
+    static function statSubGetArray() : Array { return getStatArray(); }
+    static function statSubSetArray(a:Array):* { setStatArray(a); }
 
-  public class ExtDynamicImplDefPub extends ExtDynImplDefPubInner {}
+    public static function testStatSubArray(a:Array) : Array {
+      statSubSetArray(a);
+      return statSubGetArray();
+    }
+
+    public static function pubStatSubGetArray() : Array { return getStatArray(); }
+    public static function pubStatSubSetArray(a:Array):* { setStatArray(a); }
+
+    private static function privStatSubGetArray() : Array { return getStatArray(); }
+    private static function privStatSubSetArray(a:Array):* { setStatArray(a); }
+
+    public function testPrivStatSubArray(a:Array) : Array {
+      privStatSubSetArray(a);
+      return privStatSubGetArray();
+    }
+
+    function subGetDPArray() : Array { return statArray; }
+    function subSetDPArray(a:Array):* { statArray = a; }
+
+    public function testSubSetDPArray(a:Array) : Array {
+      subSetDPArray(a);
+      return subGetDPArray();
+    }
+
+    public function pubSubGetDPArray() : Array { return statArray; }
+    public function pubSubSetDPArray(a:Array):* { statArray = a; }
+
+    private function privSubGetDPArray() : Array { return statArray; }
+    private function privSubSetDPArray(a:Array):* { statArray = a; }
+
+    public function testPrivSubSetDPArray(a:Array) : Array {
+      privSubSetDPArray(a);
+      return privSubGetDPArray();
+    }
+
+    static function statSubGetDPArray() : Array { return statArray; }
+    static function statSubSetDPArray(a:Array):* { statArray = a; }
+
+    public static function testStatSetDPArray(a:Array) : Array {
+      statSubSetDPArray(a);
+      return statSubGetDPArray();
+    }
+
+    public static function pubStatSubGetDPArray() : Array { return statArray; }
+    public static function pubStatSubSetDPArray(a:Array):* { statArray = a; }
+
+    private static function privStatSubGetDPArray() : Array { return statArray; }
+    private static function privStatSubSetDPArray(a:Array):* { statArray = a; }
+
+    public function testPrivStatSubDPArray(a:Array):* {
+      statArray = a;
+      return statArray;
+    }
+  }
 }
 
 package {
   import cherry.test.Assert;
   import DynamicClass.*;
   import cherry.test.Assert;
+  var si:*;
+  var simple:*;
 
   var arr:*;
+  var EXTDCLASS:*;
 
   public class Main {
     public function Main() {
-      var THISTEST = new ExtDynamicImplDefPub();
-      Assert.eq( "*** default(<empty>) method implemented interface ***", 1, 1 );
-      Assert.eq( "THISTEST.testGetSetBoolean(false)", false, THISTEST.testGetSetBoolean(false) );
-      Assert.eq( "THISTEST.testGetSetBoolean(true)", true, THISTEST.testGetSetBoolean(true) );
-      Assert.eq( "*** public method implemented interface ***", 1, 1 );
-      Assert.eq( "THISTEST.setPubBoolean(false), THISTEST.iGetPubBoolean()", false, (THISTEST.setPubBoolean(false), THISTEST.iGetPubBoolean()) );
-      Assert.eq( "THISTEST.setPubBoolean(true), THISTEST.iGetPubBoolean()", true, (THISTEST.setPubBoolean(true), THISTEST.iGetPubBoolean()) );
-      var EXTDCLASS = new ExtDynamicImplDefPub();
       arr = new Array(1, 2, 3);
-      Assert.eq( "*** access public method from outside class ***", 1, 1 );
-      Assert.eq( "EXTDCLASS.setPubArray(arr), EXTDCLASS.pubArray", arr, (EXTDCLASS.setPubArray(arr), EXTDCLASS.pubArray) );
-      EXTDCLASS = new ExtDynamicImplDefPub();
-      Assert.eq( "*** Access public method from default method of sub class ***", 1, 1 );
-      Assert.eq( "EXTDCLASS.testGetSubArray(arr)", arr, EXTDCLASS.testGetSubArray(arr) );
-      EXTDCLASS = new ExtDynamicImplDefPub();
-      Assert.eq( "*** Access public method from public method of sub class ***", 1, 1 );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access static method from default method of sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.testSubSetArray(arr)", arr, EXTDCLASS.testSubSetArray(arr) );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access static method from public method of sub class ***", 1, 1 );
       Assert.eq( "EXTDCLASS.pubSubSetArray(arr), EXTDCLASS.pubSubGetArray()", arr, (EXTDCLASS.pubSubSetArray(arr), EXTDCLASS.pubSubGetArray()) );
-      EXTDCLASS = new ExtDynamicImplDefPub();
-      Assert.eq( "*** Access public method from private method of sub class ***", 1, 1 );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access static method from private method of sub class ***", 1, 1 );
       Assert.eq( "EXTDCLASS.testPrivSubArray(arr)", arr, EXTDCLASS.testPrivSubArray(arr) );
+      Assert.eq( "*** Access static method from static method of sub class ***", 1, 1 );
+      Assert.eq( "PubExtDynamicImplDefStat.testStatSubArray(arr)", arr, PubExtDynamicImplDefStat.testStatSubArray(arr) );
+      Assert.eq( "*** Access static method from public static method of sub class ***", 1, 1 );
+      Assert.eq( "PubExtDynamicImplDefStat.pubStatSubSetArray(arr), PubExtDynamicImplDefStat.pubStatSubGetArray()", arr,
+        (PubExtDynamicImplDefStat.pubStatSubSetArray(arr), PubExtDynamicImplDefStat.pubStatSubGetArray()) );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access static method from private static method of sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.testPrivStatSubArray(arr)", arr, EXTDCLASS.testPrivStatSubArray(arr) );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access default property from method in sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.testSubSetDPArray(arr)", arr, EXTDCLASS.testSubSetDPArray(arr) );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access default property from public method in sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.pubSubSetDPArray(arr), EXTDCLASS.pubSubGetDPArray()", arr, (EXTDCLASS.pubSubSetDPArray(arr), EXTDCLASS.pubSubGetDPArray()) );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access default property from private method in sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.testPrivSubSetDPArray(arr)", arr, EXTDCLASS.testPrivSubSetDPArray(arr) );
+      Assert.eq( "*** Access static property from static method of sub class ***", 1, 1 );
+      Assert.eq( "PubExtDynamicImplDefStat.testStatSetDPArray(arr)", arr, PubExtDynamicImplDefStat.testStatSetDPArray(arr) );
+      Assert.eq( "*** Access static property from public static method of sub class ***", 1, 1 );
+      Assert.eq( "PubExtDynamicImplDefStat.pubStatSubSetDPArray(arr), PubExtDynamicImplDefStat.pubStatSubGetDPArray()", arr,
+        (PubExtDynamicImplDefStat.pubStatSubSetDPArray(arr), PubExtDynamicImplDefStat.pubStatSubGetDPArray()) );
+      EXTDCLASS = new PubExtDynamicImplDefStat();
+      Assert.eq( "*** Access static property from static method of sub class ***", 1, 1 );
+      Assert.eq( "EXTDCLASS.testPrivStatSubDPArray(arr)", arr, EXTDCLASS.testPrivStatSubDPArray(arr) );
     }
   }
 }

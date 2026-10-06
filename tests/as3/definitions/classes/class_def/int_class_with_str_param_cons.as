@@ -94,6 +94,7 @@ package {
   import cherry.test.Assert;
   import testInternalClassWithParamCons.*;
   import cherry.test.Assert;
+  var y:*;
 
   public class Main {
     public function Main() {

@@ -112,6 +112,7 @@ package {
   import cherry.test.Assert;
   import PublicFunctionName.*;
   import cherry.test.Assert;
+  var res:*;
 
   class PublicFunctionNameClass {
 

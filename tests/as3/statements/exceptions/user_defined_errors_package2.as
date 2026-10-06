@@ -1,13 +1,13 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/UserDefinedErrorsPackageWithoutMatchingCatch.as
+// Adapted from avmplus test/acceptance/as3/Statements/Exceptions/UserDefinedErrorsPackage2.as
 
-package UserDefinedErrorsPackageWithoutMatchingCatch2
+package UserDefinedErrorsPackage2
 {
-  public class BoxDimensionException extends Error
+  import cherry.test.Assert;
+  class BoxDimensionException extends Error
   {
-
     public function BoxDimensionException(boxErrMsg:String)
     {
       super(boxErrMsg);
@@ -15,28 +15,25 @@ package UserDefinedErrorsPackageWithoutMatchingCatch2
     }
 
   }
-  public class BoxUnderzeroException extends BoxDimensionException
+  class BoxUnderzeroException extends BoxDimensionException
   {
-
     public function BoxUnderzeroException(boxErrMsg2:String)
     {
       super(boxErrMsg2);
 
     }
-
   }
 
-  public class BoxOverflowException extends BoxDimensionException
+  class BoxOverflowException extends BoxDimensionException
   {
-
     public function BoxOverflowException(boxErrMsg3:String)
     {
       super(boxErrMsg3);
 
     }
-
   }
-  public class Box
+
+  class Box
   {
     private var width:Number;
 
@@ -60,13 +57,8 @@ package UserDefinedErrorsPackageWithoutMatchingCatch2
 
     }
   }
-}
 
-package UserDefinedErrorsPackageWithoutMatchingCatch{
-
-  import UserDefinedErrorsPackageWithoutMatchingCatch2.*;
-  import cherry.test.Assert;
-  public class TryAndCatchBlockWithUserDefinedErrorsWithoutMatchingcatch
+  public class TryAndCatchBlockWithUserDefinedErrors2
   {
     var b:Box = new Box();
     var someWidth:Number=-10;
@@ -78,6 +70,9 @@ package UserDefinedErrorsPackageWithoutMatchingCatch{
         b.setWidth(someWidth);
       }catch(e:BoxOverflowException){
         thisError = e.message;
+
+      }catch(e1:BoxUnderzeroException){
+        thisError=e1.message;
 
       }catch(e2:BoxDimensionException){
         thisError = e2.message;
@@ -94,11 +89,12 @@ package UserDefinedErrorsPackageWithoutMatchingCatch{
 
 package {
   import cherry.test.Assert;
-  import UserDefinedErrorsPackageWithoutMatchingCatch.*;
+  import UserDefinedErrorsPackage2.*;
+  var thisError:*;
 
   public class Main {
     public function Main() {
-      var trythrow  = new TryAndCatchBlockWithUserDefinedErrorsWithoutMatchingcatch();
+      var trythrow:TryAndCatchBlockWithUserDefinedErrors2 = new TryAndCatchBlockWithUserDefinedErrors2();
       trythrow.MyTryThrowCatchFunction();
     }
   }

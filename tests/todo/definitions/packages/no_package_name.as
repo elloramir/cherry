@@ -28,6 +28,7 @@ package {
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
+  var c1:*;
 
   public class Main {
     public function Main() {

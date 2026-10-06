@@ -134,6 +134,8 @@ package TryCatchBlockUserWithBuiltInExceptions
 package {
   import cherry.test.Assert;
   import TryCatchBlockUserWithBuiltInExceptions.*;
+  var Utils:*;
+  var m:*;
 
   public class Main {
     public function Main() {

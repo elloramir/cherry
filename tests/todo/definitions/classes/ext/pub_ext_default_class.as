@@ -305,6 +305,7 @@ package DefaultClass{
 
 package {
   import cherry.test.Assert;
+  var PUBEXTDCLASS:*;
 
   public class Main {
     public function Main() {

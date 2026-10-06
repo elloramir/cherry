@@ -49,6 +49,7 @@ package {
   import cherry.test.Assert;
   import StaticFunctionName.*;
   import cherry.test.Assert;
+  var res:*;
 
   class TestNameObjNoPackage {
 

@@ -24,7 +24,7 @@
 #include <string.h>
 
 typedef enum {
-  NODE_PROGRAM, NODE_PACKAGE, NODE_IMPORT,
+  NODE_PROGRAM, NODE_PACKAGE, NODE_IMPORT, NODE_USENS, NODE_NAMESPACE,
   NODE_CLASS, NODE_INTERFACE, NODE_FUNCTION,
   NODE_VAR, NODE_VARDECL, NODE_PARAM,
   NODE_BLOCK, NODE_EXPRSTMT, NODE_IF, NODE_WHILE, NODE_DO, NODE_FOR,
@@ -117,6 +117,8 @@ static const char *node_names[] = {
   [NODE_PROGRAM]   = "program",
   [NODE_PACKAGE]   = "package",
   [NODE_IMPORT]    = "import",
+  [NODE_USENS]     = "use-namespace",
+  [NODE_NAMESPACE] = "namespace",
   [NODE_CLASS]     = "class",
   [NODE_INTERFACE] = "interface",
   [NODE_FUNCTION]  = "function",
@@ -206,6 +208,8 @@ static void dump(Node *n, int depth) {
       printf(" "); print_str(n->as.package.name);
       break;
     case NODE_IMPORT:
+    case NODE_USENS:
+    case NODE_NAMESPACE:
       printf(" "); print_str(n->as.import.name);
       break;
     case NODE_CLASS:
