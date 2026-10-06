@@ -23,7 +23,6 @@ package {
   import cherry.test.Assert;
   import ExtractMethPackage.*;
   import cherry.test.Assert;
-  var FinClassExtractMeth:*;
 
   public class Main {
     public function Main() {

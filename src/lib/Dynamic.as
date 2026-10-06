@@ -48,9 +48,39 @@ package {
   }
 
   internal function hasField(o:*, name:String):Boolean {
-    var names:String = __reflect_names(o);
+    var names:String = __reflect_all(o);
     if (names == "__dyn" || name == "__dyn") { return false; }
     return names.split(",").indexOf(name) >= 0;
+  }
+
+  /** a + b when one side is untyped: text when either is a string, a sum otherwise. */
+  public function __dynAdd(a:*, b:*):* {
+    if (a is String || b is String) {
+      var sa:String = String(a);
+      var sb:String = String(b);
+      return sa + sb;
+    }
+    var x:Number = a;
+    var y:Number = b;
+    return x + y;
+  }
+
+  /** a op b on untyped values, numerically; op is the index of the operator in "- * / % & | ^ << >> >>>". */
+  public function __dynOp(a:*, b:*, op:int):* {
+    var x:Number = a;
+    var y:Number = b;
+    switch (op) {
+      case 0: return x - y;
+      case 1: return x * y;
+      case 2: return x / y;
+      case 3: return x % y;
+      case 4: return int(x) & int(y);
+      case 5: return int(x) | int(y);
+      case 6: return int(x) ^ int(y);
+      case 7: return int(x) << int(y);
+      case 8: return int(x) >> int(y);
+    }
+    return uint(x) >>> (int(y) & 31);
   }
 
   /** x[key] on an untyped value. */
@@ -80,7 +110,7 @@ package {
       if (name == "length") { return a.length; }
       if (name == "index") { return a.index; }
       if (name == "input") { return a.input; }
-      return null;
+      return __reflect_get(o, name);
     }
     if (o is String) { return name == "length" ? String(o).length : null; }
     if (o is Dictionary) { var d:Dictionary = o; return name == "count" ? d.count : d.get(name); }

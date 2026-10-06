@@ -1181,7 +1181,7 @@ static void sema_var(Sema *s, Node *n) {
           init->name.c_str, t->name.c_str);
       }
     }
-    if (!d->as.vardecl.type.size) { t = init ? init : &t_any; }
+    if (!d->as.vardecl.type.size) { t = &t_any; }
     if (!d->as.vardecl.type.size && s->self && s->fn_depth == 0) {
       Field *cf = class_find_field(s->self, d->as.vardecl.name);
       if (cf) { t = cf->type; }
@@ -1328,6 +1328,27 @@ static String resolve_member(Sema *s, Type *ct, String name) {
         if (has_member(ct, q)) { return q; }
       }
     }
+  }
+  return name;
+}
+
+/* Whether some class of the program has a member of this name. */
+static int any_class_has(Sema *s, String name) {
+  int i;
+  for (i = 0; i < s->type_count; i++) {
+    Type *t = s->types[i];
+    if (t->kind == TYPE_CLASS && t->declared && t->info && has_member(t, name)) { return 1; }
+  }
+  return 0;
+}
+
+/* On an untyped value a plain name stands for the member of an open namespace when no class has it plain. */
+static String resolve_untyped_member(Sema *s, String name) {
+  int i;
+  if (ns_split(name) >= 0 || !s->nopen || any_class_has(s, name)) { return name; }
+  for (i = s->nopen - 1; i >= 0; i--) {
+    String q = string_concat(string_concat(s->open_ns[i], GetStr("::")), name);
+    if (any_class_has(s, q)) { return q; }
   }
   return name;
 }
@@ -1511,7 +1532,8 @@ static void sema_decl(Sema *s, Node *n) {
         for (i = 0; i < n->as.package.body->as.block.stmts.count; i++) {
           Node *st = n->as.package.body->as.block.stmts.items[i];
           if (!s->in_lib && st->type != NODE_IMPORT && st->type != NODE_CLASS && st->type != NODE_INTERFACE &&
-              st->type != NODE_FUNCTION && st->type != NODE_VAR && st->type != NODE_NAMESPACE && st->type != NODE_USENS) {
+              st->type != NODE_FUNCTION && st->type != NODE_VAR && st->type != NODE_NAMESPACE && st->type != NODE_USENS &&
+              !(st->type == NODE_BLOCK && !st->as.block.stmts.count)) {
             sema_error(s, st, "only definitions can appear directly in a package");
           }
           if (!s->in_lib) {
@@ -1924,6 +1946,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (!look) { look = o; }
       check_qualifier(s, n, n->as.member.name);
       n->as.member.name = resolve_member(s, look, n->as.member.name);
+      if (look && look->kind == TYPE_ANY) { n->as.member.name = resolve_untyped_member(s, n->as.member.name); }
       if (look && look->kind == TYPE_ANY && ns_split(n->as.member.name) >= 0) {
         /* on an untyped value an interface-qualified name is the plain name (the call is looked up by name at run time) */
         int d = ns_split(n->as.member.name);
@@ -2101,7 +2124,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       }
       if (n->as.call.callee->type == NODE_IDENT &&
           (string_equal_cstr(n->as.call.callee->as.ident.name, "__className") ||
-           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_names"))) {
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_names") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_all"))) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_string;
       }
@@ -2208,6 +2232,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (n->as.binary.op == TOK_AS) { return r; }
       if (is_compare(n->as.binary.op)) { return &t_bool; }
       if (n->as.binary.op == TOK_ADD && (l == &t_string || r == &t_string)) { return &t_string; }
+      if (n->as.binary.op == TOK_ADD && (l->kind == TYPE_ANY || r->kind == TYPE_ANY)) { return &t_any; }
       return &t_number;
     }
     case NODE_LOGICAL: {

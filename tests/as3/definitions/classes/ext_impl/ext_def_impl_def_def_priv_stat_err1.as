@@ -14,10 +14,10 @@ package {
 
   public class Main {
     public function Main() {
-      var out = new DefaultClass();
+      var out:* = new DefaultClass();
       var error = "no error thrown";
       try {
-;
+        out.baseClass();
       } catch (e) {
         error = e.toString();
       }

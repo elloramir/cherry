@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/Classes/Ext/FinExtDefaultClassPubStat.as
+// Adapted from avmplus test/acceptance/as3/Definitions/Classes/Ext/FinExtDefaultClassStat.as
 
 package DefaultClass {
 
@@ -189,129 +189,130 @@ package DefaultClass {
 
   import DefaultClass.*;
 
-  final class FinExtDefaultClassPubStat extends DefaultClass {
+  final class FinExtDefaultClassStat extends DefaultClass {
 
-    function subSetArray( a:Array ):*  { setPubStatArray( a ); }
-    function subGetArray() : Array { return getPubStatArray(); }
+    function subSetArray( a:Array ):*  { setStatArray( a ); }
+    function subGetArray() : Array { return getStatArray(); }
 
-    function dynSubSetArray( a:Array ):*  { setPubStatArray( a ); }
-    function dynSubGetArray() : Array { return getPubStatArray(); }
+    function dynSubSetArray( a:Array ):*  { setStatArray( a ); }
+    function dynSubGetArray() : Array { return getStatArray(); }
 
-    public function pubSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    public function pubSubGetArray() : Array { return getPubStatArray(); }
+    public function pubSubSetArray( a:Array ):* { setStatArray( a ); }
+    public function pubSubGetArray() : Array { return getStatArray(); }
 
-    static function statSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    static function statSubGetArray() : Array { return getPubStatArray(); }
+    static function statSubSetArray( a:Array ):* { setStatArray( a ); }
+    static function statSubGetArray() : Array { return getStatArray(); }
 
-    final function finSubSetArray( a:Array ):*  { setPubStatArray( a ); }
-    final function finSubGetArray() : Array { return getPubStatArray(); }
+    final function finSubSetArray( a:Array ):*  { setStatArray( a ); }
+    final function finSubGetArray() : Array { return getStatArray(); }
 
-    virtual function virSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    virtual function virSubGetArray() : Array { return getPubStatArray(); }
+    virtual function virSubSetArray( a:Array ):* { setStatArray( a ); }
+    virtual function virSubGetArray() : Array { return getStatArray(); }
 
-    private function privSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    private function privSubGetArray() : Array { return getPubStatArray(); }
+    private function privSubSetArray( a:Array ):* { setStatArray( a ); }
+    private function privSubGetArray() : Array { return getStatArray(); }
 
     public function testPrivSubArray( a:Array ) : Array {
       this.privSubSetArray( a );
       return this.privSubGetArray();
     }
 
-    public function pubDynSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    public function pubDynSubGetArray() : Array { return getPubStatArray(); }
+    public function pubDynSubSetArray( a:Array ):* { setStatArray( a ); }
+    public function pubDynSubGetArray() : Array { return getStatArray(); }
 
-    public static function pubStatSubSetArray( a:Array ):*  { setPubStatArray( a ); }
-    public static function pubStatSubGetArray() : Array { return getPubStatArray(); }
+    public static function pubStatSubSetArray( a:Array ):*  { setStatArray( a ); }
+    public static function pubStatSubGetArray() : Array { return getStatArray(); }
 
-    public final function pubFinSubSetArray( a:Array ):*  { setPubStatArray( a ); }
-    final public function pubFinSubGetArray() : Array { return getPubStatArray(); }
+    public final function pubFinSubSetArray( a:Array ):*  { setStatArray( a ); }
+    final public function pubFinSubGetArray() : Array { return getStatArray(); }
 
-    public virtual function pubVirSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    virtual public function pubVirSubGetArray() : Array { return getPubStatArray(); }
+    public virtual function pubVirSubSetArray( a:Array ):* { setStatArray( a ); }
+    virtual public function pubVirSubGetArray() : Array { return getStatArray(); }
 
-    static function dynStatSubSetArray( a:Array ):*  { setPubStatArray( a ); }
-    static function dynStatSubGetArray() : Array { return getPubStatArray(); }
+    static function dynStatSubSetArray( a:Array ):*  { setStatArray( a ); }
+    static function dynStatSubGetArray() : Array { return getStatArray(); }
 
-    final function dynFinSubSetArray( a:Array ):*  { setPubStatArray( a ); }
-    final function dynFinSubGetArray() : Array { return getPubStatArray(); }
+    final function dynFinSubSetArray( a:Array ):*  { setStatArray( a ); }
+    final function dynFinSubGetArray() : Array { return getStatArray(); }
 
-    virtual function dynVirSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    virtual function dynVirSubGetArray() : Array { return getPubStatArray(); }
+    virtual function dynVirSubSetArray( a:Array ):* { setStatArray( a ); }
+    virtual function dynVirSubGetArray() : Array { return getStatArray(); }
 
-    private function dynPrivSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    private function dynPrivSubGetArray() : Array { return getPubStatArray(); }
+    private function dynPrivSubSetArray( a:Array ):* { setStatArray( a ); }
+    private function dynPrivSubGetArray() : Array { return getStatArray(); }
 
     public function testPrivDynSubArray( a:Array ) : Array {
       this.dynPrivSubSetArray( a );
       return this.dynPrivSubGetArray();
     }
 
-    static function finStatSubSetArray( a:Array ):*  { setPubStatArray( a ); }
-    static function finStatSubGetArray() : Array { return getPubStatArray(); }
+    static function finStatSubSetArray( a:Array ):*  { setStatArray( a ); }
+    static function finStatSubGetArray() : Array { return getStatArray(); }
 
-    final private function finPrivSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    private final function finPrivSubGetArray() : Array { return getPubStatArray(); }
+    final private function finPrivSubSetArray( a:Array ):* { setStatArray( a ); }
+    private final function finPrivSubGetArray() : Array { return getStatArray(); }
 
     public function testPrivFinSubArray( a:Array ) : Array {
       this.finPrivSubSetArray( a );
       return this.finPrivSubGetArray();
     }
 
-    private static function privStatSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    static private function privStatSubGetArray() : Array { return getPubStatArray(); }
+    private static function privStatSubSetArray( a:Array ):* { setStatArray( a ); }
+    static private function privStatSubGetArray() : Array { return getStatArray(); }
 
     public function testPrivStatSubArray( a:Array ) : Array {
 ;
       return null;
     }
 
-    private virtual function privVirSubSetArray( a:Array ):* { setPubStatArray( a ); }
-    virtual private function privVirSubGetArray() : Array { return getPubStatArray(); }
+    private virtual function privVirSubSetArray( a:Array ):* { setStatArray( a ); }
+    virtual private function privVirSubGetArray() : Array { return getStatArray(); }
 
     public function testPrivVirSubArray( a:Array ) : Array {
       this.privVirSubSetArray( a );
       return this.privVirSubGetArray();
     }
 
-    function subSetDPArray( a:Array ):* { pubStatArray = a; }
-    function subGetDPArray() : Array { return pubStatArray; }
+    function subSetDPArray( a:Array ):* { statArray = a; }
+    function subGetDPArray() : Array { return statArray; }
 
-    function dynSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    function dynSubGetDPArray() : Array { return pubStatArray; }
+    function dynSubSetDPArray( a:Array ):* { statArray = a; }
+    function dynSubGetDPArray() : Array { return statArray; }
 
-    public function pubSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    public function pubSubGetDPArray() : Array { return pubStatArray; }
+    public function pubSubSetDPArray( a:Array ):* { statArray = a; }
+    public function pubSubGetDPArray() : Array { return statArray; }
 
-    private function privSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    private function privSubGetDPArray() : Array { return pubStatArray; }
+    private function privSubSetDPArray( a:Array ):* { statArray = a; }
+    private function privSubGetDPArray() : Array { return statArray; }
 
     public function testPrivSubDPArray( a:Array ) : Array {
       privSubSetDPArray( a );
       return privSubGetDPArray();
     }
 
-    static function statSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    static function statSubGetDPArray() : Array { return pubStatArray; }
+    static function statSubSetDPArray( a:Array ):* { statArray = a; }
+    static function statSubGetDPArray() : Array { return statArray; }
 
-    final function finSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    final function finSubGetDPArray() : Array { return pubStatArray; }
+    final function finSubSetDPArray( a:Array ):* { statArray = a; }
+    final function finSubGetDPArray() : Array { return statArray; }
 
-    virtual function virSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    virtual function virSubGetDPArray() : Array { return pubStatArray; }
+    virtual function virSubSetDPArray( a:Array ):* { statArray = a; }
+    virtual function virSubGetDPArray() : Array { return statArray; }
 
-    public static function pubStatSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    public static function pubStatSubGetDPArray() : Array { return pubStatArray; }
+    public static function pubStatSubSetDPArray( a:Array ):* { statArray = a; }
+    public static function pubStatSubGetDPArray() : Array { return statArray; }
 
-    private static function privStatSubSetDPArray( a:Array ):* { pubStatArray = a; }
-    private static function privStatSubGetDPArray() : Array { return pubStatArray; }
+    private static function privStatSubSetDPArray( a:Array ):* { statArray = a; }
+    private static function privStatSubGetDPArray() : Array { return statArray; }
 
     public function testPrivStatSubDPArray( a:Array ) : Array {
       privStatSubSetDPArray( a );
       return privStatSubGetDPArray();
     }
+
   }
 
-  var EXTDCLASS = new FinExtDefaultClassPubStat();
+  var EXTDCLASS = new FinExtDefaultClassStat();
 
   public function subSetArray( a:Array ):*  { EXTDCLASS.subSetArray( a ); }
   public function subGetArray() : Array  { return EXTDCLASS.subGetArray(); }
@@ -324,7 +325,7 @@ package DefaultClass {
 
   public function testPrivSubArray( a:Array ) : Array  { return EXTDCLASS.testPrivSubArray( a ); }
 
-  public function statSubSetArray( a:Array ):*  { FinClassExtDefaultClass.statSubSetArray( a ); }
+  public function statSubSetArray( a:Array ):*  { FinExtDefaultClassStat.statSubSetArray( a ); }
   public function statSubGetArray() : Array  { return null; }
 
   public function finSubSetArray( a : Array ):*  { EXTDCLASS.finSubSetArray( a ); }
@@ -352,7 +353,10 @@ package DefaultClass {
 
   public function testPrivFinSubArray( a:Array ) : Array  { return EXTDCLASS.testPrivFinSubArray( a ); }
 
-  public function testPrivStatSubArray( a:Array ) : Array  { return EXTDCLASS.testPrivStatSubArray( a ); }
+  public function testPrivStatSubArray( a:Array ) : Array  { return null; }
+
+  public function finStatSubSetArray( a : Array ):*  { FinExtDefaultClassStat.finStatSubSetArray( a ); }
+  public function finStatSubGetArray() : Array  { return FinExtDefaultClassStat.finStatSubGetArray(); }
 
   public function testPrivVirSubArray( a:Array ) : Array  { return EXTDCLASS.testPrivVirSubArray( a ); }
 
@@ -367,8 +371,8 @@ package DefaultClass {
 
   public function testPrivSubDPArray( a:Array ):Array { return EXTDCLASS.testPrivSubDPArray(a) }
 
-  public function statSubSetDPArray( a:Array ):* { FinExtDefaultClassPubStat.statSubSetDPArray(a); }
-  public function statSubGetDPArray() : Array { return FinExtDefaultClassPubStat.statSubGetDPArray(); }
+  public function statSubSetDPArray( a:Array ):* { FinExtDefaultClassStat.statSubSetDPArray(a); }
+  public function statSubGetDPArray() : Array { return FinExtDefaultClassStat.statSubGetDPArray(); }
 
   public function finSubSetDPArray( a:Array ):* { EXTDCLASS.finSubSetDPArray(a); }
   public function finSubGetDPArray() : Array { return EXTDCLASS.finSubGetDPArray(); }
@@ -376,8 +380,8 @@ package DefaultClass {
   public function virSubSetDPArray( a:Array ):* { EXTDCLASS.virSubSetDPArray(a); }
   public function virSubGetDPArray() : Array { return EXTDCLASS.virSubGetDPArray(); }
 
-  public function pubStatSubSetDPArray( a:Array ):* { FinExtDefaultClassPubStat.pubStatSubSetDPArray(a); }
-  public function pubStatSubGetDPArray() : Array { return FinExtDefaultClassPubStat.pubStatSubGetDPArray(); }
+  public function pubStatSubSetDPArray( a:Array ):* { FinExtDefaultClassStat.pubStatSubSetDPArray(a); }
+  public function pubStatSubGetDPArray() : Array { return FinExtDefaultClassStat.pubStatSubGetDPArray(); }
 
   public function testPrivStatSubDPArray( a:Array ) : Array { return EXTDCLASS.testPrivStatSubDPArray(a); }
 
@@ -418,9 +422,9 @@ package {
       Assert.eq( "*** Access default method from final private method of sub class ***", 1, 1 );
       Assert.eq( "testPrivFinSubArray( arr )", arr, testPrivFinSubArray( arr ) );
       Assert.eq( "*** Access default method from final static method of sub class ***", 1, 1 );
-      Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
+      Assert.eq( "finStatSubSetArray( arr ), finStatSubGetArray()", arr, ( finStatSubSetArray( arr ), finStatSubGetArray() ) );
       Assert.eq( "*** Access default method from private static method of sub class ***", 1, 1 );
-      Assert.eq( "*** Static Method cannot access any other methods except static methods of the parent class ***", 1, 1 );
+      Assert.eq( "*** Cannot Access a private static method, giving: Call attempted on an object that is not a function. ***", 1, 1 );
       Assert.eq( "*** Access default method from private virtual method of sub class ***", 1, 1 );
       Assert.eq( "testPrivVirSubArray( arr )", arr, testPrivVirSubArray( arr ) );
       Assert.eq( "*** Access default property from outside the class ***", 1, 1 );

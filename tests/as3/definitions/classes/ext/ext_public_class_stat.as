@@ -275,7 +275,7 @@ package PublicClass {
     final function finStatSubGetSPArray() : Array { return statArray; }
     final function finStatSubSetSPArray(a:Array):* { statArray = a; }
 
-    public function testStatSubPArray(a:Array) : Array {
+    public function testFinStatSubPArray(a:Array) : Array {
       finStatSubSetSPArray( a );
       return finStatSubGetSPArray();
     }
@@ -342,7 +342,7 @@ package {
       Assert.eq( "EXTDCLASS.testPrivStatSubPArray(arr)", arr, EXTDCLASS.testPrivStatSubPArray(arr));
       EXTDCLASS = new ExtPublicClassStat();
       Assert.eq( "*** Access static property from final method in sub class ***", 1, 1 );
-      Assert.eq( "EXTDCLASS.testStatSubPArray(arr)", arr, EXTDCLASS.testStatSubPArray(arr) );
+      Assert.eq( "EXTDCLASS.testFinStatSubPArray(arr)", arr, EXTDCLASS.testFinStatSubPArray(arr) );
     }
   }
 }

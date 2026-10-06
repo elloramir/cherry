@@ -36,12 +36,10 @@ package DefClassImpInternalInt{
 
     var B = new DefaultClass();
     var i:InternalInt=B;
-    public function accdeffunc():*{return deffunc();}
+    public function accdeffunc():*{return B.deffunc();}
 
     public function accdeffunc2():Number{return i.deffunc2();}
     public function accdeffunc3():int{return B.InternalInt::deffunc3();}
-
-    public function accnsFunc(a:* ="test"):*{return ns::nsFunc(a);}
 
   }
 
@@ -101,8 +99,6 @@ package {
   import cherry.test.Assert;
   import DefClassImpInternalInt.*;
   import cherry.test.Assert;
-  var deffunc:*;
-  var nsFunc:*;
 
   public class Main {
     public function Main() {

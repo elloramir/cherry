@@ -1,7 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/Classes/Ext/PubExtDefaultClass.as
+// Adapted from avmplus test/acceptance/as3/Definitions/Classes/ExtImpl/FinExtDefaultImplDefPub.as
 
 package DefaultClass {
 
@@ -43,14 +43,14 @@ package DefaultClass {
     static var statObject:Object;
     static var statString:String;
 
-    var finArray:Array;
-    var finBoolean:Boolean;
-    var finDate:Date;
-    var finFunction:Function;
-    var finMath:Math;
-    var finNumber:Number;
-    var finObject:Object;
-    var finString:String;
+    internal var finArray:Array;
+    internal var finBoolean:Boolean;
+    internal var finDate:Date;
+    internal var finFunction:Function;
+    internal var finMath:Math;
+    internal var finNumber:Number;
+    internal var finObject:Object;
+    internal var finString:String;
 
     public static var pubStatArray:Array;
     public static var pubStatBoolean:Boolean;
@@ -77,8 +77,6 @@ package DefaultClass {
     public static var pubStatOverLoadVar:*;
     private static var privStatOverLoadVar:*;
 
-    var pObj:Number = 1;
-
     function DefaultClass() {
     }
 
@@ -96,7 +94,9 @@ package DefaultClass {
     function setDate( d:Date ):* { date = d; }
     function setFunction( f:Function ):* { myFunction = f; }
     function setMath( m:Math ):* { math = m; }
-    function setNumber( n:Number ):* { number = n; }
+    function setNumber( n:Number ):* {
+      number = n;
+    }
     function setObject( o:Object ):* { object = o; }
     function setString( s:String ):* { string = s; }
 
@@ -109,7 +109,6 @@ package DefaultClass {
       o:Object,
       s:String
       ):* {
-
       array = a;
       boolean = b;
       date = d;
@@ -118,7 +117,6 @@ package DefaultClass {
       number = n;
       object = o;
       string = s;
-
     }
 
     public function setPubArray( a:Array ):* { pubArray = a; }
@@ -189,156 +187,149 @@ package DefaultClass {
 
 package DefaultClass {
 
+  interface DefaultIntDef {
+
+    function iGetBoolean() : Boolean
+
+  }
+
+}
+
+package DefaultClass {
+
   import DefaultClass.*;
 
-  public class PubExtDefaultClass extends DefaultClass {
+  final class FinExtDefaultImplDefPub extends DefaultClass implements DefaultIntDef {
 
-    function subGetArray() : Array { return this.getArray(); }
-    function subSetArray(a:Array):* { this.setArray(a); }
+    public function iGetBoolean() : Boolean{return false;}
+    public function iGetPubBoolean(): Boolean {return false;}
 
-    public function pubSubGetArray() : Array { return this.getArray(); }
-    public function pubSubSetArray(a:Array):* { this.setArray(a); }
+    function subGetArray() : Array { return this.getPubArray(); }
+    function subSetArray(a:Array):* { this.setPubArray(a); }
 
-    public function testSubGetSetArray(a:Array) : Array {
+    public function testGetSubArray(a:Array) : Array {
       this.subSetArray(a);
       return this.subGetArray();
     }
 
-    private function privSubGetArray() : Array { return this.getArray(); }
-    private function privSubSetArray(a:Array):* { this.setArray(a); }
+    public function pubSubGetArray() : Array { return this.getPubArray(); }
+    public function pubSubSetArray(a:Array):* { this.setPubArray(a); }
+
+    private function privSubGetArray() : Array { return this.getPubArray(); }
+    private function privSubSetArray(a:Array):* { this.setPubArray(a); }
 
     public function testPrivSubArray(a:Array) : Array {
       this.privSubSetArray(a);
       return this.privSubGetArray();
     }
 
-    final function finSubGetArray() : Array { return this.getArray(); }
-    final function finSubSetArray(a:Array):* { this.setArray(a); }
+    final function finSubGetArray() : Array { return this.getPubArray(); }
+    final function finSubSetArray(a:Array):* { this.setPubArray(a); }
 
-    public function testFinSubArray(a:Array):Array{
+    public function testFinSubArray(a:Array) : Array {
       this.finSubSetArray(a);
       return this.finSubGetArray();
     }
 
-    function subGetDPArray() : Array { return array; }
-    function subSetDPArray(a:Array):* { array = a; }
+    function subGetDPArray() : Array { return pubArray; }
+    function subSetDPArray(a:Array):* { pubArray = a; }
 
-    public function testSubGetSetDPArray(a:Array) : Array {
+    public function testSubGetDPArray(a:Array) : Array {
       this.subSetDPArray(a);
       return this.subGetDPArray();
     }
 
-    public function pubSubGetDPArray() : Array { return this.array; }
-    public function pubSubSetDPArray(a:Array):* { this.array = a; }
+    public function pubSubGetDPArray() : Array { return this.pubArray; }
+    public function pubSubSetDPArray(a:Array):* { this.pubArray = a; }
 
-    private function privSubGetDPArray() : Array { return this.array; }
-    private function privSubSetDPArray(a:Array):* { this.array = a; }
+    public function testPubSubGetDPArray(a:Array):Array {
+      this.pubSubSetDPArray(a);
+      return this.pubSubGetDPArray();
+    }
 
-    public function testPrivSubDPArray(a:Array) : Array {
+    private function privSubGetDPArray() : Array { return this.pubArray; }
+    private function privSubSetDPArray(a:Array):* { this.pubArray = a; }
+
+    public function testPrivSubGetDPArray(a:Array) : Array {
       this.privSubSetDPArray(a);
       return this.privSubGetDPArray();
     }
 
-    final function finSubGetDPArray() : Array { return array; }
-    final function finSubSetDPArray(a:Array):* { array = a; }
-
-    public function testFinSubDPArray(a:Array):Array {
-      this.finSubSetDPArray(a);
-      return this.finSubGetDPArray();
-    }
-
   }
-}
 
-package DefaultClass{
-  import DefaultClass.*;
-  import cherry.test.Assert;
+  var FINEXTDCLASS = new FinExtDefaultImplDefPub();
 
-  var arr = new Array(1,2,3);
+  public function setPubArray( a:Array ):*  { return FINEXTDCLASS.setPubArray( a ); }
+  public function setPubBoolean( a:Boolean ):*  { return FINEXTDCLASS.setPubBoolean( a ); }
+  public function setPubDate( a:Date ):*  { return FINEXTDCLASS.setPubDate( a ); }
+  public function setPubFunction( a:Function ):*  { return FINEXTDCLASS.setPubFunction( a ); }
+  public function setPubNumber( a:Number ):*  { return FINEXTDCLASS.setPubNumber( a ); }
+  public function setPubString( a:String ):*  { return FINEXTDCLASS.setPubString( a ); }
+  public function setPubObject( a:Object ):*  { return FINEXTDCLASS.setPubObject( a ); }
 
+  public function testGetSetBoolean( a:Array ):*  { FINEXTDCLASS.testGetSetBoolean( a ); }
+  public function testPubGetSetBoolean( a:Array ):*  { FINEXTDCLASS.testPubGetSetBoolean( a ); }
 
+  public function testGetSubArray( a:Array ):*  { return FINEXTDCLASS.testGetSubArray( a ); }
+  public function pubSubSetArray( a:Array ):*  { return FINEXTDCLASS.pubSubSetArray( a ); }
+  public function pubSubGetArray():*  { return FINEXTDCLASS.pubSubGetArray(  ); }
 
+  public function testPrivSubArray( a:Array ) : Array  { return FINEXTDCLASS.testPrivSubArray( a ); }
 
+  public function pubSubSetDPArray( a:Array ):* { return FINEXTDCLASS.pubSubSetDPArray(a); }
 
+  public function testSubGetDPArray(a:Array) : Array { return FINEXTDCLASS.testSubGetDPArray(a); }
 
+  public function testPubSubGetDPArray(a:Array) : Array { return FINEXTDCLASS.testPubSubGetDPArray(a); }
 
+  public function testPrivSubGetDPArray(a:Array) : Array { return FINEXTDCLASS.testPrivSubGetDPArray(a); }
 
+  public class accFinExtDefaultImplDefPub{
+    private var obj:FinExtDefaultImplDefPub = new FinExtDefaultImplDefPub();
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-  var child = new PubExtDefaultClass();
-  DefaultClassInner.prototype.fakeProp = 100;
-
-
-  DefaultClassInner.prototype.pObj = 2;
-
-
+    public function acciGetPubBoolean() : Boolean {return obj.iGetPubBoolean();}
+  }
 
 }
 
 package {
   import cherry.test.Assert;
-  var PUBEXTDCLASS:*;
+  import DefaultClass.*;
+  import cherry.test.Assert;
 
   public class Main {
     public function Main() {
-      PUBEXTDCLASS = new PubExtDefaultClass();
-      PUBEXTDCLASS = new PubExtDefaultClass();
+      var obj = new accFinExtDefaultImplDefPub();
+      Assert.eq( "*** public method implemented interface ***", 1, 1 );
+      Assert.eq( "iGetPubBoolean(false)", false, obj.acciGetPubBoolean() );
+      var arr = new Array(1, 2, 3);
+      var date = new Date(0);
+      var func = function():* {};
+      var num = new Number();
+      obj = new Object();
+      var str = new String("test");
+      Assert.eq( "*** Default Methods and Default properites of extended class ***", 1, 1 );
+      Assert.eq( "testGetSubArray(arr)", arr, testGetSubArray(arr) );
+      arr = new Array(1, 2, 3);
+      date = new Date(0);
+      func = function():* {}
+      num = new Number();
+      obj = new Object();
+      str = new String("test");
+      var EXTDCLASS = new DefaultClass();
       Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.subSetArray(arr), PUBEXTDCLASS.subGetArray()", arr, PUBEXTDCLASS.testSubGetSetArray(arr) );
-      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "testGetSubArray(arr)", arr, testGetSubArray(arr) );
       Assert.eq( "*** Access default method from public method of sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.pubSubSetArray(arr), PUBEXTDCLASS.pubSubGetArray()", arr, (PUBEXTDCLASS.pubSubSetArray(arr), PUBEXTDCLASS.pubSubGetArray()) );
-      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "pubSubSetArray(arr), pubSubGetArray()", arr, (pubSubSetArray(arr), pubSubGetArray()) );
       Assert.eq( "*** Access default method from private method of sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.testPrivSubArray(arr)", arr, PUBEXTDCLASS.testPrivSubArray(arr) );
-      PUBEXTDCLASS = new PubExtDefaultClass();
-      Assert.eq( "*** Access default method from default method of sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.finSubSetArray(arr), PUBEXTDCLASS.finSubGetArray()", arr, PUBEXTDCLASS.testFinSubArray(arr) );
-      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "testPrivSubArray(arr)", arr, testPrivSubArray(arr) );
       Assert.eq( "*** Access default property from outside the class ***", 1, 1 );
-      PUBEXTDCLASS = new PubExtDefaultClass();
       Assert.eq( "*** Access default property from method in sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.subSetDPArray(arr), PUBEXTDCLASS.subGetDPArray()", arr, PUBEXTDCLASS.testSubGetSetDPArray(arr) );
-      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "testSubGetDPArray(arr)", arr, testSubGetDPArray(arr) );
       Assert.eq( "*** Access default property from public method in sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.pubSubSetDPArray(arr), PUBEXTDCLASS.pubSubGetDPArray()", arr, (PUBEXTDCLASS.pubSubSetDPArray(arr), PUBEXTDCLASS.pubSubGetDPArray()) );
-      PUBEXTDCLASS = new PubExtDefaultClass();
+      Assert.eq( "testPubSubGetDPArray(arr)", arr, testPubSubGetDPArray(arr) );
       Assert.eq( "*** Access default property from private method in sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.privSubSetDPArray(arr), PUBEXTDCLASS.privSubGetDPArray()", arr, PUBEXTDCLASS.testPrivSubDPArray(arr) );
-      PUBEXTDCLASS = new PubExtDefaultClass();
-      Assert.eq( "*** Access default property from final method in sub class ***", 1, 1 );
-      Assert.eq( "PUBEXTDCLASS.finSubSetDPArray(arr), PUBEXTDCLASS.finSubGetDPArray()", arr, PUBEXTDCLASS.testFinSubDPArray(arr) );
-      
-      child = new PubExtDefaultClass();
-      
+      Assert.eq( "testPrivSubGetDPArray(arr)", arr, testPrivSubGetDPArray(arr) );
     }
   }
 }

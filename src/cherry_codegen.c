@@ -209,6 +209,7 @@ typedef struct Codegen {
   int reflect_get_fn;
   int reflect_set_fn;
   int reflect_names_fn;
+  int reflect_all_fn;
 } Codegen;
 
 static int cg_stmt(Codegen *cg, Node *n);
@@ -374,6 +375,7 @@ static int cg_add_local(Codegen *cg, String name, unsigned char wtype, int is_re
 }
 
 static unsigned char cg_var_wtype(Node *d) {
+  if (d->stype && !d->as.vardecl.type.size) { return wasm_type_of((Type*) d->stype); }
   if (d->as.vardecl.type.size) { return wasm_type_from_name(d->as.vardecl.type); }
   if (d->as.vardecl.init && d->as.vardecl.init->stype) {
     return wasm_type_of((Type*) d->as.vardecl.init->stype);
@@ -1328,9 +1330,29 @@ static void cg_concat(Codegen *cg) {
   cg_note(cg, &t_string);
 }
 
+/* a op b on two untyped values, both boxed on the stack: the lib decides at run time (text for +, numbers otherwise). */
+static unsigned char cg_dyn_arith(Codegen *cg, TokenType op) {
+  static const TokenType ops[] = { TOK_SUB, TOK_MUL, TOK_DIV, TOK_MOD, TOK_AND, TOK_OR, TOK_XOR, TOK_SHL, TOK_SHR, TOK_USHR };
+  int k;
+  if (op == TOK_ADD) {
+    cg_call(cg, cg_func_index(cg, NULL, GetStr("__dynAdd")));
+  } else {
+    for (k = 0; k < 9 && ops[k] != op; k++) {}
+    cg_f64(cg, k);
+    cg_call(cg, cg_func_index(cg, NULL, GetStr("__dynOp")));
+  }
+  cg_note(cg, &t_any);
+  cg_exc_check(cg);
+  return WASM_I32;
+}
+
 static unsigned char cg_combine(Codegen *cg, Type *target, Type *vtype, TokenType bop,
     unsigned char wt, int compound) {
   if (!compound) { return cg_coerce_to(cg, vtype, target); }
+  if (target && target->kind == TYPE_ANY) {
+    if (vtype && vtype->kind != TYPE_ANY) { cg_coerce_to(cg, vtype, &t_any); }
+    return cg_dyn_arith(cg, bop);
+  }
   if (target && target->kind == TYPE_STRING && bop == TOK_ADD) {
     cg_to_string(cg, vtype, wt);
     cg_concat(cg);
@@ -1779,6 +1801,42 @@ static int cb_hoist(Node *n, void *ud) {
   return 1;
 }
 
+static unsigned char cg_sig_key(Method *m, unsigned char *params) {
+  NodeList *ps = &m->decl->as.function.params;
+  int i;
+  for (i = 0; i < ps->count && i < 15; i++) { params[i] = wasm_type_from_name(ps->items[i]->as.param.type); }
+  params[i] = 0xFF;
+  return m->decl->as.function.rettype.size && !string_equal_cstr(m->decl->as.function.rettype, "void")
+    ? wasm_type_from_name(m->decl->as.function.rettype) : 0;
+}
+
+/* Whether the classes that have a method of this name do not agree on its vtable slot and signature: a call on an
+** untyped value can then not go through one slot, it looks the method up by name at run time. */
+static int cg_method_name_ambiguous(Codegen *cg, String name) {
+  Method *first = NULL;
+  unsigned char fp[16], op[16], fr = 0;
+  int k;
+  if (string_equal_cstr(name, "toString")) { return 0; }
+  for (k = 0; k < cg->nfuncs; k++) {
+    Type *o = cg->funcs[k].owner;
+    Method *m;
+    if (!o || !o->info || o->info->is_interface || (cg->funcs[k].decl->as.function.flags & (MOD_STATIC | MOD_GET | MOD_SET))) { continue; }
+    if (!string_equal(cg->funcs[k].name, name)) { continue; }
+    m = class_find_method(o, name);
+    if (!m || !m->decl || m->owner != o) { continue; }
+    if (!first) { first = m; fr = cg_sig_key(m, fp); continue; }
+    if (m->slot != first->slot || cg_sig_key(m, op) != fr || memcmp(fp, op, sizeof fp) != 0) { return 1; }
+  }
+  return 0;
+}
+
+/* Methods that an untyped value hands out as function values: those whose name cannot be called through a vtable slot. */
+static int cg_reflects_method(Codegen *cg, Type *owner, Method *m) {
+  if (!m->decl || (m->flags & (MOD_STATIC | MOD_GET | MOD_SET | MOD_PRIVATE | MOD_PROTECTED)) || m->decl->as.function.body == NULL) { return 0; }
+  if (string_equal(m->name, owner->name) || string_equal_cstr(m->name, "toString")) { return 0; }
+  return cg_method_name_ambiguous(cg, m->name);
+}
+
 /* Does this call go through a function value instead of a declared function? */
 static int cg_is_closure_call(Codegen *cg, Node *n) {
   Node *callee = n->as.call.callee;
@@ -1803,7 +1861,8 @@ static int cg_is_closure_call(Codegen *cg, Node *n) {
         int k;
         for (k = 0; k < cg->nfuncs; k++) {
           Type *o = cg->funcs[k].owner;
-          if (o && o->info && !o->info->is_interface && string_equal(cg->funcs[k].name, callee->as.member.name)) { return 0; }
+          if (o && o->info && !o->info->is_interface && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) &&
+              string_equal(cg->funcs[k].name, callee->as.member.name)) { return cg_method_name_ambiguous(cg, callee->as.member.name); }
         }
         return 1;
       }
@@ -2641,6 +2700,16 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           return WASM_I32;
         }
       }
+      if (n->as.binary.op == TOK_ADD && ((n->as.binary.left->stype && ((Type*) n->as.binary.left->stype)->kind == TYPE_ANY) ||
+          (n->as.binary.right->stype && ((Type*) n->as.binary.right->stype)->kind == TYPE_ANY))) {
+        Type *lt0 = (Type*) n->as.binary.left->stype;
+        Type *rt0 = (Type*) n->as.binary.right->stype;
+        cg_expr(cg, n->as.binary.left);
+        if (lt0->kind != TYPE_ANY) { cg_coerce_to(cg, lt0, &t_any); }
+        cg_expr(cg, n->as.binary.right);
+        if (rt0->kind != TYPE_ANY) { cg_coerce_to(cg, rt0, &t_any); }
+        return cg_dyn_arith(cg, TOK_ADD);
+      }
       {
         /* Arithmetic and comparison work on numbers: untyped values are unboxed and strings parsed. */
         Type *lty = (Type*) n->as.binary.left->stype;
@@ -2692,6 +2761,10 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       asg.as.assign.target = n->as.unary.operand;
       asg.as.assign.value = &one;
       wt = cg_expr(cg, &asg);
+      if (n->as.unary.operand->stype && ((Type*) n->as.unary.operand->stype)->kind == TYPE_ANY) {
+        cg_call(cg, cg->import_unbox_f64);
+        wt = WASM_F64;
+      }
       if (!n->as.unary.prefix) {
         cg_convert(cg, wt, WASM_F64);
         cg_f64(cg, 1);
@@ -2906,9 +2979,11 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       }
       if (callee->type == NODE_IDENT && (string_equal_cstr(callee->as.ident.name, "__reflect_get") ||
           string_equal_cstr(callee->as.ident.name, "__reflect_set") ||
-          string_equal_cstr(callee->as.ident.name, "__reflect_names"))) {
+          string_equal_cstr(callee->as.ident.name, "__reflect_names") ||
+          string_equal_cstr(callee->as.ident.name, "__reflect_all"))) {
         int which = string_equal_cstr(callee->as.ident.name, "__reflect_get") ? 0
-          : (string_equal_cstr(callee->as.ident.name, "__reflect_set") ? 1 : 2);
+          : (string_equal_cstr(callee->as.ident.name, "__reflect_set") ? 1 :
+            (string_equal_cstr(callee->as.ident.name, "__reflect_names") ? 2 : 3));
         int ai;
         for (ai = 0; ai < n->as.call.args.count; ai++) {
           Node *a = n->as.call.args.items[ai];
@@ -2917,7 +2992,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           if (ai == 0 && at && at->kind != TYPE_ANY && !is_ref_type(at)) { cg_coerce_to(cg, at, &t_any); }
           if (ai == 2 && at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
         }
-        cg_call(cg, which == 0 ? cg->reflect_get_fn : (which == 1 ? cg->reflect_set_fn : cg->reflect_names_fn));
+        cg_call(cg, which == 0 ? cg->reflect_get_fn : (which == 1 ? cg->reflect_set_fn : (which == 2 ? cg->reflect_names_fn : cg->reflect_all_fn)));
         if (which == 1) { cg_i32(cg, 0); }
         return WASM_I32;
       }
@@ -4339,10 +4414,12 @@ static void cg_walk(Codegen *cg, Node *n) {
         f->flags = n->as.var.flags | MOD_STATIC;
         f->init = d->as.vardecl.init;
         f->global_index = -1;
-        if ((n->as.var.flags & MOD_CONST) && d->as.vardecl.init && d->as.vardecl.init->type == NODE_NUMBER) {
+        if ((n->as.var.flags & MOD_CONST) && d->as.vardecl.init && d->stype && ((Type*) d->stype)->kind != TYPE_ANY &&
+            d->as.vardecl.init->type == NODE_NUMBER) {
           f->has_const = 1;
           f->const_value = d->as.vardecl.init->as.number.value;
-        } else if ((n->as.var.flags & MOD_CONST) && d->as.vardecl.init && d->as.vardecl.init->type == NODE_BOOL) {
+        } else if ((n->as.var.flags & MOD_CONST) && d->as.vardecl.init && d->stype && ((Type*) d->stype)->kind != TYPE_ANY &&
+                 d->as.vardecl.init->type == NODE_BOOL) {
           f->has_const = 1;
           f->const_value = d->as.vardecl.init->as.bool_.value ? 1 : 0;
         } else {
@@ -4540,6 +4617,8 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     }
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
     cg.reflect_names_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
+    cg.reflect_all_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     cg.init_statics = -1;
     if (cg.nstatics > 0) {
       wasm_add_func(&cg.wasm, cg_sig(&cg, NULL, 0, 0, 0), NULL);
@@ -4602,8 +4681,8 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       /* Reflection over public instance fields: get/set by name and the list of names. */
       Type *seen[256];
       int nseen = 0, k, j, mode;
-      for (mode = 0; mode < 3; mode++) {
-        int fn = mode == 0 ? cg.reflect_get_fn : (mode == 1 ? cg.reflect_set_fn : cg.reflect_names_fn);
+      for (mode = 0; mode < 4; mode++) {
+        int fn = mode == 0 ? cg.reflect_get_fn : (mode == 1 ? cg.reflect_set_fn : (mode == 2 ? cg.reflect_names_fn : cg.reflect_all_fn));
         cg_begin_function(&cg, fn, mode == 0 ? 2 : (mode == 1 ? 3 : 1));
         cg.cur_ret = NULL;
         cg.cur_has_result = mode != 1;
@@ -4621,8 +4700,11 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
           for (c = o; c; c = c->info ? c->info->super : NULL) {
             for (j = 0; j < c->info->field_count; j++) {
               Field *f = &c->info->fields[j];
-              if ((f->flags & MOD_STATIC) || !(f->flags & MOD_PUBLIC) || f->has_const) { continue; }
+              if ((f->flags & MOD_STATIC) || (f->flags & (MOD_PRIVATE | MOD_PROTECTED)) || f->has_const) { continue; }
               any = 1;
+            }
+            for (j = 0; j < c->info->method_count; j++) {
+              if (cg_reflects_method(&cg, c, &c->info->methods[j])) { any = 1; }
             }
           }
           if (!any) { continue; }
@@ -4631,14 +4713,14 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
           cg_i32(&cg, o->info->id);
           cg_op(&cg, 0x46);
           cg_if_begin(&cg);
-          if (mode == 2) {
+          if (mode >= 2) {
             String names = GetStr("");
             Type *cc;
             int first = 1;
             for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
               for (j = 0; j < cc->info->field_count; j++) {
                 Field *f = &cc->info->fields[j];
-                if ((f->flags & MOD_STATIC) || !(f->flags & MOD_PUBLIC) || f->has_const) { continue; }
+                if ((f->flags & MOD_STATIC) || f->has_const || (mode == 2 ? !(f->flags & MOD_PUBLIC) : (f->flags & (MOD_PRIVATE | MOD_PROTECTED)))) { continue; }
                 if (!first) { names = string_concat(names, GetStr(",")); }
                 names = string_concat(names, f->name);
                 first = 0;
@@ -4647,7 +4729,8 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
             for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
               for (j = 0; j < cc->info->method_count; j++) {
                 Method *am = &cc->info->methods[j];
-                if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) || !(am->flags & MOD_PUBLIC)) { continue; }
+                if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) ||
+                    (mode == 2 ? !(am->flags & MOD_PUBLIC) : (am->flags & (MOD_PRIVATE | MOD_PROTECTED)))) { continue; }
                 if (!first) { names = string_concat(names, GetStr(",")); }
                 names = string_concat(names, am->name);
                 first = 0;
@@ -4660,7 +4743,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
             for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
               for (j = 0; j < cc->info->method_count; j++) {
                 Method *am = &cc->info->methods[j];
-                if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) || !(am->flags & MOD_PUBLIC) || am->func_index < 0) { continue; }
+                if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) || (am->flags & (MOD_PRIVATE | MOD_PROTECTED)) || am->func_index < 0) { continue; }
                 if ((mode == 0) != ((am->flags & MOD_GET) != 0)) { continue; }
                 cg_get(&cg, 1);
                 cg_i32(&cg, cg_string(&cg, am->name));
@@ -4681,10 +4764,28 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
                 cg_block_end(&cg);
               }
             }
+            if (mode == 0) {
+              for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
+                for (j = 0; j < cc->info->method_count; j++) {
+                  Method *am = &cc->info->methods[j];
+                  int fi;
+                  if (!cg_reflects_method(&cg, cc, am)) { continue; }
+                  fi = cg_func_index(&cg, cc, am->name);
+                  if (fi < 0) { continue; }
+                  cg_get(&cg, 1);
+                  cg_i32(&cg, cg_string(&cg, am->name));
+                  cg_call(&cg, cg.import_str_eq);
+                  cg_if_begin(&cg);
+                  cg_thunk_value(&cg, fi, cc, am->decl, 0);
+                  cg_op(&cg, 0x0F);
+                  cg_block_end(&cg);
+                }
+              }
+            }
             for (cc = o; cc; cc = cc->info ? cc->info->super : NULL) {
               for (j = 0; j < cc->info->field_count; j++) {
                 Field *f = &cc->info->fields[j];
-                if ((f->flags & MOD_STATIC) || !(f->flags & MOD_PUBLIC) || f->has_const) { continue; }
+                if ((f->flags & MOD_STATIC) || (f->flags & (MOD_PRIVATE | MOD_PROTECTED)) || f->has_const) { continue; }
                 cg_get(&cg, 1);
                 cg_i32(&cg, cg_string(&cg, f->name));
                 cg_call(&cg, cg.import_str_eq);
@@ -4709,7 +4810,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
           cg_block_end(&cg);
         }
         if (mode == 0) { cg_i32(&cg, 0); cg_op(&cg, 0x0F); }
-        else if (mode == 2) { cg_i32(&cg, cg_string(&cg, GetStr(""))); cg_op(&cg, 0x0F); }
+        else if (mode >= 2) { cg_i32(&cg, cg_string(&cg, GetStr(""))); cg_op(&cg, 0x0F); }
       }
     }
     {
