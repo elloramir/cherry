@@ -207,6 +207,22 @@ static int package_declared(Loader *L, String pkg, int lib_only) {
   return 0;
 }
 
+static int declared_lib(Loader *L, String pkg, String name) {
+  NodeList *items = &L->master->as.program.body;
+  int i, j;
+  for (i = 0; i < items->count; i++) {
+    Node *n = items->items[i];
+    if (!n->is_lib) { continue; }
+    if (n->type == NODE_PACKAGE) {
+      NodeList *st;
+      if (!string_equal(n->as.package.name, pkg) || !n->as.package.body) { continue; }
+      st = &n->as.package.body->as.block.stmts;
+      for (j = 0; j < st->count; j++) { if (is_decl_of(st->items[j], name)) { return 1; } }
+    } else if (pkg.size == 0 && is_decl_of(n, name)) { return 1; }
+  }
+  return 0;
+}
+
 static void path_of(char *out, size_t n, const char *root, String pkg, const char *tail) {
   size_t len = (size_t) snprintf(out, n, "%s/", root), i;
   if (len >= n) { len = n - 1; }
@@ -241,6 +257,13 @@ static void list_free(char **names, int n) {
   int i;
   for (i = 0; i < n; i++) { free(names[i]); }
   free(names);
+}
+
+static int list_dir_exists(const char *dir) {
+  DIR *d = opendir(dir);
+  if (!d) { return 0; }
+  closedir(d);
+  return 1;
 }
 
 static void import_error(Loader *L, Node *n, String name, String pkg, String cls) {
@@ -320,30 +343,54 @@ static void scan_imports(Loader *L) {
   }
 }
 
+static int load_dir_siblings(Loader *L, const char *dir, String pkg, int warn) {
+  char **names;
+  int cnt = list_dir(dir, &names), i, n = 0;
+  if (cnt < 0) { return 0; }
+  for (i = 0; i < cnt; i++) {
+    char file[4096], base[512];
+    size_t len = strlen(names[i]) - 3;
+    char *real;
+    memcpy(base, names[i], len);
+    base[len] = '\0';
+    snprintf(file, sizeof file, "%s/%s", dir, names[i]);
+    real = path_real(file);
+    if (path_loaded(L, real)) { free(real); continue; }
+    if (!idents_has(L, base)) { free(real); continue; }
+    if (declared(L, pkg, string_from_cstr(base))) {
+      if (warn && declared_lib(L, pkg, string_from_cstr(base))) {
+        fprintf(stderr, "%s/%s: warning: ignored: the standard library already defines %s\n", dir, names[i], base);
+      }
+      free(real);
+      continue;
+    }
+    if (!load_file(L, file)) { L->errors++; free(real); break; }
+    n++;
+    free(real);
+  }
+  list_free(names, cnt);
+  return n;
+}
+
 /* Loads, from the folder of the entry file, each file named by an identifier of the program. */
 static void load_siblings(Loader *L) {
   int again = 1;
   while (again && !L->errors) {
-    char **names;
-    int cnt = list_dir(L->roots[0], &names), i;
+    NodeList *items = &L->master->as.program.body;
+    int i, n = 0;
     again = 0;
-    for (i = 0; i < cnt; i++) {
-      char file[4096], base[512];
-      size_t len = strlen(names[i]) - 3;
-      char *real;
-      int seen;
-      memcpy(base, names[i], len);
-      base[len] = '\0';
-      snprintf(file, sizeof file, "%s/%s", L->roots[0], names[i]);
-      real = path_real(file);
-      seen = path_loaded(L, real);
-      free(real);
-      if (seen || !idents_has(L, base)) { continue; }
-      if (declared(L, GetStr(""), string_from_cstr(base))) { continue; }
-      if (!load_file(L, file)) { L->errors++; break; }
-      again = 1;
+    n += load_dir_siblings(L, L->roots[0], GetStr(""), 1);
+    for (i = 0; i < items->count; i++) {
+      Node *p = items->items[i];
+      char dir[2048];
+      int r;
+      if (p->type != NODE_PACKAGE || p->is_lib || p->as.package.name.size == 0) { continue; }
+      for (r = 0; r < L->nroots; r++) {
+        path_of(dir, sizeof dir, L->roots[r], p->as.package.name, "");
+        if (list_dir_exists(dir)) { n += load_dir_siblings(L, dir, p->as.package.name, 0); break; }
+      }
     }
-    if (cnt >= 0) { list_free(names, cnt); }
+    if (n) { again = 1; }
     scan_imports(L);
   }
 }
