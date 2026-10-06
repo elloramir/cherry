@@ -23,7 +23,7 @@
 /* The cherry command line: the only entry point of the project.
 **
 **   cherry build  game.as [--target=wasm|desktop|web] [-o out]
-**   cherry run    game.as | game.wasm
+**   cherry run    game.as | game.wasm | folder [-I dirs]
 **   cherry check  game.as
 **   cherry ast    game.as
 **   cherry tokens game.as
@@ -35,6 +35,7 @@
 
 #define _POSIX_C_SOURCE 200809L
 
+#include <sys/stat.h>
 #include "cherry_compiler.c"
 
 #include "runtime/desktop/desktop.c"
@@ -87,9 +88,9 @@ static void fail_msg(const char *fmt, const char *arg) {
 }
 
 static const struct { const char *name; const char *args; const char *help; } command_table[] = {
-  { "build",  "<file.as>",         "compile a program to wasm, or to an executable with --target" },
-  { "run",    "<file.as|.wasm>",   "compile if needed and run in the desktop runtime" },
-  { "check",  "<file.as>",         "compile without writing anything" },
+  { "build",  "<file.as|folder>",  "compile a program to wasm, or to an executable with --target" },
+  { "run",    "<file.as|.wasm|folder>", "compile if needed and run in the desktop runtime" },
+  { "check",  "<file.as|folder>",  "compile without writing anything" },
   { "ast",    "<file.as>",         "print the syntax tree of the program" },
   { "tokens", "<file.as>",         "print the tokens of the program" },
   { "doc",    "<dir|file.as>...",  "generate the API reference (Markdown) from doc comments" },
@@ -99,6 +100,7 @@ static const struct { const char *name; const char *args; const char *help; } co
 static const struct { const char *flags; const char *help; } option_table[] = {
   { "-o, --output <file>",   "output file (build: the module or executable; doc: the directory)" },
   { "-t, --target <name>",   "build target: wasm (default), desktop or web" },
+  { "-I, --include <dirs>",  "folder programs: more folders to search for imports (a:b:c); a folder program is <folder>/Main.as plus the files it imports" },
   { "    --with-lib",        "ast, tokens: include the builtin library" },
   { "    --time",            "print how long each phase takes" },
   { "    --stats",           "print the size of the produced module" },
@@ -177,6 +179,11 @@ static void default_output(char *out, size_t n, const char *input, const char *e
   if (ext[0]) { strncat(out, ext, n - strlen(out) - 1); }
 }
 
+static int is_folder(const char *path) {
+  struct stat st;
+  return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
 static double now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -186,6 +193,9 @@ static double now_ms(void) {
 typedef struct Options {
   TargetKind target;
   const char *output;
+  const char *incs;
+  int folder;
+  const char *dir;
   int with_lib;
   int time;
   int stats;
@@ -195,7 +205,7 @@ typedef struct Options {
 static int frontend(Arena *arena, Node **root, const char *input, const Options *opt) {
   int errors = 0;
   double t0 = now_ms();
-  cherry_frontend(arena, root, input, &errors);
+  cherry_frontend(arena, root, input, opt->folder, opt->incs, &errors);
   if (errors) {
     fprintf(stderr, "%s%s%d error(s)%s\n", C_BOLD, C_RED, errors, C_RESET);
     return 0;
@@ -298,13 +308,13 @@ static int cmd_build(const char *input, const Options *opt) {
   switch (opt->target) {
     case TARGET_WASM:
       if (opt->output) { snprintf(out, sizeof out, "%s", opt->output); }
-      else { default_output(out, sizeof out, input, ".wasm"); }
+      else { default_output(out, sizeof out, opt->folder ? opt->dir : input, ".wasm"); }
       ok = writefile(out, wasm, size);
       if (!ok) { fail_msg("could not write '%s'", out); }
       break;
     case TARGET_DESKTOP:
       if (opt->output) { snprintf(out, sizeof out, "%s", opt->output); }
-      else { default_output(out, sizeof out, input, ""); }
+      else { default_output(out, sizeof out, opt->folder ? opt->dir : input, ""); }
       ok = embed_write(out, wasm, size);
       break;
     case TARGET_WEB:
@@ -351,6 +361,7 @@ int main(int argc, char **argv) {
   }
   arg_option(&ap, "--output", 'o', 1, "");
   arg_option(&ap, "--target", 't', 1, "");
+  arg_option(&ap, "--include", 'I', 1, "");
   arg_option(&ap, "--with-lib", 0, 0, "");
   arg_option(&ap, "--time", 0, 0, "");
   arg_option(&ap, "--stats", 0, 0, "");
@@ -376,6 +387,7 @@ int main(int argc, char **argv) {
   memset(&opt, 0, sizeof opt);
   opt.target = TARGET_WASM;
   opt.output = arg_value(&ap, "--output");
+  opt.incs = arg_value(&ap, "--include");
   opt.with_lib = arg_flag(&ap, "--with-lib");
   opt.time = arg_flag(&ap, "--time");
   opt.stats = arg_flag(&ap, "--stats");
@@ -393,6 +405,28 @@ int main(int argc, char **argv) {
 
   if (!input) {
     arg_usage(&ap);
+    return EXIT_FAILURE;
+  }
+
+  if (is_folder(input)) {
+    static char entry[CHERRY_PATHMAX], dir[CHERRY_PATHMAX];
+    size_t n = strlen(input);
+    snprintf(dir, sizeof dir, "%s", input);
+    while (n > 1 && dir[n - 1] == '/') { dir[--n] = '\0'; }
+    if (strcmp(dir, ".") == 0 || strcmp(dir, "..") == 0) {
+      char *real = realpath(dir, NULL);
+      if (real) { snprintf(dir, sizeof dir, "%s", real); free(real); }
+    }
+    snprintf(entry, sizeof entry, "%s/Main.as", dir);
+    if (access(entry, R_OK) != 0) {
+      fprintf(stderr, "%s: error: no Main.as in this folder\n", input);
+      return EXIT_FAILURE;
+    }
+    opt.folder = 1;
+    opt.dir = dir;
+    input = entry;
+  } else if (opt.incs) {
+    fail_msg("%s", "-I needs a folder program: cherry run <folder> -I <dirs>");
     return EXIT_FAILURE;
   }
 

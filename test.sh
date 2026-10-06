@@ -40,5 +40,32 @@ for f in $(find tests/as3 tests/cherry/run tests/cherry/programs tests/cherry/er
   passed=$((passed + 1))
 done
 
+for d in $(ls -d tests/cherry/projects/*/ | sort); do
+  name=${d#tests/}
+  want=$(sed -n 's|^// error: ||p' "$d/Main.as")
+  if [ -n "$want" ]; then
+    if "$CHERRY" -q "$d" -o "$OUT/t.wasm" 2>"$OUT/err"; then
+      echo "FAIL(compile) $name (should be rejected)"; fail=1; continue
+    fi
+    if ! grep -qF -- "$want" "$OUT/err"; then echo "FAIL(message) $name: $want"; cat "$OUT/err"; fail=1; continue; fi
+    passed=$((passed + 1))
+    continue
+  fi
+  if ! "$CHERRY" -q "$d" -o "$OUT/t.wasm" 2>"$OUT/err"; then
+    echo "FAIL(compile) $name"; cat "$OUT/err"; fail=1; continue
+  fi
+  if ! "$CHERRY" "$OUT/t.wasm" >"$OUT/out" 2>"$OUT/err"; then
+    echo "FAIL(run) $name"; cat "$OUT/err"; fail=1; continue
+  fi
+  passed=$((passed + 1))
+done
+
+f=tests/cherry/projects/imports_basic/Main.as
+if "$CHERRY" -q "$f" -o "$OUT/t.wasm" 2>"$OUT/err" || ! grep -qF "to import local files run the program as a folder" "$OUT/err"; then
+  echo "FAIL(message) $f run as a single file"; cat "$OUT/err"; fail=1
+else
+  passed=$((passed + 1))
+fi
+
 echo "$passed passed"
 exit $fail
