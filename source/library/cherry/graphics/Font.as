@@ -21,6 +21,7 @@
 */
 
 package cherry.graphics {
+  import cherry.graphics.image.Image;
   import cherry.collections.Dictionary;
   import cherry.fs.FS;
   import cherry.fs.Path;
@@ -59,7 +60,7 @@ package cherry.graphics {
     /** The default font: DejaVu Sans, anti-aliased, ASCII and Latin-1. */
     public static function standard():Font {
       if (shared == null) {
-        var f:Font = new Font(Image.decodePng(base64(DefaultFont.atlas())), DefaultFont.SIZE, DefaultFont.LINE, DefaultFont.BASE);
+        var f:Font = new Font(Image.decode(base64(DefaultFont.atlas())), DefaultFont.SIZE, DefaultFont.LINE, DefaultFont.BASE);
         var g:Array = DefaultFont.glyphs().split(" ");
         var i:int = 0;
         while (i < g.length) {

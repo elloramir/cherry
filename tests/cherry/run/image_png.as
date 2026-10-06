@@ -1,6 +1,7 @@
 package {
   import cherry.fs.FS;
-  import cherry.graphics.Image;
+  import cherry.graphics.image.Image;
+  import cherry.graphics.image.Png;
   import cherry.test.Assert;
 
   public class Main {
@@ -64,7 +65,7 @@ package {
       }
       Assert.eq("filtered rows decode", 0, bad);
 
-      Assert.throws("not a png", "Error: not a PNG file", function():void { Image.decodePng(new ByteArray()); });
+      Assert.throws("not a png", "Error: not a PNG file", function():void { Png.decode(new ByteArray()); });
       Assert.throws("missing file", "IOError", function():void { Image.load(d + "missing.png"); });
     }
   }

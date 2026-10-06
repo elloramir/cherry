@@ -21,6 +21,7 @@
 */
 
 package cherry.graphics.gpu {
+  import cherry.graphics.image.Image;
   /** Image stored on the GPU. */
   public class Texture {
     private var device:GPU;
