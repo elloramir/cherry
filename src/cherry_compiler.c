@@ -102,6 +102,7 @@ typedef struct Loader {
   int cur;
   int local;
   int errors;
+  int hint;
 } Loader;
 
 static void idents_add(Loader *L, const char *s, int n) {
@@ -170,6 +171,12 @@ static int is_decl_of(Node *st, String name) {
     case NODE_CLASS: return string_equal(st->as.class_.name, name);
     case NODE_INTERFACE: return string_equal(st->as.interface_.name, name);
     case NODE_FUNCTION: return string_equal(st->as.function.name, name);
+    case NODE_VAR: {
+      int k;
+      for (k = 0; k < st->as.var.decls.count; k++) { if (string_equal(st->as.var.decls.items[k]->as.vardecl.name, name)) { return 1; } }
+      return 0;
+    }
+    case NODE_NAMESPACE: return string_equal(st->as.import.name, name);
     default: return 0;
   }
 }
@@ -202,6 +209,7 @@ static int package_declared(Loader *L, String pkg, int lib_only) {
 
 static void path_of(char *out, size_t n, const char *root, String pkg, const char *tail) {
   size_t len = (size_t) snprintf(out, n, "%s/", root), i;
+  if (len >= n) { len = n - 1; }
   for (i = 0; i < pkg.size && len + 2 < n; i++) { out[len++] = pkg.c_str[i] == '.' ? '/' : pkg.c_str[i]; }
   out[len] = '\0';
   strncat(out, tail, n - len - 1);
@@ -241,9 +249,7 @@ static void import_error(Loader *L, Node *n, String name, String pkg, String cls
   size_t len = 0;
   path_of(rel, sizeof rel, "", pkg, "");
   if (!L->local) {
-    fprintf(stderr, "%s:%d: error: import %s: file %s%s%s.as not found; to import local files run the program as a folder: cherry run <folder>\n",
-      file_of(L, L->cur), n->line, name.c_str, rel + 1, rel[1] ? "/" : "", cls.c_str);
-    L->errors++;
+    L->hint = 1;
     return;
   }
   for (i = 0; i < L->nroots; i++) {
@@ -271,14 +277,17 @@ static void import_one(Loader *L, Node *n) {
       int cnt, j;
       path_of(path, sizeof path, L->roots[i], pkg, "");
       cnt = list_dir(path, &names);
-      if (cnt < 0) { continue; }
-      for (j = 0; j < cnt; j++) {
-        char file[4096];
-        snprintf(file, sizeof file, "%s/%s", path, names[j]);
-        if (!load_file(L, file)) { L->errors++; break; }
+      if (cnt >= 0) {
+        for (j = 0; j < cnt; j++) {
+          char file[4096];
+          snprintf(file, sizeof file, "%s/%s", path, names[j]);
+          if (!load_file(L, file)) { L->errors++; break; }
+        }
+        list_free(names, cnt);
+        return;
       }
-      list_free(names, cnt);
     }
+    if (!package_declared(L, pkg, 0)) { import_error(L, n, name, pkg, cls); }
     return;
   }
   if (declared(L, pkg, cls)) { return; }
@@ -298,6 +307,7 @@ static void import_one(Loader *L, Node *n) {
 }
 
 static int import_visit(Node *n, void *ud) {
+  if (((Loader*) ud)->local && ((Loader*) ud)->errors) { return 1; }
   if (n->type == NODE_IMPORT) { import_one((Loader*) ud, n); return 1; }
   return n->type == NODE_FUNCTION;
 }
@@ -377,4 +387,5 @@ static void cherry_frontend(Arena *arena, Node **root, const char *input, int fo
   else { scan_imports(&L); }
   if (L.errors && folder) { *errors = L.errors; return; }
   *errors = L.errors + sema_run(arena, *root, input);
+  if (!folder && L.hint && *errors) { fprintf(stderr, "%s: note: to import local files run the program as a folder: cherry run <folder>\n", input); }
 }
