@@ -10,6 +10,7 @@ nav_order: 8
 |---|---|---|
 | [Bmp](#bmp) | class | Decodes a BMP file into an RGBA Image. |
 | [Image](#image) | class | A picture in memory: `width` x `height` pixels as RGBA bytes (`data`). |
+| [Jpeg](#jpeg) | class | Reads JPEG pictures. |
 | [Png](#png) | class |  |
 | [Qoi](#qoi) | class | QOI encoder and decoder (Quite OK Image format). |
 | [Tga](#tga) | class | Reads and writes Targa (.tga) pictures. |
@@ -104,7 +105,7 @@ Frees the pixels.
 public static function decode(src:ByteArray):Image
 ```
 
-Decodes PNG, QOI, BMP or TGA data, told apart by their first bytes (TGA has no signature, so it is what
+Decodes PNG, JPEG, QOI, BMP or TGA data (JPEG: baseline only), told apart by their first bytes (TGA has no signature, so it is what
 remains). Throws an Error that says what is wrong or unsupported.
 
 #### Image.encode
@@ -114,6 +115,31 @@ public function encode(format:String):ByteArray
 ```
 
 The file bytes of the image in `format`: "png", "qoi", "bmp" or "tga" (any case).
+
+## Jpeg
+
+```as
+public class Jpeg
+```
+
+Reads JPEG pictures.
+
+### Methods
+
+#### Jpeg.decode
+
+```as
+public static function decode(src:ByteArray):Image
+```
+
+Decodes a baseline or extended sequential JPEG: Huffman coded, 8 bits, gray or YCbCr, any chroma subsampling,
+restart intervals. Chroma is upsampled like libjpeg does (triangle filter for 2x, replication otherwise). Throws an Error that says what is wrong or unsupported.
+
+#### constructor Jpeg
+
+```as
+public function Jpeg()
+```
 
 ## Png
 
