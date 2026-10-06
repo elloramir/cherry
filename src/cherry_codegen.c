@@ -906,6 +906,13 @@ static int cg_int_exact(Node *n) {
 
 static int cg_is_numeric_t(Type *t) { return t && (t->kind == TYPE_INT || t->kind == TYPE_UINT || t->kind == TYPE_NUMBER); }
 
+static int cg_int_cast(Node *n) {
+  Node *c = n->as.call.callee;
+  return n->type == NODE_CALL && c->type == NODE_IDENT && n->as.call.args.count == 1 &&
+         (string_equal_cstr(c->as.ident.name, "int") || string_equal_cstr(c->as.ident.name, "uint")) &&
+         cg_int_exact(n->as.call.args.items[0]);
+}
+
 /* Whether cg_expr_i writes `n` itself instead of converting the f64 of the general path. */
 static int cg_i32_direct(Codegen *cg, Node *n) {
   CGLocal *l;
@@ -914,6 +921,7 @@ static int cg_i32_direct(Codegen *cg, Node *n) {
     case NODE_IDENT:
       l = cg_local(cg, n->as.ident.name);
       return l && l->narrow;
+    case NODE_CALL: return cg_int_cast(n);
     case NODE_BINARY:
       if (n->as.binary.op == TOK_ADD || n->as.binary.op == TOK_SUB || n->as.binary.op == TOK_MUL || n->as.binary.op == TOK_MOD) { return cg_int_exact(n); }
       if (cg_is_bitop(n->as.binary.op)) { return cg_is_numeric_t((Type*) n->as.binary.left->stype) && cg_is_numeric_t((Type*) n->as.binary.right->stype); }
@@ -949,6 +957,9 @@ static void cg_expr_i(Codegen *cg, Node *n) {
     case NODE_IDENT:
       l = cg_local(cg, n->as.ident.name);
       cg_get(cg, l->index);
+      return;
+    case NODE_CALL:
+      cg_expr_i(cg, n->as.call.args.items[0]);
       return;
     case NODE_BINARY: {
       TokenType op = n->as.binary.op;

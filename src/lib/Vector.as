@@ -79,8 +79,7 @@ package {
     }
 
     private function check(index:int):void {
-      if (index < 0) { badIndex(index); }
-      if (index >= length) { badIndex(index); }
+      if (uint(index) >= uint(length)) { badIndex(index); }
     }
 
     private function checkFixed():void {

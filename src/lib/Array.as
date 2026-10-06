@@ -98,27 +98,24 @@ package {
     }
 
     public function __get(index:int):* {
-      if (index < 0) { return undefined; }
-      if (index >= length) { return undefined; }
+      if (uint(index) >= uint(length)) { return undefined; }
       return mem_load_ptr(data + index * 8);
     }
 
     /** a[index] = value: a slot that exists is replaced in place, the rest goes through setSlow. */
     public function __set(index:int, value:*):void {
-      if (index >= 0) {
-        if (index < length) {
-          var old:* = mem_load_ptr(data + index * 8);
-          mem_store_ptr(data + index * 8, gc_retain_ref(value));
-          if (__release(old)) { ref_free(old); }
-          return;
-        }
+      if (uint(index) < uint(length)) {
+        var old:* = mem_load_ptr(data + index * 8);
+        mem_store_ptr(data + index * 8, gc_retain_ref(value));
+        if (__release(old)) { ref_free(old); }
+        return;
       }
       setSlow(index, value);
     }
 
     /** a[index] = number: the box of the slot is rewritten when nothing else holds it, so no new box is made. */
     public function __setNum(index:int, value:Number):void {
-      if (index >= 0 && index < length) {
+      if (uint(index) < uint(length)) {
         var old:int = mem_load_i32(data + index * 8);
         if (old != 0 && mem_load_i32(old) == 1112496177 && mem_load_i32(old + 4) == 0 && (mem_load_i32(old - 4) & -1610612737) == -2147483647) {
           mem_store_f64(old + 8, value);
@@ -131,8 +128,8 @@ package {
     /** The element as a number, without taking a reference to it. */
     public function __getNum(index:int):Number {
       var p:int = 0;
-      if (index >= 0 && index < length) {
-        p = mem_load_i32(data + index * 8);
+      if (uint(index) < uint(length)) {
+        p =mem_load_i32(data + index * 8);
         if (p != 0 && mem_load_i32(p) == 1112496177 && mem_load_i32(p + 4) <= 1) { return mem_load_f64(p + 8); }
       }
       return anyToNumber(p);
