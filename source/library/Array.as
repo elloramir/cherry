@@ -145,7 +145,7 @@ package {
     public function __getNum(index:int):Number {
       var p:int = 0;
       if (uint(index) < uint(length)) {
-        p =mem_load_i32(data + index * 8);
+        p = mem_load_i32(data + index * 8);
         if (p != 0 && mem_load_i32(p) == 1112496177 && mem_load_i32(p + 4) <= 1) { return mem_load_f64(p + 8); }
       } else {
         var v:* = getOut(index);
