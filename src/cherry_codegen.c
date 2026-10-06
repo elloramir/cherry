@@ -335,6 +335,24 @@ static int cg_sig(Codegen *cg, const unsigned char *params, int nparams,
   return wasm_add_type(&cg->wasm, params, nparams, result, has_result);
 }
 
+/* The wasm parameter types of `fn` (the receiver first when `recv` is not 0) and its result, for cg_sig. Returns the number of parameters. */
+static int cg_fn_sig(Node *fn, unsigned char recv, unsigned char *params, int *has_result, unsigned char *result)
+{
+  int np = 0;
+  int i;
+  if (recv) { params[np++] = recv; }
+  for (i = 0; i < fn->as.function.params.count && np < 16; i++) {
+    params[np++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
+  }
+  *has_result = 0;
+  *result = 0;
+  if (fn->as.function.rettype.size && !string_equal_cstr(fn->as.function.rettype, "void")) {
+    *has_result = 1;
+    *result = wasm_type_from_name(fn->as.function.rettype);
+  }
+  return np;
+}
+
 static int cg_string(Codegen *cg, String s) {
   int i;
   char *buf;
@@ -2655,14 +2673,7 @@ static void cg_accessor_vcall(Codegen *cg, Method *m, int recv_local) {
   unsigned char result = 0;
   if ((m->flags & MOD_STATIC) || m->slot < 0 || !m->decl || (m->owner && m->owner->value_of)) { cg_call(cg, m->func_index); return; }
   if (m->func_index >= 0 && !cg_overridden(cg, m)) { if (!cg_try_inline_stack(cg, m->func_index)) { cg_call(cg, m->func_index); } return; }
-  params[0] = WASM_I32;
-  for (i = 0; i < m->decl->as.function.params.count && np < 16; i++) {
-    params[np++] = wasm_type_from_name(m->decl->as.function.params.items[i]->as.param.type);
-  }
-  if (m->decl->as.function.rettype.size && !string_equal_cstr(m->decl->as.function.rettype, "void")) {
-    has_result = 1;
-    result = wasm_type_from_name(m->decl->as.function.rettype);
-  }
+  np = cg_fn_sig(m->decl, WASM_I32, params, &has_result, &result);
   ti = cg_sig(cg, params, np, has_result, result);
   cg_get(cg, recv_local);
   cg_load(cg, 0x28, 8, 2);
@@ -5485,19 +5496,11 @@ static int cg_try_inline_stack(Codegen *cg, int fi) {
 
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m) {
   unsigned char params[16];
-  int np = 1;
-  int i, ti;
+  int np;
+  int ti;
   int has_result = 0;
   unsigned char result = 0;
-  params[0] = WASM_I32;
-  for (i = 0; i < m->decl->as.function.params.count && np < 16; i++) {
-    params[np++] = wasm_type_from_name(m->decl->as.function.params.items[i]->as.param.type);
-  }
-  if (m->decl->as.function.rettype.size &&
-      !string_equal_cstr(m->decl->as.function.rettype, "void")) {
-    has_result = 1;
-    result = wasm_type_from_name(m->decl->as.function.rettype);
-  }
+  np = cg_fn_sig(m->decl, WASM_I32, params, &has_result, &result);
   ti = cg_sig(cg, params, np, has_result, result);
   if (!cg->no_devirt && !(m->flags & (MOD_GET | MOD_SET)) && !cg_overridden(cg, m) && cg_inlinable(m->decl) &&
       !(m->owner && (m->owner->value_of || m->owner->info->is_interface)) && !string_equal(m->decl->as.function.name, m->owner->name)) {
@@ -5579,22 +5582,12 @@ static void cg_release_value(Codegen *cg, Type *t) {
 
 static int cg_declare(Codegen *cg, Node *fn, Type *owner, const char *export_name) {
   unsigned char params[16];
-  int nparams = 0;
+  int nparams;
   int has_result = 0;
   unsigned char result = 0;
   int type_idx;
   int has_this = owner && !(fn->as.function.flags & MOD_STATIC) ? 1 : 0;
-  int i;
-  if (has_this) { params[nparams++] = cg_this_wtype(owner); }
-  for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
-    Node *p = fn->as.function.params.items[i];
-    params[nparams++] = wasm_type_from_name(p->as.param.type);
-  }
-  if (fn->as.function.rettype.size &&
-      !string_equal_cstr(fn->as.function.rettype, "void")) {
-    has_result = 1;
-    result = wasm_type_from_name(fn->as.function.rettype);
-  }
+  nparams = cg_fn_sig(fn, has_this ? cg_this_wtype(owner) : 0, params, &has_result, &result);
   type_idx = cg_sig(cg, params, nparams, has_result, result);
   wasm_add_func(&cg->wasm, type_idx, export_name);
   {
@@ -5681,21 +5674,13 @@ static void cg_begin_function(Codegen *cg, int wasm_index, int nparams) {
 
 static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
   unsigned char params[16];
-  int nparams = 0;
+  int nparams;
   int has_result = 0;
   unsigned char result = 0;
   int has_this = owner && !(fn->as.function.flags & MOD_STATIC) ? 1 : 0;
   int i;
 
-  if (has_this) { params[nparams++] = cg_this_wtype(owner); }
-  for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
-    params[nparams++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
-  }
-  if (fn->as.function.rettype.size &&
-      !string_equal_cstr(fn->as.function.rettype, "void")) {
-    has_result = 1;
-    result = wasm_type_from_name(fn->as.function.rettype);
-  }
+  nparams = cg_fn_sig(fn, has_this ? cg_this_wtype(owner) : 0, params, &has_result, &result);
   cg_begin_function(cg, wasm_index, nparams);
   cg->cur_ret = (Type*) fn->stype;
   cg->cur_has_result = has_result;
