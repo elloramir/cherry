@@ -26,7 +26,8 @@ The result is `bin/cherry`.
 
 | Command | What it does |
 |---|---|
-| `cherry run game.as` | compile and run in the desktop runtime |
+| `cherry run game.as` | compile and run one file in the desktop runtime |
+| `cherry run game/` | compile and run the program in a folder: `game/Main.as` and the files it imports (see [Several files](overview.md#several-files)) |
 | `cherry build game.as -o game.wasm` | compile to a WebAssembly module (`--target=wasm`, the default) |
 | `cherry build game.as --target=desktop -o game` | build a standalone executable (the module is glued to a copy of the runtime) |
 | `cherry build game.as --target=web` | web page and loader (a stub for now) |
@@ -36,7 +37,7 @@ The result is `bin/cherry`.
 | `cherry tokens game.as` | print the tokens |
 | `cherry doc src/lib -o docs/api` | generate Markdown API docs from the doc comments of `.as` files |
 
-`--time` and `--stats` print the duration of each phase and the size of the module; `cherry --help` lists everything.
+`run`, `build` and `check` also take a folder. `-I a:b` adds more folders to search for imports of a folder program. `--time` and `--stats` print the duration of each phase and the size of the module; `cherry --help` lists everything.
 
 ## A first program
 

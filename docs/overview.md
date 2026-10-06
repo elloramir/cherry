@@ -81,6 +81,26 @@ package {
 Two packages may declare classes with the same name; a package sees its own classes first, then its imports, then the top level.
 Forgetting an import is a compile error that names the import you probably want.
 
+### Several files {#several-files}
+
+`cherry run game.as` compiles that one file. To split a program over files, put them in a folder and run the folder: `cherry run game/` compiles
+`game/Main.as`, and the folder is the root of the packages. An `import` loads the file it names:
+
+```text
+game/
+  Main.as            import geo.Point;  import util.*;
+  geo/Point.as       package geo { public class Point { ... } }
+  util/Sum.as        package util { public class Sum { ... } }
+  Helper.as          a class of the top level used by Main: no import needed
+```
+
+* `import a.b.C;` loads `a/b/C.as`, and `import a.b.*;` loads the `.as` files directly inside `a/b/`.
+* The classes of one package see each other without imports, as in AS3: a file of `geo/` that uses `Dist` loads `geo/Dist.as`. The same goes for the top-level
+  classes next to `Main.as`. A file is loaded only when its name is used, so an unused neighbor is never compiled.
+* `-I other/dir:more/dirs` adds folders to search for imported packages.
+* A missing file is a compile error that names the file it looked for. An error inside an imported file points to that file and line.
+* A local file named like a built-in class (`Date.as`, for instance) is ignored with a warning: the standard library wins.
+
 ## Variables and constants
 
 ```as

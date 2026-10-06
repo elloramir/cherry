@@ -33,6 +33,7 @@ On an untyped (`*`) value the same mistakes throw when they run: `ReferenceError
 * The package with no name is shared by all files and visible everywhere. An `import` is valid in the whole file.
 * An instance `const` can be assigned once in the constructor, even with an initial value.
 * `include "file"` pastes the file where it is written, found next to the including file.
+* There is no classpath setting or project file: a program is one file, or a folder with a `Main.as` that is the root of its packages (`-I` adds roots). Only the files the program names are compiled.
 * A stack overflow is a trap, not a catchable `Error`.
 
 ## Not supported
