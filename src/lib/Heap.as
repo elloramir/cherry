@@ -28,7 +28,7 @@ package {
    * Everything here works on plain ints and Numbers (addresses), never on references, because the
    * compiler would otherwise wrap each use in the very retain/release calls defined here.
    *
-   * Memory map: 0..8 null, 8..152 allocator state (heap top, big free list, 33 small free lists),
+   * Memory map: 0..8 null, 8..152 allocator state (heap top, the address of the big free list table, 33 small free lists),
    * 152 scratch buffer for number formatting, 0x200.. string literals, 0x10000.. the heap.
    *
    * Block layout: [size:u32][refs:u32] then the payload, 8-aligned. The refs word doubles as the free-list
@@ -40,6 +40,24 @@ package {
   internal function heapInit():void {
     mem_fill(8, 0, 148);
     mem_store_i32(8, mem_load_i32(4));
+    var t:int = heapGrow(360);
+    mem_fill(t, 0, 352);
+    mem_store_i32(12, t);
+  }
+
+  /** Big blocks come in four sizes per power of two, so a block is wasted by at most a quarter. */
+  internal function heapRound(need:int):int {
+    var h:int = 8;
+    while ((1 << (h + 1)) < need) { h += 1; }
+    var step:int = 1 << (h - 2);
+    return (need + step - 1) & -step;
+  }
+
+  /** The address of the free list head for a rounded big size. */
+  internal function heapSlot(size:int):int {
+    var h:int = 8;
+    while ((1 << (h + 1)) < size) { h += 1; }
+    return mem_load_i32(12) + (4 * (h - 8) + (size >> (h - 2)) - 5) * 4;
   }
 
   /** Allocates `size` bytes; returns the payload address or 0. */
@@ -55,17 +73,15 @@ package {
         return b + 8;
       }
     } else {
-      var prev:int = 0;
-      var cur:int = mem_load_i32(12);
-      while (cur != 0) {
-        var next:int = mem_load_i32(cur + 4);
-        if (mem_load_i32(cur) >= need) {
-          if (prev != 0) { mem_store_i32(prev + 4, next); } else { mem_store_i32(12, next); }
-          mem_store_i32(cur + 4, 0);
-          return cur + 8;
-        }
-        prev = cur;
-        cur = next;
+      if (need > 1073741824) { return 0; }
+      if (mem_load_i32(8) == 0) { heapInit(); }
+      need = heapRound(need);
+      var head:int = heapSlot(need);
+      b = mem_load_i32(head);
+      if (b != 0) {
+        mem_store_i32(head, mem_load_i32(b + 4));
+        mem_store_i32(b + 4, 0);
+        return b + 8;
       }
     }
     return heapGrow(need);
@@ -98,8 +114,9 @@ package {
       mem_store_i32(ptr + 4, mem_load_i32(slot));
       mem_store_i32(slot, ptr);
     } else {
-      mem_store_i32(ptr + 4, mem_load_i32(12));
-      mem_store_i32(12, ptr);
+      var head:int = heapSlot(bsize);
+      mem_store_i32(ptr + 4, mem_load_i32(head));
+      mem_store_i32(head, ptr);
     }
   }
 
