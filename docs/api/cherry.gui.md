@@ -10,6 +10,8 @@ nav_order: 8
 |---|---|---|
 | [Command](#command) | class | One drawing instruction produced by a `GUI` frame; `Renderer2D.gui` carries them out. |
 | [Container](#container) | class | A window or a panel of a `GUI`: where it is, how far it is scrolled and what it drew (internal state of the GUI). |
+| [Dock](#dock) | class | The tree of splits and tabs that a `GUI` docks its windows into (internal state of the GUI). |
+| [DockNode](#docknode) | class | A region of the dockspace of a `GUI`: a split in two (`first` and `second`), or a leaf whose windows are tabs. |
 | [GUI](#gui) | class | An immediate-mode user interface: every frame the program describes the windows and controls it wants and gets their results back, and the GUI keeps only what it must between frames (which window is on top, where it is, what is scrolled, what has focus). |
 | [Layout](#layout) | class | Where the next control goes inside a container or a column (internal state of the GUI). |
 | [Style](#style) | class | Sizes, spacing and colors of the controls of a `GUI`. |
@@ -27,7 +29,7 @@ One drawing instruction produced by a `GUI` frame; `Renderer2D.gui` carries them
 | Member | Description |
 |---|---|
 | `public static const CLIP:int = 0` | Restricts the following commands to the rectangle (x, y, w, h); a huge one means no restriction. |
-| `public static const RECT:int = 1` | A filled rectangle (x, y, w, h) in `color`. |
+| `public static const RECT:int = 1` | A filled rectangle (x, y, w, h) in `color`, its corners rounded by `radius` when that is above 0. |
 | `public static const TEXT:int = 2` | `text` with its top-left corner at (x, y), in `font` at `scale`. |
 | `public static const ICON:int = 3` | The icon `icon` (one of the `GUI.ICON_*` values) fitted in the rectangle (x, y, w, h). |
 | `public var type:int` |  |
@@ -40,6 +42,7 @@ One drawing instruction produced by a `GUI` frame; `Renderer2D.gui` carries them
 | `public var font:Font` |  |
 | `public var scale:Number` |  |
 | `public var icon:int` |  |
+| `public var radius:Number = 0` |  |
 
 ### Methods
 
@@ -72,6 +75,10 @@ A window or a panel of a `GUI`: where it is, how far it is scrolled and what it 
 | `public var open:Boolean` |  |
 | `public var root:Boolean` | True for a window: it has its own commands and its own place in the stacking order. |
 | `public var commands:Array = ...` |  |
+| `public var title:String = ""` | The title the window was last declared with. |
+| `public var options:int` | The options the window was last declared with. |
+| `public var docked:Boolean` | True while the window is in the dock; `rect` is then given by the dock. |
+| `public var floating:Rect` | Where the window was before it was docked, and where it goes back to. |
 
 ### Methods
 
@@ -79,6 +86,162 @@ A window or a panel of a `GUI`: where it is, how far it is scrolled and what it 
 
 ```as
 public function Container()
+```
+
+## Dock
+
+```as
+public class Dock
+```
+
+The tree of splits and tabs that a `GUI` docks its windows into (internal state of the GUI).
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public var root:DockNode` | The node that fills the dockspace; null until something is docked. |
+
+### Methods
+
+#### Dock.create
+
+```as
+public function create():DockNode
+```
+
+A new leaf, not in the tree.
+
+#### Dock.find
+
+```as
+public function find(id:int):DockNode
+```
+
+The leaf that holds the window `id`, or null.
+
+#### Dock.parentOf
+
+```as
+public function parentOf(n:DockNode):DockNode
+```
+
+The split that has `n` as a half, or null.
+
+#### Dock.has
+
+```as
+public function has(n:DockNode):Boolean
+```
+
+True when `n` is in the tree.
+
+#### Dock.hole
+
+```as
+public function hole():DockNode
+```
+
+The first leaf with no window, or null.
+
+#### Dock.ids
+
+```as
+public function ids():Array
+```
+
+The ids of every docked window.
+
+#### Dock.leafAt
+
+```as
+public function leafAt(x:Number, y:Number):DockNode
+```
+
+The leaf under the point, or null.
+
+#### Dock.split
+
+```as
+public function split(n:DockNode, side:int, ratio:Number):DockNode
+```
+
+Splits the space of `n` and returns a new empty leaf on `side` (`GUI.DOCK_LEFT`, `DOCK_RIGHT`, `DOCK_TOP` or `DOCK_BOTTOM`) that takes
+`ratio` of it. `n` keeps what it held and stays valid, as a leaf or as the whole region when it is a split.
+
+#### Dock.add
+
+```as
+public function add(n:DockNode, id:int):void
+```
+
+Adds the window `id` to the leaf `n` as a tab (taking it from the leaf it was in). The first tab of a leaf is the open one.
+
+#### Dock.remove
+
+```as
+public function remove(id:int):void
+```
+
+Takes the window `id` out of its leaf; a leaf left empty goes away (the root stays).
+
+#### Dock.layout
+
+```as
+public function layout(area:Rect, gap:Number, min:Number):void
+```
+
+Fits the tree in `area`, `gap` between the halves of a split, each half at least `min` wide when there is room.
+
+#### Dock.gap
+
+```as
+public function gap(n:DockNode, size:Number):Rect
+```
+
+The gap between the halves of the split `n`.
+
+#### constructor Dock
+
+```as
+public function Dock()
+```
+
+## DockNode
+
+```as
+public class DockNode
+```
+
+A region of the dockspace of a `GUI`: a split in two (`first` and `second`), or a leaf whose windows are tabs.
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public var id:int` | Identifies the node (used for the ids of its controls). |
+| `public var first:DockNode` | The halves of a split; null in a leaf. |
+| `public var second:DockNode` |  |
+| `public var columns:Boolean` | True when `first` is left of `second`, false when it is above. |
+| `public var ratio:Number = 0.5` | The share of the split that `first` takes, from 0 to 1. |
+| `public var rect:Rect = ...` | Where the node was in the last frame. |
+| `public var windows:Array = ...` | The ids of the windows of a leaf, one per tab. |
+| `public var active:int` | The id of the window whose tab is open. |
+
+### Methods
+
+#### DockNode.leaf
+
+```as
+public function get leaf():Boolean
+```
+
+True when the node holds windows instead of a split.
+
+#### constructor DockNode
+
+```as
+public function DockNode()
 ```
 
 ## GUI
@@ -90,6 +253,7 @@ public class GUI
 An immediate-mode user interface: every frame the program describes the windows and controls it wants and gets their results back,
 and the GUI keeps only what it must between frames (which window is on top, where it is, what is scrolled, what has focus).
 It draws nothing: a frame produces a list of `Command` that `Renderer2D.gui` carries out.
+It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
 
 <pre>
 gui.poll();
@@ -104,6 +268,11 @@ if (gui.beginWindow("Settings", 20, 20, 240, 180)) {
 gui.end();
 gfx.gui(gui);
 </pre>
+
+Windows can be docked. `enableDocking(window)` makes an invisible window the size of the program's window, the dockspace, that the
+windows dock into: a window dragged by its title can be dropped on it as a tab, beside another window or on any of its edges, and the
+splits between docked windows can be dragged. What no window takes stays free (`dockCenter`) for the program to draw in. A program sets
+up the first layout with `dockRoot`, `dockSplit` and `dockWindow`.
 
 The controls must be inside a window (or a panel inside one). Feed the input with `poll()`, or with the `mouse*`, `key*` and
 `typed` methods when the program has events of its own.
@@ -129,6 +298,12 @@ The controls must be inside a window (or a panel inside one). Feed the input wit
 | `public static const POPUP:int = 1024` |  |
 | `public static const CLOSED:int = 2048` |  |
 | `public static const EXPANDED:int = 4096` |  |
+| `public static const NO_DOCK:int = 8192` |  |
+| `public static const DOCK_CENTER:int = 0` | Sides of a dock region, for `dockSplit`; `DOCK_CENTER` adds a tab. |
+| `public static const DOCK_LEFT:int = 1` |  |
+| `public static const DOCK_RIGHT:int = 2` |  |
+| `public static const DOCK_TOP:int = 3` |  |
+| `public static const DOCK_BOTTOM:int = 4` |  |
 | `public static const LEFT:int = 1` | Mouse buttons. |
 | `public static const RIGHT:int = 2` |  |
 | `public static const MIDDLE:int = 4` |  |
@@ -142,6 +317,7 @@ The controls must be inside a window (or a panel inside one). Feed the input wit
 | `public var changed:Boolean` | True when the last control changed its value (checkbox, slider, number, textbox). |
 | `public var submitted:Boolean` | True when the last textbox was confirmed with Enter. |
 | `public var lastRect:Rect = ...` | The rectangle given to the last control. |
+| `public var dockMargin:Number = 0` | Space kept free around the dockspace that follows the window (for a menu bar, say). |
 
 ### Methods
 
@@ -322,12 +498,12 @@ The rectangle for the next control.
 #### GUI.drawRect
 
 ```as
-public function drawRect(r:Rect, color:Color):void
+public function drawRect(r:Rect, color:Color, radius:Number = 0):void
 ```
 
 drawing helpers (also for custom controls)
 
-A filled rectangle.
+A filled rectangle, with rounded corners when `radius` is above 0.
 
 #### GUI.drawBox
 
@@ -567,6 +743,93 @@ public function windowNamed(name:String):Container
 
 The window named `name` of the current id scope (made if it did not exist).
 
+#### GUI.enableDocking
+
+```as
+public function enableDocking(window:Window = null):void
+```
+
+docking
+
+
+Turns docking on. With a `window`, the dockspace is that window's whole area (less `dockMargin`) and follows its size, and nothing
+else has to be called; without one, call `dockspace` every frame.
+
+#### GUI.disableDocking
+
+```as
+public function disableDocking():void
+```
+
+Turns docking off: windows are free, and docked ones keep the place they have.
+
+#### GUI.docking
+
+```as
+public function get docking():Boolean
+```
+
+True while docking is on.
+
+#### GUI.dockspace
+
+```as
+public function dockspace(x:Number, y:Number, w:Number, h:Number):void
+```
+
+The area where windows dock, (x, y, w, h) in the window of the program, for when `enableDocking` was not given a window. Call it every
+frame, after `begin` and before the windows; it draws the tabs and the splitters, and while a window is dragged it shows where the
+window would go.
+
+#### GUI.dockRoot
+
+```as
+public function dockRoot():DockNode
+```
+
+The region that fills the dockspace (made, empty, the first time).
+
+#### GUI.dockCenter
+
+```as
+public function dockCenter():Rect
+```
+
+The area no docked window takes, the first empty region, for the program to draw in; empty when there is none.
+
+#### GUI.dockSplit
+
+```as
+public function dockSplit(node:DockNode, side:int, ratio:Number = 0.5):DockNode
+```
+
+Splits the region `node` and returns the new empty leaf on `side` (`DOCK_LEFT`, `DOCK_RIGHT`, `DOCK_TOP` or `DOCK_BOTTOM`), which takes
+`ratio` of the space. `node` keeps what it held.
+
+#### GUI.dockWindow
+
+```as
+public function dockWindow(title:String, node:DockNode):void
+```
+
+Puts the window `title` in the leaf `node` as a tab, taking it out of the region it was in.
+
+#### GUI.undockWindow
+
+```as
+public function undockWindow(title:String):void
+```
+
+Takes the window `title` out of the dock; it goes back to where it was before it was docked.
+
+#### GUI.isDocked
+
+```as
+public function isDocked(title:String):Boolean
+```
+
+True when the window `title` is docked.
+
 ## Layout
 
 ```as
@@ -629,14 +892,20 @@ Sizes, spacing and colors of the controls of a `GUI`.
 | `public static const BASE_FOCUS:int = 11` |  |
 | `public static const SCROLL_BASE:int = 12` |  |
 | `public static const SCROLL_THUMB:int = 13` |  |
+| `public static const ACCENT:int = 14` |  |
+| `public static const ACCENT_HOVER:int = 15` |  |
 | `public var font:Font` | The font of every text. |
 | `public var textScale:Number = 0.7` | Size of the text relative to the font's own size. |
+| `public var radius:Number = 5` | How much a frame's corners are rounded. |
 | `public var controlWidth:Number = 96` | Width of a control that has no width of its own. |
-| `public var padding:Number = 5` | Space between a control's edge and its content. |
-| `public var spacing:Number = 4` | Space between controls. |
-| `public var indent:Number = 22` | How far a tree node moves its content. |
-| `public var titleHeight:Number = 24` | Height of a window's title bar. |
-| `public var scrollbarSize:Number = 12` | Width of a scroll bar. |
+| `public var padding:Number = 6` | Space between a control's edge and its content. |
+| `public var spacing:Number = 5` | Space between controls. |
+| `public var indent:Number = 20` | How far a tree node moves its content. |
+| `public var titleHeight:Number = 26` | Height of a window's title bar. |
+| `public var tabHeight:Number = 28` | Height of the tab strip of a dock. |
+| `public var splitterSize:Number = 6` | Space between the halves of a dock split, the handle that resizes them. |
+| `public var dockMin:Number = 80` | Smallest size of a dock region when there is room. |
+| `public var scrollbarSize:Number = 10` | Width of a scroll bar. |
 | `public var thumbSize:Number = 10` | Smallest size of a slider's handle. |
 | `public var colors:Array` | One color per slot above. |
 

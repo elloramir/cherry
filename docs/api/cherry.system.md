@@ -162,6 +162,22 @@ public static native function isButtonDown(button:int):Boolean
 
 True while the button (0 left, 1 right, 2 middle) is held.
 
+#### Mouse.wheelX
+
+```as
+public static native function wheelX():Number
+```
+
+Wheel turned sideways since the previous frame (positive to the right).
+
+#### Mouse.wheelY
+
+```as
+public static native function wheelY():Number
+```
+
+Wheel turned since the previous frame (positive away from the user, up).
+
 #### constructor Mouse
 
 ```as

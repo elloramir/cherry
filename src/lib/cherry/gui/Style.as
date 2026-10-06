@@ -41,23 +41,33 @@ package cherry.gui {
     public static const BASE_FOCUS:int = 11;
     public static const SCROLL_BASE:int = 12;
     public static const SCROLL_THUMB:int = 13;
+    public static const ACCENT:int = 14;
+    public static const ACCENT_HOVER:int = 15;
 
     /** The font of every text. */
     public var font:Font;
     /** Size of the text relative to the font's own size. */
     public var textScale:Number = 0.7;
+    /** How much a frame's corners are rounded. */
+    public var radius:Number = 5;
     /** Width of a control that has no width of its own. */
     public var controlWidth:Number = 96;
     /** Space between a control's edge and its content. */
-    public var padding:Number = 5;
+    public var padding:Number = 6;
     /** Space between controls. */
-    public var spacing:Number = 4;
+    public var spacing:Number = 5;
     /** How far a tree node moves its content. */
-    public var indent:Number = 22;
+    public var indent:Number = 20;
     /** Height of a window's title bar. */
-    public var titleHeight:Number = 24;
+    public var titleHeight:Number = 26;
+    /** Height of the tab strip of a dock. */
+    public var tabHeight:Number = 28;
+    /** Space between the halves of a dock split, the handle that resizes them. */
+    public var splitterSize:Number = 6;
+    /** Smallest size of a dock region when there is room. */
+    public var dockMin:Number = 80;
     /** Width of a scroll bar. */
-    public var scrollbarSize:Number = 12;
+    public var scrollbarSize:Number = 10;
     /** Smallest size of a slider's handle. */
     public var thumbSize:Number = 10;
     /** One color per slot above. */
@@ -66,11 +76,12 @@ package cherry.gui {
     public function Style(font:Font) {
       this.font = font;
       colors = [
-        new Color(0.902, 0.902, 0.902, 1), new Color(0.098, 0.098, 0.098, 1), new Color(0.196, 0.196, 0.196, 1),
-        new Color(0.098, 0.098, 0.098, 1), new Color(0.941, 0.941, 0.941, 1), new Color(0, 0, 0, 0),
-        new Color(0.294, 0.294, 0.294, 1), new Color(0.373, 0.373, 0.373, 1), new Color(0.451, 0.451, 0.451, 1),
-        new Color(0.118, 0.118, 0.118, 1), new Color(0.137, 0.137, 0.137, 1), new Color(0.157, 0.157, 0.157, 1),
-        new Color(0.169, 0.169, 0.169, 1), new Color(0.118, 0.118, 0.118, 1)
+        Color.hex(0xdfe1ec), Color.hex(0x14161f), Color.hex(0x242638),
+        Color.hex(0x1b1e2a), Color.hex(0xc8cbe0), Color.hex(0x202231),
+        Color.hex(0x303241), Color.hex(0x3b3e57), Color.hex(0x4a4d70),
+        Color.hex(0x181a26), Color.hex(0x1e2030), Color.hex(0x23263a),
+        new Color(0, 0, 0, 0), Color.hex(0x4b4e68), Color.hex(0x8f8cf0),
+        Color.hex(0xa5a3f5)
       ];
     }
 

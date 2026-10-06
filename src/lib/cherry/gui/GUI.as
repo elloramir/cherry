@@ -18,6 +18,9 @@
 ** LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 ** FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 ** IN THE SOFTWARE.
+**
+** This GUI is an adaptation of microui (https://github.com/rxi/microui),
+** Copyright (c) 2024 rxi, MIT licensed.
 */
 
 package cherry.gui {
@@ -27,11 +30,13 @@ package cherry.gui {
   import cherry.graphics.Font;
   import cherry.system.Keyboard;
   import cherry.system.Mouse;
+  import cherry.system.Window;
 
   /**
    * An immediate-mode user interface: every frame the program describes the windows and controls it wants and gets their results back,
    * and the GUI keeps only what it must between frames (which window is on top, where it is, what is scrolled, what has focus).
    * It draws nothing: a frame produces a list of `Command` that `Renderer2D.gui` carries out.
+   * It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
    *
    * <pre>
    * gui.poll();
@@ -46,6 +51,11 @@ package cherry.gui {
    * gui.end();
    * gfx.gui(gui);
    * </pre>
+   *
+   * Windows can be docked. `enableDocking(window)` makes an invisible window the size of the program's window, the dockspace, that the
+   * windows dock into: a window dragged by its title can be dropped on it as a tab, beside another window or on any of its edges, and the
+   * splits between docked windows can be dragged. What no window takes stays free (`dockCenter`) for the program to draw in. A program sets
+   * up the first layout with `dockRoot`, `dockSplit` and `dockWindow`.
    *
    * The controls must be inside a window (or a panel inside one). Feed the input with `poll()`, or with the `mouse*`, `key*` and
    * `typed` methods when the program has events of its own.
@@ -71,6 +81,14 @@ package cherry.gui {
     public static const POPUP:int = 1024;
     public static const CLOSED:int = 2048;
     public static const EXPANDED:int = 4096;
+    public static const NO_DOCK:int = 8192;
+
+    /** Sides of a dock region, for `dockSplit`; `DOCK_CENTER` adds a tab. */
+    public static const DOCK_CENTER:int = 0;
+    public static const DOCK_LEFT:int = 1;
+    public static const DOCK_RIGHT:int = 2;
+    public static const DOCK_TOP:int = 3;
+    public static const DOCK_BOTTOM:int = 4;
 
     /** Mouse buttons. */
     public static const LEFT:int = 1;
@@ -94,6 +112,8 @@ package cherry.gui {
     public var submitted:Boolean;
     /** The rectangle given to the last control. */
     public var lastRect:Rect = new Rect();
+    /** Space kept free around the dockspace that follows the window (for a menu bar, say). */
+    public var dockMargin:Number = 0;
 
     private var mouseX:Number;
     private var mouseY:Number;
@@ -125,9 +145,26 @@ package cherry.gui {
     private var trees:Dictionary = new Dictionary();
     private var down:Array = [];
     private var unclipped:Rect = new Rect(0, 0, 16777216, 16777216);
+    private var dock:Dock = new Dock();
+    private var dockOn:Boolean;
+    private var host:Window;
+    private var dockActive:Boolean;
+    private var dockArea:Rect = new Rect();
+    private var dockCnt:Container = new Container();
+    private var dropCnt:Container = new Container();
+    private var dragId:int;
+    private var pressX:Number;
+    private var pressY:Number;
+    private var undockId:int;
+    private var dropNode:DockNode;
+    private var dropZone:int;
+    private var dropEdge:Boolean;
+    private var dropRect:Rect;
 
     public function GUI(font:Font) {
       style = new Style(font);
+      dockCnt.zindex = -1;
+      dropCnt.zindex = 2147483647;
     }
 
     // input
@@ -187,6 +224,7 @@ package cherry.gui {
         i += 1;
       }
       mouseMove(x, y);
+      scroll(-Mouse.wheelX() * 30, -Mouse.wheelY() * 30);
       pollKey(Keyboard.SHIFT, KEY_SHIFT);
       pollKey(Keyboard.CONTROL, KEY_CTRL);
       pollKey(Keyboard.ALT, KEY_ALT);
@@ -212,10 +250,15 @@ package cherry.gui {
     public function begin():void {
       roots = [];
       scrollTarget = null;
+      dockActive = false;
       hoverRoot = nextHoverRoot;
       nextHoverRoot = null;
       deltaX = mouseX - lastMouseX;
       deltaY = mouseY - lastMouseY;
+      if (dockOn && host != null) {
+        var m:Number = dockMargin;
+        dockspace(m, m, host.width() - m * 2, host.height() - m * 2);
+      }
     }
 
     /** Ends the frame and builds `commands`. */
@@ -228,7 +271,7 @@ package cherry.gui {
       }
       if (!updatedFocus) { focus = 0; }
       updatedFocus = false;
-      if (pressed != 0 && nextHoverRoot != null && nextHoverRoot.zindex < lastZ && nextHoverRoot.zindex >= 0) {
+      if (pressed != 0 && nextHoverRoot != null && nextHoverRoot.zindex < lastZ && nextHoverRoot.zindex > 0) {
         bringToFront(nextHoverRoot);
       }
       keysPressed = 0;
@@ -267,14 +310,8 @@ package cherry.gui {
 
     /** The id of `name` inside the current id scope; two controls with the same label share an id, so scope them with `pushId`. */
     public function getId(name:String):int {
-      var h:int = idStack.length > 0 ? int(idStack[idStack.length - 1]) : 2166136;
-      var i:int = 0;
-      while (i < name.length) {
-        h = (h * 31 + name.charCodeAt(i)) & 2147483647;
-        i += 1;
-      }
-      lastId = h;
-      return h;
+      lastId = hashId(idStack.length > 0 ? int(idStack[idStack.length - 1]) : 2166136, name);
+      return lastId;
     }
 
     /** Starts an id scope. */
@@ -361,8 +398,8 @@ package cherry.gui {
 
     // drawing helpers (also for custom controls)
 
-    /** A filled rectangle. */
-    public function drawRect(r:Rect, color:Color):void {
+    /** A filled rectangle, with rounded corners when `radius` is above 0. */
+    public function drawRect(r:Rect, color:Color, radius:Number = 0):void {
       var c:Rect = intersect(r, clipRect());
       if (c.width > 0 && c.height > 0) {
         var cmd:Command = new Command();
@@ -372,6 +409,7 @@ package cherry.gui {
         cmd.w = c.width;
         cmd.h = c.height;
         cmd.color = color;
+        cmd.radius = c.width == r.width && c.height == r.height ? radius : 0;
         add(cmd);
       }
     }
@@ -527,7 +565,10 @@ package cherry.gui {
         state = !state;
       }
       drawControlFrame(id, box, Style.BASE, 0);
-      if (state) { drawIcon(ICON_CHECK, box, Color(style.colors[Style.TEXT])); }
+      if (state) {
+        drawRect(inset(box, 2, 2), Color(style.colors[hover == id ? Style.ACCENT_HOVER : Style.ACCENT]), style.radius - 1);
+        drawIcon(ICON_CHECK, box, Color(style.colors[Style.BORDER]));
+      }
       drawControlText(label, new Rect(r.x + box.width, r.y, r.width - box.width, r.height), Style.TEXT, 0);
       return state;
     }
@@ -547,7 +588,11 @@ package cherry.gui {
       drawControlFrame(id, base, Style.BASE, opt);
       var w:Number = style.thumbSize;
       var x:Number = high == low ? 0 : (value - low) * (base.width - w) / (high - low);
-      drawControlFrame(id, new Rect(base.x + x, base.y, w, base.height), Style.BUTTON, opt);
+      if ((opt & NO_FRAME) == 0) {
+        pushClip(base);
+        drawRect(new Rect(base.x, base.y, x + w, base.height), Color(style.colors[focus == id || hover == id ? Style.ACCENT_HOVER : Style.ACCENT]), style.radius);
+        popClip();
+      }
       drawControlText(label + ": " + value.toFixed(digits), base, Style.TEXT, opt);
       return value;
     }
@@ -635,12 +680,36 @@ package cherry.gui {
       var id:int = getId(title);
       var cnt:Container = container(id, opt);
       if (cnt == null || !cnt.open) { return false; }
-      idStack.push(id);
+      cnt.title = title;
+      cnt.options = opt;
       if (cnt.rect.width == 0) { cnt.rect = new Rect(x, y, w, h); }
+      var node:DockNode = dockActive && (opt & (POPUP | NO_DOCK)) == 0 ? dock.find(id) : null;
+      if (node != null) {
+        if (!cnt.docked) {
+          cnt.floating = copy(cnt.rect);
+          cnt.docked = true;
+        }
+        if (node.active != id) { return false; }
+        cnt.rect = dockBody(node);
+        cnt.zindex = 0;
+        opt = (opt | NO_TITLE | NO_RESIZE | NO_CLOSE) & ~AUTO_SIZE;
+      } else if (cnt.docked && dockActive) {
+        cnt.docked = false;
+        cnt.rect = copy(cnt.floating);
+      }
+      idStack.push(id);
       beginRoot(cnt);
       var rect:Rect = cnt.rect;
       var body:Rect = new Rect(rect.x, rect.y, rect.width, rect.height);
-      if ((opt & NO_FRAME) == 0) { drawFrame(rect, Style.WINDOW_BG); }
+      if (node != null) {
+        if ((opt & NO_FRAME) == 0) {
+          var fill:Color = Color(style.colors[Style.WINDOW_BG]);
+          drawRect(rect, fill, style.radius);
+          drawRect(new Rect(rect.x, rect.y, rect.width, style.radius), fill);
+        }
+      } else if ((opt & NO_FRAME) == 0) {
+        drawFrame(rect, Style.WINDOW_BG);
+      }
       if ((opt & NO_TITLE) == 0) {
         var tr:Rect = new Rect(rect.x, rect.y, rect.width, style.titleHeight);
         drawFrame(tr, Style.TITLE_BG);
@@ -650,6 +719,7 @@ package cherry.gui {
         if (titleId == focus && buttons == LEFT) {
           cnt.rect.x += deltaX;
           cnt.rect.y += deltaY;
+          if (dockActive && (opt & NO_DOCK) == 0 && (deltaX != 0 || deltaY != 0)) { dragId = id; }
         }
         body.y += tr.height;
         body.height -= tr.height;
@@ -738,7 +808,118 @@ package cherry.gui {
       return container(getId(name), 0);
     }
 
+    // docking
+
+    /**
+     * Turns docking on. With a `window`, the dockspace is that window's whole area (less `dockMargin`) and follows its size, and nothing
+     * else has to be called; without one, call `dockspace` every frame.
+     */
+    public function enableDocking(window:Window = null):void {
+      dockOn = true;
+      host = window;
+      dockRoot();
+    }
+
+    /** Turns docking off: windows are free, and docked ones keep the place they have. */
+    public function disableDocking():void {
+      dockOn = false;
+      host = null;
+    }
+
+    /** True while docking is on. */
+    public function get docking():Boolean { return dockOn; }
+
+    /**
+     * The area where windows dock, (x, y, w, h) in the window of the program, for when `enableDocking` was not given a window. Call it every
+     * frame, after `begin` and before the windows; it draws the tabs and the splitters, and while a window is dragged it shows where the
+     * window would go.
+     */
+    public function dockspace(x:Number, y:Number, w:Number, h:Number):void {
+      if (!dockOn || dockActive) { return; }
+      dockActive = true;
+      dockArea = new Rect(x, y, w, h);
+      var ids:Array = dock.ids();
+      var i:int = 0;
+      while (i < ids.length) {
+        var c:Container = Container(containers.get(int(ids[i])));
+        if (!c.open) { undock(c.id); }
+        i += 1;
+      }
+      dockRelease();
+      dock.layout(dockArea, style.splitterSize, style.dockMin);
+      dockCnt.rect = dockArea;
+      beginRoot(dockCnt);
+      idStack.push(getId("!dock"));
+      if (dock.root != null) { dockNode(dock.root); }
+      idStack.pop();
+      endRoot();
+      if (undockId != 0) {
+        // the title drag of this frame adds the mouse delta once more
+        var out:Container = Container(containers.get(undockId));
+        undock(undockId);
+        out.rect.x = mouseX - deltaX - out.rect.width / 2;
+        out.rect.y = mouseY - deltaY - style.titleHeight / 2;
+        bringToFront(out);
+        setFocus(hashId(undockId, "!title"));
+        dragId = undockId;
+        undockId = 0;
+      }
+      dockDrag();
+    }
+
+    /** The region that fills the dockspace (made, empty, the first time). */
+    public function dockRoot():DockNode {
+      if (dock.root == null) { dock.root = dock.create(); }
+      return dock.root;
+    }
+
+    /** The area no docked window takes, the first empty region, for the program to draw in; empty when there is none. */
+    public function dockCenter():Rect {
+      var n:DockNode = dock.hole();
+      return n == null ? new Rect() : copy(n.rect);
+    }
+
+    /**
+     * Splits the region `node` and returns the new empty leaf on `side` (`DOCK_LEFT`, `DOCK_RIGHT`, `DOCK_TOP` or `DOCK_BOTTOM`), which takes
+     * `ratio` of the space. `node` keeps what it held.
+     */
+    public function dockSplit(node:DockNode, side:int, ratio:Number = 0.5):DockNode {
+      return dock.split(node, side, ratio);
+    }
+
+    /** Puts the window `title` in the leaf `node` as a tab, taking it out of the region it was in. */
+    public function dockWindow(title:String, node:DockNode):void {
+      var id:int = getId(title);
+      var cnt:Container = container(id, 0);
+      cnt.title = title;
+      dock.add(node, id);
+    }
+
+    /** Takes the window `title` out of the dock; it goes back to where it was before it was docked. */
+    public function undockWindow(title:String):void {
+      undock(getId(title));
+    }
+
+    /** True when the window `title` is docked. */
+    public function isDocked(title:String):Boolean {
+      return dock.find(getId(title)) != null;
+    }
+
     // internals
+
+    private function hashId(seed:int, name:String):int {
+      var h:int = seed;
+      var i:int = 0;
+      while (i < name.length) {
+        h = (h * 31 + name.charCodeAt(i)) & 2147483647;
+        i += 1;
+      }
+      return h;
+    }
+
+    private function copy(r:Rect):Rect {
+      return new Rect(r.x, r.y, r.width, r.height);
+    }
 
     private function pollKey(code:int, flag:int):void {
       var now:Boolean = Keyboard.isKeyDown(code);
@@ -814,6 +995,244 @@ package cherry.gui {
       setClip(unclipped);
     }
 
+    private function endRoot():void {
+      containerStack.pop();
+      clipStack.pop();
+    }
+
+    private function undock(id:int):void {
+      dock.remove(id);
+      if (!containers.has(id)) { return; }
+      var c:Container = Container(containers.get(id));
+      if (!c.docked) { return; }
+      c.docked = false;
+      c.rect = copy(c.floating);
+    }
+
+    private function dockBody(n:DockNode):Rect {
+      var r:Rect = n.rect;
+      return new Rect(r.x, r.y + style.tabHeight, r.width, r.height - style.tabHeight);
+    }
+
+    private function dockNode(n:DockNode):void {
+      if (!n.leaf) {
+        dockSplitter(n);
+        dockNode(n.first);
+        dockNode(n.second);
+        return;
+      }
+      dockLeaf(n);
+    }
+
+    private function dockSplitter(n:DockNode):void {
+      var r:Rect = dock.gap(n, style.splitterSize);
+      var id:int = getId("!split" + n.id);
+      updateControl(id, r, 0);
+      if (focus == id && buttons == LEFT) {
+        var a:Rect = n.rect;
+        var span:Number = Math.max((n.columns ? a.width : a.height) - style.splitterSize, 1);
+        n.ratio = ((n.columns ? mouseX - a.x : mouseY - a.y) - style.splitterSize / 2) / span;
+      }
+      if (focus == id || hover == id) { drawRect(r, Color(style.colors[Style.ACCENT]), 2); }
+    }
+
+    private function dockLeaf(n:DockNode):void {
+      var r:Rect = n.rect;
+      var count:int = n.windows.length;
+      if (count == 0) { return; }
+      drawFrame(new Rect(r.x, r.y, r.width, style.tabHeight), Style.TITLE_BG);
+      var widths:Array = [];
+      var total:Number = 0;
+      var i:int = 0;
+      while (i < count) {
+        var c:Container = Container(containers.get(int(n.windows[i])));
+        var tw:Number = style.textWidth(c.title) + style.padding * 2 + ((c.options & NO_CLOSE) == 0 ? style.tabHeight - 12 + style.padding : 0);
+        widths.push(tw);
+        total += tw;
+        i += 1;
+      }
+      var scale:Number = total > r.width ? r.width / total : 1;
+      var x:Number = r.x;
+      i = 0;
+      while (i < count) {
+        var w:Number = Number(widths[i]) * scale;
+        dockTab(n, Container(containers.get(int(n.windows[i]))), new Rect(x, r.y, w, style.tabHeight));
+        x += w;
+        i += 1;
+      }
+    }
+
+    private function dockTab(n:DockNode, cnt:Container, tab:Rect):void {
+      var id:int = getId("!tab" + cnt.id);
+      var active:Boolean = n.active == cnt.id;
+      var closable:Boolean = (cnt.options & NO_CLOSE) == 0;
+      var size:Number = style.tabHeight - 12;
+      var cr:Rect = new Rect(tab.x + tab.width - style.padding - size, tab.y + (tab.height - size) / 2, size, size);
+      var cid:int = getId("!tabx" + cnt.id);
+      updateControl(id, tab, 0);
+      if (closable) { updateControl(cid, cr, 0); }
+      if (pressed == LEFT && focus == id) {
+        n.active = cnt.id;
+        pressX = mouseX;
+        pressY = mouseY;
+      }
+      if (focus == id && buttons == LEFT && (Math.abs(mouseX - pressX) > 6 || Math.abs(mouseY - pressY) > 6)) { undockId = cnt.id; }
+      if (closable && pressed == LEFT && focus == cid) { cnt.open = false; }
+      var lit:Boolean = hover == id || hover == cid;
+      var inner:Rect = new Rect(tab.x + 2, tab.y + 4, tab.width - 4, tab.height - 4);
+      if (active) {
+        var fill:Color = Color(style.colors[Style.WINDOW_BG]);
+        drawRect(inner, fill, style.radius);
+        drawRect(new Rect(inner.x, inner.y + inner.height - style.radius, inner.width, style.radius), fill);
+      } else if (lit) {
+        drawRect(new Rect(inner.x, inner.y, inner.width, inner.height - 4), Color(style.colors[Style.BUTTON]), style.radius);
+      }
+      var label:Rect = new Rect(tab.x, tab.y, tab.width - (closable ? size + style.padding : 0), tab.height);
+      drawControlText(cnt.title, label, active ? Style.TEXT : Style.TITLE_TEXT, 0);
+      if (closable && (active || lit)) {
+        if (hover == cid || focus == cid) { drawRect(cr, Color(style.colors[Style.BUTTON_HOVER]), style.radius); }
+        drawIcon(ICON_CLOSE, cr, Color(style.colors[active ? Style.TEXT : Style.TITLE_TEXT]));
+      }
+    }
+
+    private function dockDrag():void {
+      if (dragId == 0) { return; }
+      if (focus != hashId(dragId, "!title")) {
+        dragId = 0;
+        return;
+      }
+      dockTarget();
+      dropCnt.rect = new Rect();
+      beginRoot(dropCnt);
+      dockOverlay();
+      endRoot();
+    }
+
+    private function dockRelease():void {
+      if (dragId == 0 || buttons != 0) { return; }
+      dockTarget();
+      if (dropZone >= 0) { dockDrop(Container(containers.get(dragId))); }
+      dragId = 0;
+    }
+
+    private function dockEmpty():Boolean {
+      var r:DockNode = dock.root;
+      return r == null || (r.leaf && r.windows.length == 0);
+    }
+
+    private function dockTarget():void {
+      dropNode = null;
+      dropZone = -1;
+      dropEdge = false;
+      dropRect = null;
+      var a:Rect = dockArea;
+      if (!contains(a, mouseX, mouseY)) { return; }
+      var z:int = DOCK_LEFT;
+      while (z <= DOCK_BOTTOM) {
+        if (contains(dockGuide(a, z, true), mouseX, mouseY)) {
+          dropZone = z;
+          dropEdge = true;
+          dropRect = dockShare(a, z, 0.25);
+          return;
+        }
+        z += 1;
+      }
+      if (dockEmpty()) {
+        if (contains(dockGuide(a, DOCK_CENTER, false), mouseX, mouseY)) {
+          dropNode = dock.root;
+          dropZone = DOCK_CENTER;
+          dropRect = a;
+        }
+        return;
+      }
+      var n:DockNode = dock.leafAt(mouseX, mouseY);
+      if (n == null) { return; }
+      z = DOCK_CENTER;
+      while (z <= DOCK_BOTTOM) {
+        if (contains(dockGuide(n.rect, z, false), mouseX, mouseY)) {
+          dropNode = n;
+          dropZone = z;
+          dropRect = z == DOCK_CENTER ? n.rect : dockShare(n.rect, z, 0.5);
+          return;
+        }
+        z += 1;
+      }
+      if (mouseY < n.rect.y + style.tabHeight && n.windows.length > 0) {
+        dropNode = n;
+        dropZone = DOCK_CENTER;
+        dropRect = n.rect;
+      }
+    }
+
+    private function dockDrop(cnt:Container):void {
+      var n:DockNode;
+      dock.remove(cnt.id);
+      if (dropEdge) { n = dock.split(dockRoot(), dropZone, 0.25); }
+      else if (dockEmpty()) { n = dockRoot(); }
+      else if (dropZone == DOCK_CENTER) { n = dropNode; }
+      else { n = dock.split(dropNode, dropZone, 0.5); }
+      dock.add(n, cnt.id);
+      n.active = cnt.id;
+    }
+
+    private function dockShare(r:Rect, side:int, t:Number):Rect {
+      if (side == DOCK_LEFT) { return new Rect(r.x, r.y, r.width * t, r.height); }
+      if (side == DOCK_RIGHT) { return new Rect(r.x + r.width * (1 - t), r.y, r.width * t, r.height); }
+      if (side == DOCK_TOP) { return new Rect(r.x, r.y, r.width, r.height * t); }
+      return new Rect(r.x, r.y + r.height * (1 - t), r.width, r.height * t);
+    }
+
+    private function dockGuide(r:Rect, side:int, outer:Boolean):Rect {
+      var s:Number = style.tabHeight + 4;
+      var g:Number = 4;
+      var cx:Number = r.x + r.width / 2 - s / 2;
+      var cy:Number = r.y + r.height / 2 - s / 2;
+      if (outer) {
+        if (side == DOCK_LEFT) { return new Rect(r.x + 8, cy, s, s); }
+        if (side == DOCK_RIGHT) { return new Rect(r.x + r.width - 8 - s, cy, s, s); }
+        if (side == DOCK_TOP) { return new Rect(cx, r.y + 8, s, s); }
+        return new Rect(cx, r.y + r.height - 8 - s, s, s);
+      }
+      if (side == DOCK_LEFT) { return new Rect(cx - s - g, cy, s, s); }
+      if (side == DOCK_RIGHT) { return new Rect(cx + s + g, cy, s, s); }
+      if (side == DOCK_TOP) { return new Rect(cx, cy - s - g, s, s); }
+      if (side == DOCK_BOTTOM) { return new Rect(cx, cy + s + g, s, s); }
+      return new Rect(cx, cy, s, s);
+    }
+
+    private function dockOverlay():void {
+      var accent:Color = Color(style.colors[Style.ACCENT]);
+      if (dropRect != null) {
+        drawRect(dropRect, new Color(accent.r, accent.g, accent.b, 0.25), style.radius);
+        drawBox(dropRect, accent);
+      }
+      var z:int = DOCK_LEFT;
+      while (z <= DOCK_BOTTOM) {
+        drawDockGuide(dockGuide(dockArea, z, true), z, dropEdge && dropZone == z);
+        z += 1;
+      }
+      if (dockEmpty()) {
+        drawDockGuide(dockGuide(dockArea, DOCK_CENTER, false), DOCK_CENTER, dropZone == DOCK_CENTER);
+        return;
+      }
+      var n:DockNode = dock.leafAt(mouseX, mouseY);
+      if (n == null) { return; }
+      z = DOCK_CENTER;
+      while (z <= DOCK_BOTTOM) {
+        drawDockGuide(dockGuide(n.rect, z, false), z, !dropEdge && dropNode == n && dropZone == z);
+        z += 1;
+      }
+    }
+
+    private function drawDockGuide(r:Rect, side:int, hot:Boolean):void {
+      drawFrame(r, hot ? Style.BUTTON_FOCUS : Style.BUTTON);
+      var m:Number = 7;
+      var s:Number = r.width - m * 2;
+      var mini:Rect = dockShare(new Rect(r.x + m, r.y + m, s, s), side, 0.5);
+      if (side == DOCK_CENTER) { mini = new Rect(r.x + m, r.y + m, s, s); }
+      drawRect(mini, Color(style.colors[hot ? Style.ACCENT_HOVER : Style.TITLE_TEXT]), 2);
+    }
+
     private function pushBody(cnt:Container, body:Rect, opt:int):void {
       if ((opt & NO_SCROLL) == 0) { scrollbars(cnt, body); }
       var pad:Number = style.padding;
@@ -846,7 +1265,7 @@ package cherry.gui {
         drawFrame(basey, Style.SCROLL_BASE);
         var thumby:Rect = new Rect(basey.x, basey.y, basey.width, Math.max(style.thumbSize, basey.height * body.height / csh));
         thumby.y += cnt.scrollY * (basey.height - thumby.height) / maxy;
-        drawFrame(thumby, Style.SCROLL_THUMB);
+        drawFrame(inset(thumby, 2, 0), Style.SCROLL_THUMB);
         if (mouseOver(body)) { scrollTarget = cnt; }
         if (focus == idy && buttons == LEFT) { cnt.scrollY += deltaY * csh / basey.height; }
         cnt.scrollY = Math.max(0, Math.min(maxy, cnt.scrollY));
@@ -861,7 +1280,7 @@ package cherry.gui {
         drawFrame(basex, Style.SCROLL_BASE);
         var thumbx:Rect = new Rect(basex.x, basex.y, Math.max(style.thumbSize, basex.width * body.width / csw), basex.height);
         thumbx.x += cnt.scrollX * (basex.width - thumbx.width) / maxx;
-        drawFrame(thumbx, Style.SCROLL_THUMB);
+        drawFrame(inset(thumbx, 0, 2), Style.SCROLL_THUMB);
         if (mouseOver(body)) { scrollTarget = cnt; }
         if (focus == idx && buttons == LEFT) { cnt.scrollX += deltaX * csw / basex.width; }
         cnt.scrollX = Math.max(0, Math.min(maxx, cnt.scrollX));
@@ -893,10 +1312,23 @@ package cherry.gui {
     }
 
     private function drawFrame(r:Rect, slot:int):void {
-      drawRect(r, Color(style.colors[slot]));
-      if (slot == Style.SCROLL_BASE || slot == Style.SCROLL_THUMB || slot == Style.TITLE_BG) { return; }
+      var rad:Number = style.radius;
       var border:Color = Color(style.colors[Style.BORDER]);
-      if (border.a > 0) { drawBox(new Rect(r.x - 1, r.y - 1, r.width + 2, r.height + 2), border); }
+      if (slot == Style.SCROLL_BASE || slot == Style.SCROLL_THUMB) {
+        drawRect(r, Color(style.colors[slot]), Math.min(rad, r.width / 2));
+        return;
+      }
+      if (slot == Style.TITLE_BG) {
+        drawRect(r, Color(style.colors[slot]), rad);
+        drawRect(new Rect(r.x, r.y + r.height - rad, r.width, rad), Color(style.colors[slot]));
+        return;
+      }
+      if (border.a > 0) { drawRect(new Rect(r.x - 1, r.y - 1, r.width + 2, r.height + 2), border, rad + 1); }
+      drawRect(r, Color(style.colors[slot]), rad);
+    }
+
+    private function inset(r:Rect, dx:Number, dy:Number):Rect {
+      return new Rect(r.x + dx, r.y + dy, r.width - dx * 2, r.height - dy * 2);
     }
 
     private function inHoverRoot():Boolean {

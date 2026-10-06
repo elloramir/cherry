@@ -40,5 +40,13 @@ package cherry.gui {
     /** True for a window: it has its own commands and its own place in the stacking order. */
     public var root:Boolean;
     public var commands:Array = [];
+    /** The title the window was last declared with. */
+    public var title:String = "";
+    /** The options the window was last declared with. */
+    public var options:int;
+    /** True while the window is in the dock; `rect` is then given by the dock. */
+    public var docked:Boolean;
+    /** Where the window was before it was docked, and where it goes back to. */
+    public var floating:Rect;
   }
 }

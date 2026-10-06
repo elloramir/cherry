@@ -29,5 +29,9 @@ package cherry.system {
     public static native function y():Number;
     /** True while the button (0 left, 1 right, 2 middle) is held. */
     public static native function isButtonDown(button:int):Boolean;
+    /** Wheel turned sideways since the previous frame (positive to the right). */
+    public static native function wheelX():Number;
+    /** Wheel turned since the previous frame (positive away from the user, up). */
+    public static native function wheelY():Number;
   }
 }

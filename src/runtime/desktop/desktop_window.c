@@ -39,6 +39,7 @@ static struct {
   int keys[512];
   int mouse[8];
   float mx, my;
+  float wx, wy;
 } H = { .title = "cherry", .width = 960, .height = 540 };
 
 static void window_call(uint32_t callback) {
@@ -80,6 +81,7 @@ static void window_event(const sapp_event *e) {
     case SAPP_EVENTTYPE_MOUSE_DOWN: H.mouse[e->mouse_button & 7] = 1; break;
     case SAPP_EVENTTYPE_MOUSE_UP: H.mouse[e->mouse_button & 7] = 0; break;
     case SAPP_EVENTTYPE_MOUSE_MOVE: H.mx = e->mouse_x; H.my = e->mouse_y; break;
+    case SAPP_EVENTTYPE_MOUSE_SCROLL: H.wx += e->scroll_x; H.wy += e->scroll_y; break;
     default: break;
   }
   window_call(DESKTOP_CALLBACK_EVENT);
@@ -91,6 +93,8 @@ static void window_frame(void) {
   desktop_run_timers();
   gpu_frame_begin();
   window_call(DESKTOP_CALLBACK_FRAME);
+  H.wx = 0;
+  H.wy = 0;
   gpu_frame_end();
 }
 
@@ -179,6 +183,18 @@ static const char* sys_mouse_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64
   m3ApiReturn((double) H.my);
 }
 
+static const char* sys_mouse_wheel_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) H.wx);
+}
+
+static const char* sys_mouse_wheel_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+  m3ApiReturnType(double);
+  (void) runtime; (void) _ctx; (void) _mem;
+  m3ApiReturn((double) H.wy);
+}
+
 static const char* sys_mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
   m3ApiReturnType(uint32_t);
   m3ApiGetArg(double, b);
@@ -194,6 +210,7 @@ static void desktop_window_link(IM3Module mod) {
     { "isKeyDown", "i(F)", sys_key_down },
     { "x", "F()", sys_mouse_x }, { "y", "F()", sys_mouse_y },
     { "isButtonDown", "i(F)", sys_mouse_button },
+    { "wheelX", "F()", sys_mouse_wheel_x }, { "wheelY", "F()", sys_mouse_wheel_y },
   };
   size_t i;
   for (i = 0; i < sizeof(links) / sizeof(*links); i++) {

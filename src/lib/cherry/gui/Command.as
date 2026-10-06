@@ -28,7 +28,7 @@ package cherry.gui {
   public class Command {
     /** Restricts the following commands to the rectangle (x, y, w, h); a huge one means no restriction. */
     public static const CLIP:int = 0;
-    /** A filled rectangle (x, y, w, h) in `color`. */
+    /** A filled rectangle (x, y, w, h) in `color`, its corners rounded by `radius` when that is above 0. */
     public static const RECT:int = 1;
     /** `text` with its top-left corner at (x, y), in `font` at `scale`. */
     public static const TEXT:int = 2;
@@ -45,5 +45,6 @@ package cherry.gui {
     public var font:Font;
     public var scale:Number;
     public var icon:int;
+    public var radius:Number = 0;
   }
 }

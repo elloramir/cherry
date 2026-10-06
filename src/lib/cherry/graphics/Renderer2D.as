@@ -418,7 +418,8 @@ package cherry.graphics {
           else { scissor(int(c.x), int(c.y), int(c.w), int(c.h)); }
         } else if (c.type == Command.RECT) {
           setColor(c.color);
-          rect(c.x, c.y, c.w, c.h);
+          if (c.radius > 0) { roundRect(c.x, c.y, c.w, c.h, Math.min(c.radius, Math.min(c.w, c.h) / 2), 6); }
+          else { rect(c.x, c.y, c.w, c.h); }
         } else if (c.type == Command.TEXT) {
           setColor(c.color);
           print(c.font, c.text, c.x, c.y, c.scale);

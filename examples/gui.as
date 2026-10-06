@@ -21,10 +21,12 @@
 */
 
 package {
+  import cherry.geom.Rect;
   import cherry.graphics.Color;
   import cherry.graphics.Font;
   import cherry.graphics.Renderer2D;
   import cherry.graphics.gpu.GPU;
+  import cherry.gui.DockNode;
   import cherry.gui.GUI;
   import cherry.system.Window;
 
@@ -37,6 +39,7 @@ package {
     private var speed:Number = 1.5;
     private var name:String = "cherry";
     private var log:String = "nothing yet";
+    private var laidOut:Boolean;
 
     public function Demo() {
       open("gui", 960, 540);
@@ -45,11 +48,26 @@ package {
     override public function onInit():void {
       gfx = new Renderer2D(new GPU(this));
       gui = new GUI(Font.standard());
+      gui.enableDocking(this);
+      gui.dockMargin = 8;
+    }
+
+    private function layout():void {
+      var left:DockNode = gui.dockSplit(gui.dockRoot(), GUI.DOCK_LEFT, 0.28);
+      var right:DockNode = gui.dockSplit(gui.dockRoot(), GUI.DOCK_RIGHT, 0.25);
+      var bottom:DockNode = gui.dockSplit(right, GUI.DOCK_BOTTOM, 0.4);
+      gui.dockWindow("Controls", left);
+      gui.dockWindow("Log", right);
+      gui.dockWindow("Notes", bottom);
     }
 
     override public function onFrame():void {
       gui.poll();
       gui.begin();
+      if (!laidOut) {
+        layout();
+        laidOut = true;
+      }
 
       if (gui.beginWindow("Controls", 30, 30, 300, 330)) {
         gui.row([-1], 0);
@@ -90,14 +108,22 @@ package {
       }
 
       if (gui.beginWindow("Log", 360, 30, 260, 120)) {
-        gui.text("Last event: " + log + ". Drag the titles, resize from the corner, scroll the panel.");
+        gui.text("Last event: " + log + ". Drag a title over the dockspace to dock it, drag a tab out to float it, drag the splitters to resize.");
+        gui.endWindow();
+      }
+
+      if (gui.beginWindow("Notes", 360, 170, 260, 120)) {
+        gui.text("Windows dock as tabs or beside each other.");
         gui.endWindow();
       }
 
       gui.end();
 
       gfx.begin();
-      gfx.clear(Color.hex(0x2a3142));
+      gfx.clear(Color.hex(0x14161f));
+      var view:Rect = gui.dockCenter();
+      gfx.color(0.3, 0.3, 0.3, 1);
+      gfx.roundRect(view.x, view.y, view.width, view.height, gui.style.radius, 6);
       gfx.gui(gui);
     }
   }

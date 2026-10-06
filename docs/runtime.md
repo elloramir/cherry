@@ -103,12 +103,16 @@ gfx.gui(gui);
 Controls: `label`, `text` (a wrapped paragraph), `button`, `checkbox`, `slider`, `number`, `textbox`, `header`, `beginTree`, `beginPanel` (a scrolling region), windows
 and popups. A control returns its new value; `gui.changed` and `gui.submitted` say whether the last one changed or was confirmed. Windows can be dragged,
 resized and closed, and come to the front when clicked. Layout is by rows (`row`, `width`, `height`, `beginColumn`); `GUI.style` holds the font, the
-sizes and the colors. Two controls with the same label share an id, so scope them with `pushId`. Without `poll()`, feed the input with `mouseMove`,
+sizes and the colors. Two controls with the same label share an id, so scope them with `pushId`. Windows can be docked: `gui.enableDocking(window)` makes an invisible window the size of the program's window (less `gui.dockMargin`), the dockspace, and nothing else has to be
+called. A window dragged by its title can be dropped on the guides that appear (as a tab, beside a window, or on an edge of the dockspace), a tab dragged out becomes a free window
+again, and the splitters between docked windows can be dragged; what no window takes stays free, `gui.dockCenter()`, for the program to draw in. A program sets up the first layout with
+`dockRoot()`, `dockSplit(node, side, ratio)` and `dockWindow(title, node)`; `NO_DOCK` keeps a window free. Without a window, call `gui.dockspace(x, y, w, h)` every frame.
+Without `poll()`, feed the input with `mouseMove`,
 `mouseDown`, `mouseUp`, `scroll`, `keyDown`, `keyUp` and `typed`.
 
 ## Input
 
-`Keyboard.isKeyDown(Keyboard.LEFT)` and `Mouse.x()`, `Mouse.y()`, `Mouse.isButtonDown(0)` report the state at the time of the call.
+`Keyboard.isKeyDown(Keyboard.LEFT)` and `Mouse.x()`, `Mouse.y()`, `Mouse.isButtonDown(0)` report the state at the time of the call; `Mouse.wheelX()` and `Mouse.wheelY()` report how far the wheel turned since the previous frame.
 Key codes are the AS3 ones.
 
 ## Memory
