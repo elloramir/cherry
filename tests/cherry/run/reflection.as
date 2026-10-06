@@ -35,7 +35,7 @@ package {
       items[0].x = 5;
       items.sortOn("x", Array.NUMERIC | Array.DESCENDING);
       trace(items[0].x);
-      trace(any.secret);
+      try { trace(any.secret); } catch (e:ReferenceError) { trace("private"); }
     }
   }
 }

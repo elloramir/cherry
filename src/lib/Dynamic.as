@@ -42,6 +42,11 @@ package {
     return nb;
   }
 
+  /** True for an instance of a class that was not declared dynamic: no property can be added to it or taken from it. */
+  internal function sealed(o:*):Boolean {
+    return box_tag(o) == 3 && !__isDynamic(o);
+  }
+
   internal function hasField(o:*, name:String):Boolean {
     var names:String = __reflect_names(o);
     if (names == "__dyn" || name == "__dyn") { return false; }
@@ -63,6 +68,7 @@ package {
     var bag:PropertyBag = bagOf(o, false);
     if (bag != null && bag.replace(name, value)) { return; }
     if (hasField(o, name)) { __reflect_set(o, name, value); return; }
+    if (sealed(o)) { throw new ReferenceError("Error #1056: Cannot create property " + name + " on " + __className(o) + ".", 1056); }
     bagOf(o, true).set(name, value);
   }
 
@@ -81,7 +87,11 @@ package {
     var v:* = __reflect_get(o, name);
     if (v != null) { return v; }
     var bag:PropertyBag = bagOf(o, false);
-    return bag == null ? null : bag.get(name);
+    if (bag != null && bag.has(name)) { return bag.get(name); }
+    if (sealed(o) && !hasField(o, name)) {
+      throw new ReferenceError("Error #1069: Property " + name + " not found on " + __className(o) + " and there is no default value.", 1069);
+    }
+    return null;
   }
 
   /** key in x */
@@ -95,8 +105,10 @@ package {
   public function __dynDelete(o:*, key:*):Boolean {
     if (o is Array) { var a:Array = o; var i:int = key; if (i >= 0 && i < a.length) { a.__set(i, null); } return true; }
     if (o is Dictionary) { var d:Dictionary = o; d.remove(key); return true; }
+    if (sealed(o) || hasField(o, String(key))) { return false; }
     var bag:PropertyBag = bagOf(o, false);
-    return bag != null && bag.remove(String(key));
+    if (bag != null) { bag.remove(String(key)); }
+    return true;
   }
 
   /** x.hasOwnProperty(key) */

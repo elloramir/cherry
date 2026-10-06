@@ -204,6 +204,7 @@ typedef struct Codegen {
   int cgvars;
   int init_statics;
   int classname_fn;
+  int dynamic_fn;
   int destroy_fn;
   int reflect_get_fn;
   int reflect_set_fn;
@@ -720,6 +721,11 @@ static unsigned char cg_coerce_to(Codegen *cg, Type *from, Type *to) {
         from->kind == TYPE_ARRAY || from->kind == TYPE_FUNCTION)) {
       return wasm_type_of(from);
     }
+    return cg_box(cg, from);
+  }
+  if ((to->kind == TYPE_OBJECT || to == g_object_type) && from && (from->kind == TYPE_STRING || from->kind == TYPE_BOOL ||
+      from->kind == TYPE_INT || from->kind == TYPE_UINT || from->kind == TYPE_NUMBER)) {
+    /* every value is an Object: a string, a number or a boolean travels boxed, as in a * */
     return cg_box(cg, from);
   }
   if (from && from->kind == TYPE_ANY) { return cg_unbox(cg, to); }
@@ -1857,6 +1863,22 @@ static unsigned char cg_closure_call(Codegen *cg, Node *n) {
 }
 
 /* Primitive `is` test: pushes an i32. Returns 0 when `ct` is not a primitive. */
+/* Leaves 1 when the f64 in `v` is a whole number between lo and hi. */
+static void cg_whole_between(Codegen *cg, int v, double lo, double hi) {
+  cg_get(cg, v);
+  cg_get(cg, v);
+  cg_op(cg, 0x9D);
+  cg_op(cg, 0x61);
+  cg_get(cg, v);
+  cg_f64(cg, lo);
+  cg_op(cg, 0x66);
+  cg_op(cg, 0x71);
+  cg_get(cg, v);
+  cg_f64(cg, hi);
+  cg_op(cg, 0x65);
+  cg_op(cg, 0x71);
+}
+
 static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
   Type *lt = (Type*) left->stype;
   int want_tag;
@@ -1887,11 +1909,34 @@ static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
     case TYPE_BOOL: want_tag = 1; break;
     default: return 0;
   }
+  if (lt && lt->kind == TYPE_ANY && (ct->kind == TYPE_INT || ct->kind == TYPE_UINT)) {
+    /* a number that is whole and fits */
+    cg_expr(cg, left);
+    cg_set(cg, cg->vtmp2);
+    cg_get(cg, cg->vtmp2);
+    cg_call(cg, cg->import_box_tag);
+    cg_f64(cg, 0.0);
+    cg_op(cg, 0x61);
+    cg_get(cg, cg->vtmp2);
+    cg_call(cg, cg->import_unbox_f64);
+    cg_set(cg, cg->scratch_f);
+    if (ct->kind == TYPE_INT) { cg_whole_between(cg, cg->scratch_f, -2147483648.0, 2147483647.0); }
+    else { cg_whole_between(cg, cg->scratch_f, 0.0, 4294967295.0); }
+    cg_op(cg, 0x71);
+    return 1;
+  }
   if (lt && lt->kind == TYPE_ANY) {
     cg_expr(cg, left);
     cg_call(cg, cg->import_box_tag);
     cg_f64(cg, (double) want_tag);
     cg_op(cg, 0x61);
+    return 1;
+  }
+  if (lt && lt->kind == TYPE_NUMBER && (ct->kind == TYPE_INT || ct->kind == TYPE_UINT)) {
+    cg_expr(cg, left);
+    cg_set(cg, cg->scratch_f);
+    if (ct->kind == TYPE_INT) { cg_whole_between(cg, cg->scratch_f, -2147483648.0, 2147483647.0); }
+    else { cg_whole_between(cg, cg->scratch_f, 0.0, 4294967295.0); }
     return 1;
   }
   cg_expr(cg, left);
@@ -2323,12 +2368,18 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             }
             {
               int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+              Type *pt = (Type*) s->decl->as.function.params.items[0]->stype;
               wt = cg_expr(cg, n->as.assign.value);
+              if (pt && n->as.assign.value->stype) {
+                cg_coerce_to(cg, (Type*) n->as.assign.value->stype, pt);
+                wt = wasm_type_of(pt);
+              }
               cg_set(cg, tmp);
               cg_expr(cg, target->as.member.obj);
               cg_tee(cg, recv);
               cg_get(cg, tmp);
-              cg_accessor_vcall(cg, s, recv);
+              if (target->as.member.obj->type == NODE_SUPER) { cg_call(cg, s->func_index); }
+              else { cg_accessor_vcall(cg, s, recv); }
               cg_get(cg, tmp);
             }
             return wt;
@@ -2875,6 +2926,11 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_call(cg, cg->classname_fn);
         return WASM_I32;
       }
+      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__isDynamic")) {
+        cg_expr(cg, n->as.call.args.items[0]);
+        cg_call(cg, cg->dynamic_fn);
+        return WASM_I32;
+      }
       if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__retain_t")) {
         Type *at = (Type*) n->as.call.args.items[0]->stype;
         unsigned char wt = cg_expr(cg, n->as.call.args.items[0]);
@@ -3113,7 +3169,8 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         if (g && g->func_index >= 0) {
           int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
           cg_tee(cg, recv);
-          cg_accessor_vcall(cg, g, recv);
+          if (n->as.member.obj->type == NODE_SUPER) { cg_call(cg, g->func_index); }
+          else { cg_accessor_vcall(cg, g, recv); }
           return wasm_type_of(g->type);
         }
       }
@@ -4468,6 +4525,8 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     cg.classname_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 0, 0), NULL);
     cg.destroy_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
+    wasm_add_func(&cg.wasm, cg_sig(&cg, p_i32, 1, 1, WASM_I32), NULL);
+    cg.dynamic_fn = cg.wasm.nimports + cg.wasm.nfuncs - 1;
     /* string primitives live in the lib (Text.as) */
     cg.import_concat = cg_func_index(&cg, NULL, GetStr("__strConcat"));
     cg.import_str_eq = cg_func_index(&cg, NULL, GetStr("__strEqual"));
@@ -4678,6 +4737,33 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
         cg_block_end(&cg);
       }
       cg_i32(&cg, cg_string(&cg, GetStr("Object")));
+      cg_op(&cg, 0x0F);
+    }
+    {
+      /* __isDynamic: whether the class of an instance was declared dynamic (properties can be added to it). */
+      Type *seen[256];
+      int nseen = 0, k, j;
+      cg_begin_function(&cg, cg.dynamic_fn, 1);
+      cg.cur_ret = &t_bool;
+      cg.cur_has_result = 1;
+      cg.cur_ret_wtype = WASM_I32;
+      cg.cur_is_closure = 0;
+      for (k = 0; k < cg.nfuncs && nseen < 256; k++) {
+        Type *o = cg.funcs[k].owner;
+        if (!o || !o->info || o->info->is_interface || !o->info->dynamic || strstr(o->name.c_str, ".<") != NULL) { continue; }
+        for (j = 0; j < nseen; j++) { if (seen[j] == o) { break; } }
+        if (j < nseen) { continue; }
+        seen[nseen++] = o;
+        cg_get(&cg, 0);
+        cg_load(&cg, 0x28, 4, 2);
+        cg_i32(&cg, o->info->id);
+        cg_op(&cg, 0x46);
+        cg_if_begin(&cg);
+        cg_i32(&cg, 1);
+        cg_op(&cg, 0x0F);
+        cg_block_end(&cg);
+      }
+      cg_i32(&cg, 0);
       cg_op(&cg, 0x0F);
     }
     {

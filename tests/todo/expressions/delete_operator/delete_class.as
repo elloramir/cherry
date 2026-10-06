@@ -6,7 +6,6 @@
 package {
   import cherry.test.Assert;
   import cherry.test.Assert;
-  var Account:*;
 
   class Account {
     var name = "Jon";

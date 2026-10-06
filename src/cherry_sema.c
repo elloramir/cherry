@@ -1802,7 +1802,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       return s->self ? (s->self->value_of ? s->self->value_of : s->self) : &t_object;
     case NODE_SUPER:
       if (!s->self || s->in_static) { sema_error(s, n, "'super' can only be used in the methods of a class"); }
-      return s->self ? s->self : &t_object;
+      return s->self ? (s->self->info && s->self->info->super ? s->self->info->super : s->self) : &t_object;
     case NODE_IDENT: {
       int in_callee = s->in_callee;
       Symbol *sym = lookup_ident(s, n);
@@ -2104,6 +2104,10 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
            string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_names"))) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_string;
+      }
+      if (n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__isDynamic")) {
+        for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
+        return &t_bool;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
           (string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_get") ||
