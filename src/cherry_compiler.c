@@ -20,17 +20,6 @@
 ** IN THE SOFTWARE.
 */
 
-#include "common/cherry_array.c"
-#include "common/cherry_arena.c"
-#include "common/cherry_string.c"
-#include "common/cherry_file.c"
-#include "cherry_lexer.c"
-#include "cherry_ast.c"
-#include "cherry_walk.c"
-#include "cherry_parser.c"
-#include "cherry_sema.c"
-#include "cherry_wasm.c"
-#include "cherry_codegen.c"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -282,10 +282,3 @@ static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl);
 static void cg_release_value(Codegen *cg, Type *t);
 static void cg_switch_emit(Codegen *cg, CGGroup *g, int n, int i, int disc, unsigned char wt);
 
-#include "codegen/cherry_cg_emit.c"
-#include "codegen/cherry_cg_runtime.c"
-#include "codegen/cherry_cg_closure.c"
-#include "codegen/cherry_cg_expr.c"
-#include "codegen/cherry_cg_stmt.c"
-#include "codegen/cherry_cg_inline.c"
-#include "codegen/cherry_cg_entry.c"

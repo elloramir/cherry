@@ -191,9 +191,3 @@ static Type t_any     = { TYPE_ANY,      GetStr("*"), NULL };
 static Type* sema_expr(Sema *s, Node *n);
 static Type* sema_expr_impl(Sema *s, Node *n);
 
-#include "sema/cherry_sema_types.c"
-#include "sema/cherry_sema_scope.c"
-#include "sema/cherry_sema_member.c"
-#include "sema/cherry_sema_decl.c"
-#include "sema/cherry_sema_expr.c"
-#include "sema/cherry_sema_layout.c"
