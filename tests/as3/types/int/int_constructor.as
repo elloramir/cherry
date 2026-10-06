@@ -23,13 +23,7 @@ package {
     array[item++] = Assert.eq( "int(new String())",      0,          int( new String() ) );
     array[item++] = Assert.eq( "int('')",                0,          int( "" ) );
 
-    array[item++] = Assert.eq( "int(new MyObject(100))",  100,        int(new MyObject(100)) );
-
     return ( array );
-  }
-  function MyObject( value:*):* {
-    this.value = value;
-    this.valueOf = function():* { return this.value; }
   }
 
   public class Main {

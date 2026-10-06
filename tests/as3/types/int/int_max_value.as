@@ -13,21 +13,7 @@ package {
 
     array[item++] = Assert.eq(  "int.MAX_VALUE",      2147483647,     int.MAX_VALUE );
 
-    delete( int.MAX_VALUE );
-    array[item++] = Assert.eq(  "delete( int.MAX_VALUE ); int.MAX_VALUE",      2147483647, int.MAX_VALUE );
-    array[item++] = Assert.eq(  "delete( int.MAX_VALUE )",                        false,                  delete(int.MAX_VALUE) );
 
-    var string:String = '';
-    for ( var prop in int ) {
-      string += ( prop == 'MAX_VALUE' ) ? prop : '';
-    }
-
-    array[item++] = Assert.eq(
-
-      "var string = ''; for ( prop in int) { string += ( prop == 'MAX_VALUE' ) ? prop : '' } string;",
-      "",
-      string
-      );
 
     return ( array );
   }

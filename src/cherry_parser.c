@@ -51,13 +51,28 @@ typedef struct Parser {
   int keep_docs;
   int no_in;
   String ns_attr;
+  const char *dir;
 } Parser;
 
 void parser_init(Parser *p, Arena *a, const char *src);
+void parser_set_dir(Parser *p, const char *path);
 Node* parser_parse(Parser *p);
+static char* cherry_readfile(const char *path);
 
 static Node* parse_expr(Parser *p, int min_prec);
 static Node* parse_unary(Parser *p);
+/* int(), uint(), Number(), Boolean() and String() with no argument are the default value of the type. */
+static Node* conversion_default(Parser *p, Node *callee, int line) {
+  Node *v;
+  if (callee->type != NODE_IDENT) { return NULL; }
+  if (string_equal_cstr(callee->as.ident.name, "String")) { v = node_new(p->arena, NODE_STRING, line); v->as.string.value = GetStr(""); }
+  else if (string_equal_cstr(callee->as.ident.name, "Boolean")) { v = node_new(p->arena, NODE_BOOL, line); v->as.bool_.value = 0; }
+  else if (string_equal_cstr(callee->as.ident.name, "Number") || string_equal_cstr(callee->as.ident.name, "int") ||
+           string_equal_cstr(callee->as.ident.name, "uint")) { v = node_new(p->arena, NODE_NUMBER, line); v->as.number.value = 0; }
+  else { return NULL; }
+  return v;
+}
+
 static Node* parse_postfix(Parser *p);
 static Node* parse_primary(Parser *p);
 static Node* parse_statement(Parser *p);
@@ -397,16 +412,10 @@ static Node* parse_new(Parser *p) {
   n->as.new_.callee = callee;
   if (check(p, TOK_LPAREN)) { n->as.new_.args = parse_args(p); }
   if (string_equal_cstr(callee->as.ident.name, "String") || string_equal_cstr(callee->as.ident.name, "Number") ||
-      string_equal_cstr(callee->as.ident.name, "Boolean")) {
-    /* new String(x), new Number(x), new Boolean(x) are the values themselves (there are no wrapper objects). */
-    if (n->as.new_.args.count == 0) {
-      /* the default value */
-      Node *v;
-      if (string_equal_cstr(callee->as.ident.name, "String")) { v = node_new(p->arena, NODE_STRING, n->line); v->as.string.value = GetStr(""); }
-      else if (string_equal_cstr(callee->as.ident.name, "Number")) { v = node_new(p->arena, NODE_NUMBER, n->line); v->as.number.value = 0; }
-      else { v = node_new(p->arena, NODE_BOOL, n->line); v->as.bool_.value = 0; }
-      return v;
-    }
+      string_equal_cstr(callee->as.ident.name, "Boolean") || string_equal_cstr(callee->as.ident.name, "int") ||
+      string_equal_cstr(callee->as.ident.name, "uint")) {
+    /* new String(x), new Number(x), new Boolean(x), new int(x) are the values themselves (there are no wrapper objects). */
+    if (n->as.new_.args.count == 0) { return conversion_default(p, callee, n->line); }
     Node *call = node_new(p->arena, NODE_CALL, n->line);
     call->as.call.callee = callee;
     call->as.call.args = n->as.new_.args;
@@ -560,9 +569,11 @@ static Node* parse_postfix(Parser *p) {
       }
       case TOK_LPAREN: {
         Node *n = node_new(p->arena, NODE_CALL, e->line);
+        Node *dv;
         n->as.call.callee = e;
         n->as.call.args = parse_args(p);
-        e = n;
+        dv = n->as.call.args.count == 0 ? conversion_default(p, e, e->line) : NULL;
+        e = dv ? dv : n;
         break;
       }
       case TOK_INC: case TOK_DEC: {
@@ -889,8 +900,46 @@ static Node* parse_statement(Parser *p) {
   return n;
 }
 
+/* include "file": the statements of the file stand where the directive is; the path is relative to the file that includes it. */
+static Node* parse_include(Parser *p) {
+  Node *n = node_new(p->arena, NODE_BLOCK, p->cur.line);
+  Lexer saved_lx;
+  Token saved_cur, saved_prev;
+  String name;
+  char *full, *src, *text;
+  size_t dl = p->dir ? strlen(p->dir) : 0;
+  parser_next(p);
+  name = string_unescape(p, p->cur.start + 1, p->cur.length - 2);
+  parser_next(p);
+  match(p, TOK_SEMI);
+  full = arena_alloc(p->arena, dl + name.size + 1, 1);
+  if (name.size && name.c_str[0] != '/') { memcpy(full, p->dir, dl); } else { dl = 0; }
+  memcpy(full + dl, name.c_str, name.size);
+  full[dl + name.size] = '\0';
+  src = cherry_readfile(full);
+  if (!src) { error(p, "could not open the included file '%s'", full); }
+  text = arena_alloc(p->arena, strlen(src) + 1, 1);
+  strcpy(text, src);
+  free(src);
+  saved_lx = p->lx;
+  saved_cur = p->cur;
+  saved_prev = p->prev;
+  lexer_init(&p->lx, text);
+  parser_next(p);
+  while (p->cur.type != TOK_EOF) { nodelist_push(p->arena, &n->as.block.stmts, parse_statement(p)); }
+  p->lx = saved_lx;
+  p->cur = saved_cur;
+  p->prev = saved_prev;
+  return n;
+}
+
 static Node* parse_statement_inner(Parser *p) {
   while (at_metadata(p)) { skip_metadata(p); }
+  if (p->cur.type == TOK_INCLUDE) {
+    Lexer ahead = p->lx;
+    Token nx = lexer_next(&ahead);
+    if (nx.type == TOK_STRING && nx.line == p->cur.line) { return parse_include(p); }
+  }
   if (is_modifier(p->cur.type) || at_virtual(p) || at_ns_attr(p)) { return parse_declaration(p); }
   switch (p->cur.type) {
     case TOK_LBRACE:   return parse_block(p);
@@ -1268,6 +1317,16 @@ void parser_init(Parser *p, Arena *a, const char *src) {
   memset(p, 0, sizeof(*p));
   p->arena = a;
   lexer_init(&p->lx, src);
+}
+
+/* The directory of the file being parsed, with its trailing slash: where an include looks for files. */
+void parser_set_dir(Parser *p, const char *path) {
+  const char *slash = strrchr(path, '/');
+  size_t n = slash ? (size_t) (slash - path) + 1 : 0;
+  char *dir = arena_alloc(p->arena, n + 1, 1);
+  memcpy(dir, path, n);
+  dir[n] = '\0';
+  p->dir = dir;
 }
 
 Node* parser_parse(Parser *p) {

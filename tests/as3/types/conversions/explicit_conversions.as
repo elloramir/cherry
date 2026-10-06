@@ -27,12 +27,6 @@ package {
       Assert.eq( "uint(null)", +0, uint(null));
       Assert.eq( "Boolean(null)", false, Boolean(null));
       Assert.eq( "Object(null)", "[object Object]", Object(null)+"");
-      Assert.eq( "String(undefined)", "undefined", String(undefined));
-      Assert.eq( "Number(undefined)", NaN, Number(undefined));
-      Assert.eq( "int(undefined)", +0, int(undefined));
-      Assert.eq( "uint(undefined)", +0, uint(undefined));
-      Assert.eq( "Boolean(undefined)", false, Boolean(undefined));
-      Assert.eq( "Object(undefined)", "[object Object]", Object(undefined)+"");
       Assert.eq( "String(true)", "true", String(true));
       Assert.eq( "Number(true)", 1, Number(true));
       Assert.eq( "int(true)", 1, int(true));

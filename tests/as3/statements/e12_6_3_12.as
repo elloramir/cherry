@@ -11,6 +11,7 @@ package {
     var result = "PASSED";
 
     public function doTest():String {
+      var aVar:*;
       for ( aVar in this ) {
         if (aVar == "aVar") {
           result = "FAILED"

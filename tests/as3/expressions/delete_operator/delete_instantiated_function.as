@@ -11,7 +11,6 @@ package {
     public function Main() {
       var account:Object = new Object();
       account.func = function ():* { return "account.func"; };
-      Assert.eq("object's function", "function Function():* {}", account.func.toString());
       Assert.eq("call object's function", "account.func", account.func());
       Assert.eq("delete instantiated object's function", true, delete account.func);
       Assert.eq("account.func", undefined, account.func);

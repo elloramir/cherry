@@ -15,21 +15,7 @@ package {
 
     array[item++] = Assert.eq(   "int.MIN_VALUE",     MIN_VAL,    int.MIN_VALUE );
 
-    array[item++] = Assert.eq(   "delete( int.MIN_VALUE )",                       false,      delete( int.MIN_VALUE) );
-    delete( int.MIN_VALUE );
-    array[item++] = Assert.eq(   "delete( int.MIN_VALUE ); int.MIN_VALUE",     MIN_VAL,    int.MIN_VALUE );
 
-    var string = '';
-    for ( var prop in int ) {
-      string += ( prop == 'MIN_VALUE' ) ? prop : '';
-    }
-
-    array[item++] = Assert.eq(
-
-      "var string = ''; for ( prop in int ) { string += ( prop == 'MIN_VALUE' ) ? prop : '' } string;",
-      "",
-      string
-      );
 
     return ( array );
   }

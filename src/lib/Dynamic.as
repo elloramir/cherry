@@ -59,6 +59,17 @@ package {
     return __reflect_all(o).split(",").indexOf(mark + name) >= 0;
   }
 
+  /** Object(value): the value itself, a new object when there is none. */
+  public function __toObject(v:*):* {
+    if (v == null) { return new Object(); }
+    return v;
+  }
+
+  /** A method of an untyped value was called with fewer arguments than it needs. */
+  public function __argCountError(name:String, expected:int, got:int):void {
+    throw new ArgumentError("Error #1063: Argument count mismatch on " + name + "(). Expected " + expected + ", got " + got + ".", 1063);
+  }
+
   /** a + b when one side is untyped: text when either is a string, a sum otherwise. */
   public function __dynAdd(a:*, b:*):* {
     if (a is String || b is String) {

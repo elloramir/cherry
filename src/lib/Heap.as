@@ -319,7 +319,7 @@ package {
     var v:Number = mem_load_f64(p + 8);
     if (tag == 2) { return __addr_str(int(v)); }
     if (tag == 1) { return v != 0 ? "true" : "false"; }
-    if (tag == 4) { return "null"; }
+    if (tag == 4) { return null; }
     if (tag == 0) { return numStr(v); }
     return null;
   }
@@ -361,6 +361,7 @@ package {
   /** a === b for two untyped values: the kinds must match too. */
   internal function strictEquals(a:int, b:int):Boolean {
     if (a == b) { return true; }
+    if (valueIsNull(a) && valueIsNull(b)) { return true; }
     if (boxTag(a) != boxTag(b)) { return false; }
     return valueEqual(a, b);
   }

@@ -976,6 +976,14 @@ static Type* param_type_of(Sema *s, Node *fn, int i);
 static void check_assignable(Sema *s, Node *t) {
   if (t->type == NODE_IDENT) {
     Symbol *sym = lookup_ident(s, t);
+    Field *cf = s->self && sym ? class_find_field(s->self, t->as.ident.name) : NULL;
+    if (cf && sym->decl == cf->decl) {
+      /* a field: a constant one is written by the constructor of its class */
+      if ((cf->flags & MOD_CONST) && ((cf->flags & MOD_STATIC) || !s->in_ctor || cf->owner != s->self)) {
+        sema_error(s, t, "cannot assign to the constant '%s'", t->as.ident.name.c_str);
+      }
+      return;
+    }
     if (sym && sym->kind == SYM_CONST && sym->decl && sym->decl->type == NODE_VARDECL && sym->decl->as.vardecl.init) {
       sema_error(s, t, "cannot assign to the constant '%s'", t->as.ident.name.c_str);
       return;
@@ -989,7 +997,7 @@ static void check_assignable(Sema *s, Node *t) {
     if (!sym && s->self) {
       Field *f = class_find_field(s->self, t->as.ident.name);
       if (f) {
-        if ((f->flags & MOD_CONST) && (f->init || (f->flags & MOD_STATIC) || !s->in_ctor || f->owner != s->self)) {
+        if ((f->flags & MOD_CONST) && ((f->flags & MOD_STATIC) || !s->in_ctor || f->owner != s->self)) {
           sema_error(s, t, "cannot assign to the constant '%s'", t->as.ident.name.c_str);
         }
         return;
@@ -1011,7 +1019,7 @@ static void check_assignable(Sema *s, Node *t) {
     f = class_find_field(o, t->as.member.name);
     if (f) {
       int self_ref = t->as.member.obj->type == NODE_THIS;
-      if ((f->flags & MOD_CONST) && (f->init || (f->flags & MOD_STATIC) || !s->in_ctor || !self_ref || f->owner != s->self)) {
+      if ((f->flags & MOD_CONST) && ((f->flags & MOD_STATIC) || !s->in_ctor || !self_ref || f->owner != s->self)) {
         sema_error(s, t, "cannot assign to the constant '%s'", t->as.member.name.c_str);
       }
       return;
@@ -1566,7 +1574,7 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
           fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
           fld->init = d->as.vardecl.init;
             fld->decl = d;
-          if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init && ft->kind != TYPE_ANY) {
+          if ((m->as.var.flags & MOD_CONST) && (m->as.var.flags & MOD_STATIC) && d->as.vardecl.init && ft->kind != TYPE_ANY) {
             Node *iv = d->as.vardecl.init;
             if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
             else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }
@@ -2203,6 +2211,12 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           return ct;
         }
       }
+      if (n->as.call.callee->type == NODE_IDENT && n->as.call.args.count == 1 && string_equal_cstr(n->as.call.callee->as.ident.name, "Object") &&
+          !s->in_lib && (!lookup(s, n->as.call.callee->as.ident.name) || lookup(s, n->as.call.callee->as.ident.name)->kind == SYM_CLASS)) {
+        /* Object(value) is the value itself, a new object for null */
+        sema_expr(s, n->as.call.args.items[0]);
+        return &t_any;
+      }
       if (n->as.call.callee->type == NODE_IDENT && n->as.call.args.count == 1) {
         /* Type(value): conversion to a class. */
         String cn2 = n->as.call.callee->as.ident.name;
@@ -2312,7 +2326,8 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_UPDATE: {
       Type *ot = sema_expr(s, n->as.unary.operand);
       check_assignable(s, n->as.unary.operand);
-      return ot;
+      /* x++ is a number, whatever x held */
+      return types_numeric(ot) ? ot : &t_number;
     }
     case NODE_BINARY: {
       Type *l = sema_expr(s, n->as.binary.left);
@@ -2462,7 +2477,7 @@ static void structure_class(Sema *s, Node *n) {
             fld = class_add_field(s, ci, d->as.vardecl.name, ft, m->as.var.flags);
             fld->init = d->as.vardecl.init;
             fld->decl = d;
-            if ((m->as.var.flags & MOD_CONST) && d->as.vardecl.init && ft->kind != TYPE_ANY) {
+            if ((m->as.var.flags & MOD_CONST) && (m->as.var.flags & MOD_STATIC) && d->as.vardecl.init && ft->kind != TYPE_ANY) {
               Node *iv = d->as.vardecl.init;
               if (iv->type == NODE_NUMBER) { fld->has_const = 1; fld->const_value = iv->as.number.value; }
               else if (iv->type == NODE_BOOL) { fld->has_const = 1; fld->const_value = iv->as.bool_.value ? 1 : 0; }

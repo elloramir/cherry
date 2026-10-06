@@ -7,6 +7,13 @@ package {
   import cherry.test.Assert;
   import cherry.test.Assert;
 
+  var PropertyArray:*;
+  var ValueArray:*;
+  var tcCompany:*;
+  var tcLength:*;
+  var tcZero:*;
+  var tcYear:*;
+
   function ForIn_1( object:*):* {
     PropertyArray = new Array();
     ValueArray = new Array();

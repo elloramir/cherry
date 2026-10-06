@@ -66,6 +66,7 @@ static int parse_source(Arena *a, Node *master, const char *src, const char *nam
   Node *prog;
   int i;
   parser_init(&p, a, src);
+  if (!is_lib) { parser_set_dir(&p, name); }
   prog = parser_parse(&p);
   if (!prog) {
     fprintf(stderr, "%s:%d: error: %s\n", name, p.line, p.error);

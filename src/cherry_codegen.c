@@ -231,6 +231,7 @@ static unsigned char cg_unbox(Codegen *cg, Type *to);
 static Node* cg_func_decl(Codegen *cg, int index);
 static unsigned char cg_call_typed(Codegen *cg, int fi, Type *ret_type);
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m);
+static Field* cg_find_gvar(Codegen *cg, String name);
 static void cg_emit_args(Codegen *cg, NodeList *args, Node *decl);
 static void cg_release_value(Codegen *cg, Type *t);
 static void cg_switch_emit(Codegen *cg, CGGroup *g, int n, int i, int disc, unsigned char wt);
@@ -595,8 +596,15 @@ static void cg_f64(Codegen *cg, double value) {
 static void cg_coerce_cond(Codegen *cg, unsigned char wt, Node *e);
 static void cg_coerce_bool(Codegen *cg, unsigned char wt) {
   if (wt == WASM_F64) {
+    /* a number is true unless it is 0 or NaN */
+    cg_set(cg, cg->fmod_a);
+    cg_get(cg, cg->fmod_a);
     cg_f64(cg, 0.0);
     cg_op(cg, 0x62);
+    cg_get(cg, cg->fmod_a);
+    cg_get(cg, cg->fmod_a);
+    cg_op(cg, 0x61);
+    cg_op(cg, 0x71);
   }
 }
 
@@ -703,6 +711,7 @@ static unsigned char cg_unbox(Codegen *cg, Type *to) {
       return WASM_I32;
     case TYPE_INT: case TYPE_UINT: case TYPE_NUMBER:
       cg_call(cg, cg->import_unbox_f64);
+      if (to && to->kind != TYPE_NUMBER) { cg_wrap_int(cg, to->kind == TYPE_UINT); }
       return WASM_F64;
     case TYPE_STRING:
       cg_call(cg, cg->import_str_of_box);
@@ -1833,6 +1842,13 @@ static int cb_hoist(Node *n, void *ud) {
   return 1;
 }
 
+/* How many arguments a function needs: up to its last parameter that has no default value and is not ...rest. */
+static int cg_required_params(NodeList *ps) {
+  int i, req = 0;
+  for (i = 0; i < ps->count; i++) { if (!ps->items[i]->as.param.value && !ps->items[i]->as.param.rest) { req = i + 1; } }
+  return req;
+}
+
 /* Whether the code being generated may call this method of an untyped value: private ones belong to their class, protected ones to it and its subclasses. */
 static int cg_method_visible(Codegen *cg, Type *owner, Node *decl) {
   int flags = decl->as.function.flags;
@@ -1892,6 +1908,11 @@ static int cg_is_closure_call(Codegen *cg, Node *n) {
       CGLocal *l = cg_local(cg, callee->as.ident.name);
       Field *f;
       if (l) { return l->type && (l->type->kind == TYPE_FUNCTION || l->type->kind == TYPE_ANY); }
+      if (!cg->self || !class_find_field(cg->self, callee->as.ident.name)) {
+        /* a variable of the package that holds a function */
+        Field *gv = cg_find_gvar(cg, callee->as.ident.name);
+        if (gv && gv->type && (gv->type->kind == TYPE_FUNCTION || gv->type->kind == TYPE_ANY)) { return 1; }
+      }
       if (!cg->self) { return 0; }
       if (class_find_method(cg->self, callee->as.ident.name)) { return 0; }
       f = class_find_field(cg->self, callee->as.ident.name);
@@ -2040,7 +2061,7 @@ static int cg_is_primitive(Codegen *cg, Node *left, Type *ct) {
     cg_op(cg, 0x61);
     return 1;
   }
-  if (lt && lt->kind == TYPE_NUMBER && (ct->kind == TYPE_INT || ct->kind == TYPE_UINT)) {
+  if (lt && (lt->kind == TYPE_NUMBER || lt->kind == TYPE_INT || lt->kind == TYPE_UINT) && (ct->kind == TYPE_INT || ct->kind == TYPE_UINT)) {
     cg_expr(cg, left);
     cg_set(cg, cg->scratch_f);
     if (ct->kind == TYPE_INT) { cg_whole_between(cg, cg->scratch_f, -2147483648.0, 2147483647.0); }
@@ -2982,6 +3003,13 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           }
           return WASM_I32;
         }
+        if (string_equal_cstr(callee->as.ident.name, "Object") && !n->is_cast && !cg_find_gvar(cg, callee->as.ident.name)) {
+          cg_expr(cg, a0);
+          if (at && at->kind != TYPE_ANY) { cg_coerce_to(cg, at, &t_any); }
+          cg_call(cg, cg_func_index(cg, NULL, GetStr("__toObject")));
+          cg_note(cg, &t_any);
+          return WASM_I32;
+        }
         if (string_equal_cstr(callee->as.ident.name, "Number")) {
           unsigned char wt = cg_expr(cg, a0);
           if (at && at->kind == TYPE_STRING) {
@@ -3143,19 +3171,34 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           ((Type*) callee->as.member.obj->stype)->kind == TYPE_ANY) {
         /* Method of an untyped value: dispatched through the vtable slot of that name. */
         Method *any = NULL;
-        int k;
-        for (k = 0; k < cg->nfuncs && !any; k++) {
-          Type *o = cg->funcs[k].owner;
-          if (o && o->info && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) && cg_method_visible(cg, o, cg->funcs[k].decl) &&
-              string_equal(cg->funcs[k].name, callee->as.member.name) && !o->info->is_interface) {
-            /* the first method of that name that takes this many arguments */
-            Method *cand = class_find_method(o, callee->as.member.name);
-            NodeList *ps = cand && cand->decl ? &cand->decl->as.function.params : NULL;
-            if (ps && (ps->count >= n->as.call.args.count || (ps->count && ps->items[ps->count - 1]->as.param.rest))) { any = cand; }
+        int k, pass;
+        /* the first method of that name that takes this many arguments (one that needs more only when there is no other) */
+        for (pass = 0; pass < 2 && !any; pass++) {
+          for (k = 0; k < cg->nfuncs && !any; k++) {
+            Type *o = cg->funcs[k].owner;
+            if (o && o->info && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) && cg_method_visible(cg, o, cg->funcs[k].decl) &&
+                string_equal(cg->funcs[k].name, callee->as.member.name) && !o->info->is_interface) {
+              Method *cand = class_find_method(o, callee->as.member.name);
+              NodeList *ps = cand && cand->decl ? &cand->decl->as.function.params : NULL;
+              if (ps && (ps->count >= n->as.call.args.count || (ps->count && ps->items[ps->count - 1]->as.param.rest)) &&
+                  (pass || cg_required_params(ps) <= n->as.call.args.count)) { any = cand; }
+            }
           }
         }
         if (any) {
-          unsigned char r = cg_dyn_call(cg, callee->as.member.obj, &n->as.call.args, any);
+          int req = cg_required_params(&any->decl->as.function.params);
+          unsigned char r;
+          if (n->as.call.args.count < req) {
+            /* too few arguments for a method of an untyped value: found out when the call runs */
+            cg_i32(cg, cg_string(cg, callee->as.member.name));
+            cg_f64(cg, req);
+            cg_f64(cg, n->as.call.args.count);
+            cg_call(cg, cg_func_index(cg, NULL, GetStr("__argCountError")));
+            cg_exc_check(cg);
+            cg_i32(cg, 0);
+            return WASM_I32;
+          }
+          r = cg_dyn_call(cg, callee->as.member.obj, &n->as.call.args, any);
           if (!cg_ret_is_void(any->decl) && any->type) { cg_coerce_to(cg, any->type, &t_any); }
           return r == WASM_F64 ? WASM_I32 : r;
         }
@@ -3841,7 +3884,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
       Type *vt = (Type*) n->as.throw_.value->stype;
       int base = cg->ntmp;
       cg_expr(cg, n->as.throw_.value);
-      if (vt && vt->kind != TYPE_ANY) { cg_box(cg, vt); }
+      if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
       cg_retain(cg);
       cg_set(cg, cg->vtmp);
       cg_flush_from(cg, 0, 0);

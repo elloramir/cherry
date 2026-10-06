@@ -13,10 +13,10 @@ package {
   class AObj {
     function AObj() {}
   }
-  function MyObject( value:*):* {
-    this.value = value;
-
-    this.valueOf = function():*{return this.value};
+  class MyObject {
+    var value:*;
+    function MyObject(value:*) { this.value = value; }
+    public function valueOf():* { return value; }
   }
   function getTestCases():* {
     var array = new Array();
