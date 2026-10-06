@@ -757,15 +757,45 @@ static Symbol* lookup_key(Sema *s, String key) {
   return NULL;
 }
 
+/* A variable or function of a package that is not public, seen from another package. */
+static int sym_hidden(Sema *s, Symbol *sym) {
+  return sym && !s->in_lib && sym->pkgnode && sym->kind != SYM_CLASS && !(sym->flags & MOD_PUBLIC) &&
+    !string_equal(sym->pkgnode->as.package.name, s->cur_pkgnode ? s->cur_pkgnode->as.package.name : GetStr(""));
+}
+
+static String resolve_member(Sema *s, Type *ct, String name);
+
+/* Whether the symbol belongs to the outermost scope: a definition of a package, not a local. */
+static int sym_in_root_scope(Sema *s, Symbol *sym) {
+  Scope *sc = s->scope;
+  int i;
+  while (sc->parent) { sc = sc->parent; }
+  for (i = 0; i < sc->count; i++) { if (sc->syms[i] == sym) { return 1; } }
+  return 0;
+}
+
 /* A plain name: locals, then the members of the class, then what the package and its imports define. */
 static Symbol* lookup(Sema *s, String name) {
   Symbol *sym = lookup_key(s, name);
-  Symbol *found = NULL;
+  Symbol *found = NULL, *global = NULL;
   int i;
   s->ambiguous = 0;
+  /* a definition of the unnamed package yields to the members of the class, and from a named package to what the imports bring */
+  if (sym && (!sym->pkgnode || !sym->pkgnode->as.package.name.size) && sym_in_root_scope(s, sym)) {
+    global = sym;
+    sym = NULL;
+  }
   if (sym) { return sym; }
-  if (s->self && (class_find_field(s->self, name) || find_plain_method(s->self, name) ||
-      class_find_accessor(s->self, name, MOD_GET))) { return NULL; }
+  if (s->self) {
+    String mn = resolve_member(s, s->self, name);
+    Field *mf = class_find_field(s->self, mn);
+    Method *mm = mf ? NULL : find_plain_method(s->self, mn);
+    if (!mf && !mm) { mm = class_find_accessor(s->self, mn, MOD_GET); }
+    /* a static method does not see the instance members: what has the name outside the class is meant */
+    if ((mf || mm) && global && s->in_static && !((mf ? mf->flags : mm->flags) & MOD_STATIC)) { return global; }
+    if (mf || mm) { return NULL; }
+  }
+  if (global && !s->cur_pkg.size) { return global; }
   if (s->cur_pkg.size && (sym = lookup_key(s, package_key(s, name)))) { return sym; }
   for (i = 0; i < s->nimports; i++) {
     String imp = s->imports[i];
@@ -778,10 +808,11 @@ static Symbol* lookup(Sema *s, String name) {
         sym = lookup_key(s, imp);
       }
     }
+    if (sym_hidden(s, sym)) { sym = NULL; }
     if (sym && found && sym != found) { s->ambiguous = 1; }
     if (sym && !found) { found = sym; }
   }
-  return found;
+  return found ? found : global;
 }
 
 /* Like lookup, and an identifier that names something in a package takes its full key from then on. */
@@ -1360,7 +1391,7 @@ static int member_visibility(int flags);
 static String guard_internal(Sema *s, String name) {
   int i, internal = 0, same = 0;
   String cur = s->cur_pkgnode ? s->cur_pkgnode->as.package.name : GetStr("");
-  if (s->in_lib || ns_split(name) >= 0 || !name.size) { return name; }
+  if (s->in_lib || ns_split(name) >= 0 || !name.size || strchr(name.c_str, ',')) { return name; }
   for (i = 0; i < s->type_count; i++) {
     Type *t = s->types[i];
     Field *f;
@@ -1385,15 +1416,21 @@ static String guard_internal(Sema *s, String name) {
   return string_concat(GetStr("!"), name);
 }
 
-/* On an untyped value a plain name stands for the member of an open namespace when no class has it plain. */
+/* On an untyped value a plain name stands for the member of any open namespace as well as the plain one: when more than one of
+** them exists in the program the names are listed, separated by commas, and the run-time lookup takes the first the object has. */
 static String resolve_untyped_member(Sema *s, String name) {
-  int i;
-  if (ns_split(name) >= 0 || !s->nopen || any_class_has(s, name)) { return name; }
+  String out = GetStr("");
+  int i, count = 0;
+  if (ns_split(name) >= 0 || !s->nopen) { return name; }
+  if (any_class_has(s, name)) { out = name; count = 1; }
   for (i = s->nopen - 1; i >= 0; i--) {
     String q = string_concat(string_concat(s->open_ns[i], GetStr("::")), name);
-    if (any_class_has(s, q)) { return q; }
+    if (any_class_has(s, q)) {
+      out = count ? string_concat(string_concat(out, GetStr(",")), q) : q;
+      count++;
+    }
   }
-  return name;
+  return count ? out : name;
 }
 
 static void check_qualifier(Sema *s, Node *at, String name) {
@@ -1556,6 +1593,10 @@ static void sema_class(Sema *s, Node *n, int is_interface) {
           type_ref(s, m->as.function.rettype), m, m->as.function.flags);
       }
     }
+    /* a namespace opened in the class body is open for all of it, wherever it is written */
+    for (k = 0; k < body->as.block.stmts.count; k++) {
+      if (body->as.block.stmts.items[k]->type == NODE_USENS) { sema_decl(s, body->as.block.stmts.items[k]); }
+    }
     for (i = 0; i < body->as.block.stmts.count; i++) {
       sema_decl(s, body->as.block.stmts.items[i]);
     }
@@ -1620,7 +1661,9 @@ static void sema_decl(Sema *s, Node *n) {
           if (!tmpl && !def && (!it || !it->declared)) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
         } else if (dot < 0) {
           Type *it = find_exact(s, string_from_cstr(""), name);
-          if (!it || !it->declared) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
+          int def = 0, di;
+          for (di = 0; di < s->npkg_defs; di++) { if (string_equal(s->pkg_defs[di], name)) { def = 1; } }
+          if (!def && (!it || !it->declared)) { sema_error(s, n, "the definition '%s' could not be found", name.c_str); }
         }
       }
       break;
@@ -1738,7 +1781,9 @@ static void sema_stmt(Sema *s, Node *n) {
     case NODE_RETURN:
       if (n->as.ret.value) {
         Type *t = sema_expr(s, n->as.ret.value);
-        if (s->in_ctor || (s->ret && s->ret->kind == TYPE_VOID)) {
+        if (t->kind == TYPE_VOID && s->ret && s->ret->kind == TYPE_VOID && !s->in_ctor) {
+          /* return f(); where f returns nothing too */
+        } else if (s->in_ctor || (s->ret && s->ret->kind == TYPE_VOID)) {
           sema_error(s, n, "a function that returns nothing cannot return a value");
         } else if (s->ret && s->ret->kind != TYPE_UNKNOWN && !types_compat(s->ret, t)) {
           sema_error(s, n, "return type '%s' does not match '%s'",
@@ -1976,6 +2021,9 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           if (!rs && !(s->self && class_find_field(s->self, root->as.ident.name))) {
             Symbol *ps = lookup_key(s, string_from_cstr(qn));
             if (ps && (ps->kind == SYM_FUNC || ps->kind == SYM_VAR || ps->kind == SYM_CONST) && qualifier_dot(ps->name) >= 0) {
+              if (sym_hidden(s, ps)) {
+                sema_error(s, n, "'%s' is internal to the package '%s'", n->as.member.name.c_str, ps->pkgnode->as.package.name.c_str);
+              }
               n->type = NODE_IDENT;
               n->as.ident.name = ps->name;
               s->in_callee = in_callee;
@@ -1993,7 +2041,7 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         n->as.member.name = resolve_untyped_member(s, n->as.member.name);
         n->as.member.name = guard_internal(s, n->as.member.name);
       }
-      if (look && look->kind == TYPE_ANY && ns_split(n->as.member.name) >= 0) {
+      if (look && look->kind == TYPE_ANY && ns_split(n->as.member.name) >= 0 && !strchr(n->as.member.name.c_str, ',')) {
         /* on an untyped value an interface-qualified name is the plain name (the call is looked up by name at run time) */
         int d = ns_split(n->as.member.name);
         String q = string_from_parts(n->as.member.name.c_str, (size_t) d);

@@ -36,14 +36,14 @@ package {
     return out;
   }
 
-  private function uriDecode(s:String, reserved:String):String {
+  private function uriDecode(s:String, reserved:String, fn:String):String {
     var out:String = "";
     var i:int = 0;
     while (i < s.length) {
       var ch:String = s.charAt(i);
-      if (ch == "%" && i + 2 < s.length) {
-        var code:Number = parseInt(s.substr(i + 1, 2), 16);
-        if (isNaN(code)) { throw new URIError("URI malformed"); }
+      if (ch == "%") {
+        var code:Number = i + 2 < s.length ? parseInt(s.substr(i + 1, 2), 16) : NaN;
+        if (isNaN(code)) { throw new URIError("Error #1052: Invalid URI passed to " + fn + " function.", 1052); }
         var dec:String = String.fromByte(code);
         if (code < 128 && reserved.indexOf(dec) >= 0) { out += s.substr(i, 3); } else { out += dec; }
         i += 3;
@@ -62,14 +62,14 @@ package {
   public function encodeURI(s:String):String { return uriEncode(s, "-_.!~*'();/?:@&=+$,#"); }
 
   /** Reverses encodeURIComponent. */
-  public function decodeURIComponent(s:String):String { return uriDecode(s, ""); }
+  public function decodeURIComponent(s:String):String { return uriDecode(s, "", "decodeURIComponent"); }
 
   /** Reverses encodeURI (reserved characters stay escaped). */
-  public function decodeURI(s:String):String { return uriDecode(s, ";/?:@&=+$,#"); }
+  public function decodeURI(s:String):String { return uriDecode(s, ";/?:@&=+$,#", "decodeURI"); }
 
   /** Legacy escaping: everything but letters, digits and @ * _ + - . / becomes %XX. */
   public function escape(s:String):String { return uriEncode(s, "@*_+-./"); }
 
   /** Reverses escape. */
-  public function unescape(s:String):String { return uriDecode(s, ""); }
+  public function unescape(s:String):String { return uriDecode(s, "", "unescape"); }
 }

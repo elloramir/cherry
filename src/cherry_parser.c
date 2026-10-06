@@ -62,6 +62,13 @@ static Node* parse_postfix(Parser *p);
 static Node* parse_primary(Parser *p);
 static Node* parse_statement(Parser *p);
 static Node* parse_block(Parser *p);
+/* Looks for a `return value;` of this function, not of the functions inside it. */
+static int returns_value(Node *n, void *ud) {
+  if (n->type == NODE_FUNCTION) { return 1; }
+  if (n->type == NODE_RETURN && n->as.ret.value) { *(int*) ud = 1; }
+  return 0;
+}
+
 static Node* parse_function(Parser *p, int flags, int is_decl);
 static Node* parse_for(Parser *p);
 static NodeList parse_params(Parser *p);
@@ -1060,6 +1067,12 @@ static Node* parse_function(Parser *p, int flags, int is_decl) {
   n->as.function.rettype = parse_opt_type(p);
   if (check(p, TOK_LBRACE)) { n->as.function.body = parse_block(p); }
   else { expect_semi(p); }
+  /* a function with no return type that returns a value returns an untyped one */
+  if (!n->as.function.rettype.size && n->as.function.body && !(n->as.function.flags & (MOD_GET | MOD_SET))) {
+    int value = 0;
+    ast_walk(n->as.function.body, returns_value, &value);
+    if (value) { n->as.function.rettype = string_from_cstr("*"); }
+  }
   /* A parameterless function that reads `arguments` receives all its arguments as a rest array. */
   if (n->as.function.body && n->as.function.params.count == 0) {
     int uses = 0;
@@ -1112,9 +1125,10 @@ static int at_virtual(Parser *p) {
 static int at_ns_attr(Parser *p) {
   Lexer ahead;
   Token next;
-  if (p->cur.type != TOK_IDENT || at_virtual(p)) { return 0; }
+  if ((p->cur.type != TOK_IDENT && p->cur.type != TOK_GET && p->cur.type != TOK_SET) || at_virtual(p)) { return 0; }
   ahead = p->lx;
   next = lexer_next(&ahead);
+  if (p->cur.type != TOK_IDENT && next.type != TOK_FUNCTION) { return 0; }
   return next.line == p->cur.line && (next.type == TOK_FUNCTION || next.type == TOK_VAR || next.type == TOK_CONST || is_modifier(next.type));
 }
 

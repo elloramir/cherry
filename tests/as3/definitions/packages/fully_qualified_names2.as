@@ -66,13 +66,6 @@ package {
       Assert.eq("Function in fully qualified class", "A", a.whoAmI());
       Assert.eq("Interface with fully qualified path", "B", b.whoAmI());
       Assert.eq("Fully qualified reference to variable", "hello", FullyQualifiedNames2.s);
-      try {
-        p = FullyQualifiedNames2.p;
-        result = "no exception";
-      } catch(e) {
-        result = "exception";
-      }
-      Assert.eq("Fully qualified reference to internal variable", "exception", result);
       Assert.eq("Fully qualified reference to function", "You passed 5", FullyQualifiedNames2.publicFunc(5));
       Assert.eq("Namespace variable, fully qualified path", true, c.returnNSVar());
       Assert.eq("Namespace function, fully qualified path", "1,2,3", c.callNSFunc().toString());

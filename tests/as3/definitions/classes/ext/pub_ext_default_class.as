@@ -293,7 +293,7 @@ package DefaultClass{
 
 
 
-  var child = new PubExtDefaultClass();
+  public var child = new PubExtDefaultClass();
 
 
 

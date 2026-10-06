@@ -88,6 +88,8 @@ typedef struct CGClosure {
   Node *target;
   Type *target_owner;
   int target_fi;
+  int cached;
+  int cache_global;
 } CGClosure;
 
 typedef struct CGStatic {
@@ -1686,7 +1688,26 @@ static unsigned char cg_thunk_value(Codegen *cg, int fi, Type *owner, Node *decl
     cg->closures[id].target_owner = owner;
     cg->closures[id].target_fi = fi;
   }
-  cg_emit_closure_object(cg, id, NULL, this_local);
+  if (this_local >= 0) {
+    cg_emit_closure_object(cg, id, NULL, this_local);
+    return WASM_I32;
+  }
+  /* a function that is not bound to an object is one value for the whole program: its closure is made once */
+  if (!cg->closures[id].cached) {
+    cg->closures[id].cache_global = wasm_add_global(&cg->wasm, WASM_I32);
+    cg->closures[id].cached = 1;
+  }
+  cg_op(cg, 0x23);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->closures[id].cache_global);
+  cg_op(cg, 0x45);
+  cg_if_begin(cg);
+  cg_emit_closure_object(cg, id, NULL, -1);
+  cg_retain(cg);
+  cg_op(cg, 0x24);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->closures[id].cache_global);
+  cg_block_end(cg);
+  cg_op(cg, 0x23);
+  wasm_buf_leb(&cg->cur->code, (uint32_t) cg->closures[id].cache_global);
   return WASM_I32;
 }
 
@@ -1812,6 +1833,14 @@ static int cb_hoist(Node *n, void *ud) {
   return 1;
 }
 
+/* Whether the code being generated may call this method of an untyped value: private ones belong to their class, protected ones to it and its subclasses. */
+static int cg_method_visible(Codegen *cg, Type *owner, Node *decl) {
+  int flags = decl->as.function.flags;
+  if (flags & MOD_PRIVATE) { return cg->self == owner; }
+  if (flags & MOD_PROTECTED) { return cg->self && class_is_a(cg->self, owner); }
+  return 1;
+}
+
 static unsigned char cg_sig_key(Method *m, unsigned char *params) {
   NodeList *ps = &m->decl->as.function.params;
   int i;
@@ -1823,6 +1852,12 @@ static unsigned char cg_sig_key(Method *m, unsigned char *params) {
 
 /* Whether the classes that have a method of this name do not agree on its vtable slot and signature: a call on an
 ** untyped value can then not go through one slot, it looks the method up by name at run time. */
+/* The name of a member without the namespace written before it. */
+static String cg_base_name(String name) {
+  const char *c = strstr(name.c_str, "::");
+  return c ? string_from_cstr(c + 2) : name;
+}
+
 static int cg_method_name_ambiguous(Codegen *cg, String name) {
   Method *first = NULL;
   unsigned char fp[16], op[16], fr = 0;
@@ -1832,10 +1867,11 @@ static int cg_method_name_ambiguous(Codegen *cg, String name) {
     Type *o = cg->funcs[k].owner;
     Method *m;
     if (!o || !o->info || o->info->is_interface || (cg->funcs[k].decl->as.function.flags & (MOD_STATIC | MOD_GET | MOD_SET))) { continue; }
-    if (!string_equal(cg->funcs[k].name, name)) { continue; }
-    m = class_find_method(o, name);
+    if (!string_equal(cg_base_name(cg->funcs[k].name), cg_base_name(name))) { continue; }
+    m = class_find_method(o, cg->funcs[k].name);
     if (!m || !m->decl || m->owner != o) { continue; }
     if (!first) { first = m; fr = cg_sig_key(m, fp); continue; }
+    if (!string_equal(m->name, first->name)) { return 1; }
     if (m->slot != first->slot || cg_sig_key(m, op) != fr || memcmp(fp, op, sizeof fp) != 0) { return 1; }
   }
   return 0;
@@ -1845,7 +1881,7 @@ static int cg_method_name_ambiguous(Codegen *cg, String name) {
 static int cg_reflects_method(Codegen *cg, Type *owner, Method *m) {
   if (!m->decl || (m->flags & (MOD_STATIC | MOD_GET | MOD_SET | MOD_PRIVATE | MOD_PROTECTED)) || m->decl->as.function.body == NULL) { return 0; }
   if (string_equal(m->name, owner->name) || string_equal_cstr(m->name, "toString")) { return 0; }
-  return cg_method_name_ambiguous(cg, m->name);
+  return strstr(m->name.c_str, "::") != NULL || cg_method_name_ambiguous(cg, m->name);
 }
 
 /* Does this call go through a function value instead of a declared function? */
@@ -1870,9 +1906,11 @@ static int cg_is_closure_call(Codegen *cg, Node *n) {
       if (ot->kind == TYPE_ANY) {
         /* a method of some class, or else a function stored in a property */
         int k;
+        if (strchr(callee->as.member.name.c_str, ',')) { return 1; }
         for (k = 0; k < cg->nfuncs; k++) {
           Type *o = cg->funcs[k].owner;
           if (o && o->info && !o->info->is_interface && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) &&
+              cg_method_visible(cg, o, cg->funcs[k].decl) &&
               string_equal(cg->funcs[k].name, callee->as.member.name)) { return cg_method_name_ambiguous(cg, callee->as.member.name); }
         }
         return 1;
@@ -2878,6 +2916,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         Type *ot = (Type*) n->as.unary.operand->stype;
         const char *name = "object";
         if (ot && ot->kind == TYPE_ANY) {
+          cg_tee(cg, cg->vtmp2);
           cg_call(cg, cg->import_box_tag);
           cg_set(cg, cg->fmod_a);
           cg_i32(cg, cg_string(cg, GetStr("object")));
@@ -2887,6 +2926,10 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           cg_get(cg, cg->fmod_a); cg_f64(cg, 1); cg_op(cg, 0x62); cg_op(cg, 0x1B);
           cg_i32(cg, cg_string(cg, GetStr("string")));
           cg_get(cg, cg->fmod_a); cg_f64(cg, 2); cg_op(cg, 0x62); cg_op(cg, 0x1B);
+          cg_i32(cg, cg_string(cg, GetStr("function")));
+          cg_get(cg, cg->vtmp2); cg_load(cg, 0x28, 4, 2); cg_i32(cg, CG_CLOSURE_CLASS_ID); cg_op(cg, 0x47);
+          cg_get(cg, cg->fmod_a); cg_f64(cg, 3); cg_op(cg, 0x62); cg_op(cg, 0x72);
+          cg_op(cg, 0x1B);
           return WASM_I32;
         }
         cg_op(cg, 0x1A);
@@ -3103,7 +3146,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         int k;
         for (k = 0; k < cg->nfuncs && !any; k++) {
           Type *o = cg->funcs[k].owner;
-          if (o && o->info && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) &&
+          if (o && o->info && !(cg->funcs[k].decl->as.function.flags & MOD_STATIC) && cg_method_visible(cg, o, cg->funcs[k].decl) &&
               string_equal(cg->funcs[k].name, callee->as.member.name) && !o->info->is_interface) {
             /* the first method of that name that takes this many arguments */
             Method *cand = class_find_method(o, callee->as.member.name);
@@ -3634,7 +3677,10 @@ static int cg_stmt(Codegen *cg, Node *n) {
       int ret_slot = -1;
       int ret_ref = 0;
       int base = cg->ntmp;
-      if (n->as.ret.value) {
+      if (n->as.ret.value && n->as.ret.value->stype && ((Type*) n->as.ret.value->stype)->kind == TYPE_VOID) {
+        cg_expr(cg, n->as.ret.value);
+        cg_op(cg, 0x1A);
+      } else if (n->as.ret.value) {
         cg_expr(cg, n->as.ret.value);
         if (cg->cur_ret) { cg_coerce_to(cg, (Type*) n->as.ret.value->stype, cg->cur_ret); }
         if (cg->cur_ret_wtype == WASM_I32 && (cg->cur_is_closure || is_ref_type(cg->cur_ret))) {

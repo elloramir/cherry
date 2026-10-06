@@ -5,7 +5,7 @@
 
 package P{
   import cherry.test.Assert;
-  namespace n1="foo";
+  public namespace n1 = "foo";
   public class Parent {
     n1  function meth ():String {
       return "parent meth";
@@ -18,8 +18,7 @@ package P{
 
   }
 
-  use namespace n1;
-  var c:Child = new Child();
+  public var c:Child = new Child();
 
 
 
@@ -27,9 +26,11 @@ package P{
 
 package {
   import cherry.test.Assert;
+  import P.*;
 
   public class Main {
     public function Main() {
+      use namespace n1;
       Assert.eq( "Access child's method overriding parent's method which are in namespace n1" , "child meth", c.meth());
     }
   }

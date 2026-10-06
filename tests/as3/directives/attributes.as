@@ -53,55 +53,40 @@ package Attrs {
 }
 
 package Attrs {
-
-  var ATTRS = new Attrs();
   import cherry.test.Assert;
 
+  var ATTRS = new Attrs();
 
-
-  var privateVarErr="no error"; try { ATTRS.privVar } catch (e) { privateVarErr=e.toString(); }
-
-
-
-
-
-
-
-
-
-
-  var privFunc="no error"; try { ATTRS.privFunc(); } catch (e) { privFunc=e.toString(); }
-
-
-
-
-
-
-
-
+  public function check():void {
+    var privateVarErr:String = "no error";
+    try { ATTRS.privVar; } catch (e) { privateVarErr = e.toString(); }
+    var privFunc:String = "no error";
+    try { ATTRS.privFunc(); } catch (e) { privFunc = e.toString(); }
+    Assert.eq("var, empty         :", "var, empty         ", ATTRS.emptyVar);
+    Assert.eq("var, public        :", "var, public        ", ATTRS.pubVar);
+    Assert.eq("var, private       :", "ReferenceError: Error #1069", privateVarErr.substr(0,27));
+    Assert.eq("var, static        :", "var, static        ", ATTRS.getStatVar());
+    Assert.eq("var, public static :", "var, public static ", ATTRS.getPubStatVar());
+    Assert.eq("var, private static:", "var, private static", ATTRS.getPrivStatVar());
+    Assert.eq("var, static public :", "var, static public ", ATTRS.getStatPubVar());
+    Assert.eq("var, static private:", "var, static private", ATTRS.getStatPrivVar());
+    Assert.eq("func, empty         :", "func, empty         ", ATTRS.emptyFunc());
+    Assert.eq("func, public        :", "func, public        ", ATTRS.pubFunc());
+    Assert.eq("func, private       :", "ReferenceError: Error #1069", privFunc.substr(0,27));
+    Assert.eq("func, static        :", "func, static        ", ATTRS.getStatFunc());
+    Assert.eq("func, public static :", "func, public static ", ATTRS.getPubStatFunc());
+    Assert.eq("func, private static:", "func, private static", ATTRS.getPrivStatFunc());
+    Assert.eq("func, static public :", "func, static public ", ATTRS.getStatPubFunc());
+    Assert.eq("func, static private:", "func, static private", ATTRS.getStatPrivFunc());
+  }
 }
 
 package {
-  import cherry.test.Assert;
+  import Attrs.*;
 
   public class Main {
     public function Main() {
-      Assert.eq("var, empty         :", "var, empty         ", ATTRS.emptyVar);
-      Assert.eq("var, public        :", "var, public        ", ATTRS.pubVar);
-      Assert.eq("var, private       :", "ReferenceError: Error #1069", privateVarErr.substr(0,27));
-      Assert.eq("var, static        :", "var, static        ", ATTRS.getStatVar());
-      Assert.eq("var, public static :", "var, public static ", ATTRS.getPubStatVar());
-      Assert.eq("var, private static:", "var, private static", ATTRS.getPrivStatVar());
-      Assert.eq("var, static public :", "var, static public ", ATTRS.getStatPubVar());
-      Assert.eq("var, static private:", "var, static private", ATTRS.getStatPrivVar());
-      Assert.eq("func, empty         :", "func, empty         ", ATTRS.emptyFunc());
-      Assert.eq("func, public        :", "func, public        ", ATTRS.pubFunc());
-      Assert.eq("func, private       :", "ReferenceError: Error #1069", privateVarErr.substr(0,27));
-      Assert.eq("func, static        :", "func, static        ", ATTRS.getStatFunc());
-      Assert.eq("func, public static :", "func, public static ", ATTRS.getPubStatFunc());
-      Assert.eq("func, private static:", "func, private static", ATTRS.getPrivStatFunc());
-      Assert.eq("func, static public :", "func, static public ", ATTRS.getStatPubFunc());
-      Assert.eq("func, static private:", "func, static private", ATTRS.getStatPrivFunc());
+      check();
     }
   }
 }

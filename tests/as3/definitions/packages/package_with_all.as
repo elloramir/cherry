@@ -63,8 +63,6 @@ package {
   import cherry.test.Assert;
   var a:*;
 
-  var b:*;
-
   public class Main {
     public function Main() {
       use namespace fletch;
@@ -75,8 +73,8 @@ package {
       Assert.eq( "class inside of package", "PASSED",FLETCHCLASS.lives() );
       var FLETCHCLASS2 = new erwin();
       Assert.eq( "interface inside of package", "PASSED",FLETCHCLASS2.lives() );
-      b = new B();
-      Assert.eq("Overriding function within the same package", "override f", b.f());
+      var ob:* = new B();
+      Assert.eq("Overriding function within the same package", "override f", ob.f());
     }
   }
 }

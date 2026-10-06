@@ -360,7 +360,7 @@ package DynamicClass{
   import DynamicClass.*;
   import cherry.test.Assert;
 
-  var arr = new Array(1, 2, 3);
+  public var arr = new Array(1, 2, 3);
 
 
 
@@ -439,7 +439,7 @@ package DynamicClass{
 
 
 
-  var child = new FinExtDynamicClass();
+  public var child = new FinExtDynamicClass();
 
 
 

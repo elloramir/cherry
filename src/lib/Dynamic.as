@@ -109,6 +109,18 @@ package {
     bagOf(o, true).set(name, value);
   }
 
+  /** Of the names an access may stand for (a plain name and the ones of the open namespaces) the first the object has. */
+  internal function pickName(o:*, names:String):String {
+    var all:Array = names.split(",");
+    var i:int = 0;
+    while (i < all.length) {
+      var n:String = String(all[i]);
+      if (hasField(o, n) || __reflect_get(o, n) != null) { return n; }
+      i += 1;
+    }
+    return String(all[0]);
+  }
+
   /** Whether the property exists and is not public: a program in another package cannot see it. */
   internal function internalOnly(o:*, name:String):Boolean {
     return __reflect_names(o).split(",").indexOf(name) < 0 && hasField(o, name);
@@ -133,6 +145,7 @@ package {
   /** x.name on an untyped value. */
   public function __dynMember(o:*, name:String):* {
     if (o == null) { throw new TypeError("Cannot access a property or method of a null object reference."); }
+    if (name.indexOf(",") >= 0) { return __dynMember(o, pickName(o, name)); }
 
     if (o is Array) {
       var a:Array = o;
