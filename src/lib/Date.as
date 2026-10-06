@@ -165,6 +165,8 @@ package {
     public function getUTCMilliseconds():Number { return part(false, 7); }
     /** Minutes the local time is behind UTC (positive west of Greenwich). */
     public function getTimezoneOffset():Number { return -date_tzEast(t); }
+    /** Minutes the local time is behind UTC. */
+    public function get timezoneOffset():Number { return getTimezoneOffset(); }
 
     /** Sets the year in local time and returns the new time value. */
     public function setFullYear(v:Number):Number { setParts(true, 0, v); return t; }

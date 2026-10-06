@@ -1325,6 +1325,17 @@ static void cg_clear_pool(Codegen *cg) {
   for (i = 0; i < cg->npool; i++) { cg_i32(cg, 0); cg_set(cg, cg->pool[i]); }
 }
 
+/* A name the compiler marked with a leading '!' (a property written from another package) is looked up through the
+** "Out" variant of the run-time function, which only finds public members. */
+static int cg_dyn_fn(Codegen *cg, String name, const char *base) {
+  if (name.size && name.c_str[0] == '!') { return cg_func_index(cg, NULL, string_concat(string_from_cstr(base), GetStr("Out"))); }
+  return cg_func_index(cg, NULL, string_from_cstr(base));
+}
+
+static String cg_dyn_key(String name) {
+  return name.size && name.c_str[0] == '!' ? string_from_parts(name.c_str + 1, name.size - 1) : name;
+}
+
 static void cg_concat(Codegen *cg) {
   cg_call(cg, cg->import_concat);
   cg_note(cg, &t_string);
@@ -2151,8 +2162,9 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         Method *g = class_find_accessor(cg->self, n->as.ident.name, MOD_GET);
         if (g && g->func_index >= 0) {
           CGLocal *t = cg_local(cg, GetStr("this"));
+          if (g->flags & MOD_STATIC) { return cg_call_typed(cg, g->func_index, g->type); }
           if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
-          if (t && !(g->flags & MOD_STATIC)) { cg_accessor_vcall(cg, g, t->index); return wasm_type_of(g->type); }
+          if (t) { cg_accessor_vcall(cg, g, t->index); return wasm_type_of(g->type); }
           return cg_call_typed(cg, g->func_index, g->type);
         }
       }
@@ -2319,11 +2331,12 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           Method *gt = compound ? class_find_accessor(cg->self, target->as.ident.name, MOD_GET) : NULL;
           if (st && st->func_index >= 0 && (!compound || (gt && gt->func_index >= 0))) {
             Type *pt = (Type*) st->decl->as.function.params.items[0]->stype;
-            CGLocal *t = cg_local(cg, GetStr("this"));
+            int is_static = (st->flags & MOD_STATIC) != 0;
+            CGLocal *t = is_static ? NULL : cg_local(cg, GetStr("this"));
             int tmp = wasm_type_of(pt) == WASM_F64 ? cg->scratch_f : cg->scratch2;
-            if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
+            if (t) { cg_get(cg, t->index); } else if (!is_static) { cg_i32(cg, 0); }
             if (compound) {
-              if (t) { cg_get(cg, t->index); } else { cg_i32(cg, 0); }
+              if (t) { cg_get(cg, t->index); } else if (!is_static) { cg_i32(cg, 0); }
               if (t) { cg_accessor_vcall(cg, gt, t->index); } else { cg_call_typed(cg, gt->func_index, gt->type); }
             }
             wt = cg_expr(cg, n->as.assign.value);
@@ -2345,7 +2358,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             !class_find_accessor((Type*) target->as.member.obj->stype, target->as.member.name, MOD_SET) &&
             ((Type*) target->as.member.obj->stype)->info && ((Type*) target->as.member.obj->stype)->info->dynamic))) {
         /* Property write on an untyped or dynamic value: by name at run time. */
-        int di = cg_func_index(cg, NULL, GetStr("__dynSet"));
+        int di = cg_dyn_fn(cg, target->as.member.name, "__dynSet");
         Type *vt = (Type*) n->as.assign.value->stype;
         int vl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
         int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
@@ -2355,14 +2368,14 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_expr(cg, target->as.member.obj);
         cg_set(cg, recv);
         cg_get(cg, recv);
-        cg_i32(cg, cg_string(cg, target->as.member.name));
+        cg_i32(cg, cg_string(cg, cg_dyn_key(target->as.member.name)));
         cg_i32(cg, 2);
         cg_call(cg, cg->import_box_ref);
         cg_note(cg, &t_any);
         if (compound) {
-          int mi = cg_func_index(cg, NULL, GetStr("__dynMember"));
+          int mi = cg_dyn_fn(cg, target->as.member.name, "__dynMember");
           cg_get(cg, recv);
-          cg_i32(cg, cg_string(cg, target->as.member.name));
+          cg_i32(cg, cg_string(cg, cg_dyn_key(target->as.member.name)));
           cg_call(cg, mi);
           cg_note(cg, &t_any);
           cg_coerce_to(cg, &t_any, eff);
@@ -3203,6 +3216,11 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         }
       }
       if (cg_is_class_ref(cg, n->as.member.obj)) {
+        Method *sm = class_find_method(ot, n->as.member.name);
+        int sfi = sm && (sm->flags & MOD_STATIC) && sm->decl && !(sm->flags & (MOD_GET | MOD_SET)) ? cg_func_index(cg, sm->owner, sm->name) : -1;
+        if (sfi >= 0) { return cg_thunk_value(cg, sfi, sm->owner, sm->decl, -1); }
+      }
+      if (cg_is_class_ref(cg, n->as.member.obj)) {
         Field *sf = class_find_field(ot, n->as.member.name);
         if (sf && sf->has_const) {
           if (wasm_type_of(sf->type) == WASM_F64) { cg_f64(cg, sf->const_value); }
@@ -3224,9 +3242,9 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       }
       if (ot && ot->kind == TYPE_ANY) {
         /* Property of an untyped value: looked up by name at run time. */
-        int di = cg_func_index(cg, NULL, GetStr("__dynMember"));
+        int di = cg_dyn_fn(cg, n->as.member.name, "__dynMember");
         cg_expr(cg, n->as.member.obj);
-        cg_i32(cg, cg_string(cg, n->as.member.name));
+        cg_i32(cg, cg_string(cg, cg_dyn_key(n->as.member.name)));
         cg_call(cg, di);
         cg_note(cg, &t_any);
         cg_exc_check(cg);
@@ -4732,6 +4750,9 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
                 if (!(am->flags & (MOD_GET | MOD_SET)) || (am->flags & MOD_STATIC) ||
                     (mode == 2 ? !(am->flags & MOD_PUBLIC) : (am->flags & (MOD_PRIVATE | MOD_PROTECTED)))) { continue; }
                 if (!first) { names = string_concat(names, GetStr(",")); }
+                /* in the list of every name a read-only property is written with a leading '-', a write-only one with '+' */
+                if (mode == 3 && (am->flags & MOD_GET) && !class_find_accessor(o, am->name, MOD_SET)) { names = string_concat(names, GetStr("-")); }
+                if (mode == 3 && (am->flags & MOD_SET) && !class_find_accessor(o, am->name, MOD_GET)) { names = string_concat(names, GetStr("+")); }
                 names = string_concat(names, am->name);
                 first = 0;
               }

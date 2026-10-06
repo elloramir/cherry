@@ -1,18 +1,18 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-// Adapted from avmplus test/acceptance/as3/Definitions/FunctionAccessors/GetSetDefaultVars.as
+// Adapted from avmplus test/acceptance/as3/Definitions/FunctionAccessors/GetSetPublicVars.as
 
-package GetSetDefaultVars {
+package GetSetPublicVars {
 
-  public class GetSetDefault {
+  public class GetSetPublic {
 
-    var _nt = "no type";
-    var _x:Array = [1,2,3];
-    var _y:int = -10;
-    var _b:Boolean = true;
-    var _u:uint = 1;
-    var _s:String = "myString";
+    public var _nt = "no type";
+    public var _x:Array = [1,2,3];
+    public var _y:int = -10;
+    public var _b:Boolean = true;
+    public var _u:uint = 1;
+    public var _s:String = "myString";
 
     public function get x():Array {
       return _x;
@@ -35,8 +35,8 @@ package GetSetDefaultVars {
     public function get noType():String{ return _nt; }
     public function set noType(nt:*) { _nt=nt; }
 
-    var _sfs1:Number = 99;
-    var _sfs2:int = 0;
+    public var _sfs1:Number = 99;
+    public var _sfs2:int = 0;
     public function get sfs1():Number{ return _sfs1; }
     public function get sfs2():int{ return _sfs2; }
     public function set sfs1(n:Number){
@@ -47,8 +47,8 @@ package GetSetDefaultVars {
       _sfs2 = i;
     }
 
-    var _sfg1:String = "FAILED";
-    var _sfg2:uint = 0;
+    public var _sfg1:String = "FAILED";
+    public var _sfg2:uint = 0;
     public function get sfg1():String{ return _sfg1; }
     public function get sfg2():uint{
       sfg1 = "PASSED";
@@ -57,8 +57,8 @@ package GetSetDefaultVars {
     public function set sfg1(s:String){ _sfg1 = s; }
     public function set sfg2(ui:uint){ _sfg2 = ui; }
 
-    var _gfs1:String = "FAILED";
-    var _gfs2:String = "PASSED";
+    public var _gfs1:String = "FAILED";
+    public var _gfs2:String = "PASSED";
     public function get gfs1():String{
       return _gfs1;
     }
@@ -72,8 +72,8 @@ package GetSetDefaultVars {
       _gfs2=s;
     }
 
-    var _gfg1:String = "PASSED";
-    var _gfg2:String = "FAILED";
+    public var _gfg1:String = "PASSED";
+    public var _gfg2:String = "FAILED";
     public function get gfg1():String{
       return _gfg1;
     }
@@ -81,10 +81,10 @@ package GetSetDefaultVars {
       return gfg1;
     }
 
-    var _nosetter = "FAILED";
+    public var _nosetter = "FAILED";
     public function get noSetter():*{ return _nosetter; }
 
-    var _nogetter = "FAILED";
+    public var _nogetter = "FAILED";
     public function set noGetter(s:*){ _nogetter = s; }
 
   }
@@ -93,12 +93,12 @@ package GetSetDefaultVars {
 
 package {
   import cherry.test.Assert;
-  import GetSetDefaultVars.*;
+  import GetSetPublicVars.*;
   import cherry.test.Assert;
 
   public class Main {
     public function Main() {
-      var OBJ = new GetSetDefault();
+      var OBJ = new GetSetPublic();
       Assert.eq("Get private var:int", -10, OBJ.y);
       Assert.eq("Set private var:int", 23334, (OBJ.y = 23334, OBJ.y));
       Assert.eq("Get private var:Array", "1,2,3", OBJ.x.toString());
@@ -113,48 +113,48 @@ package {
       Assert.eq("Set private untyped var", "new value", (OBJ.noType = "new value", OBJ.noType));
       try{
         var res = "not run";
-;
+        OBJ._x = new Array();
         res = "no exception";
       } catch (e1) {
         res = "exception";
       } finally {
-        Assert.eq("Access private var:Array", "exception", res);
+        Assert.eq("Access private var:Array", "no exception", res);
       }
       try{
         var res = "not run";
-;
+        OBJ._y = 4;
         res = "no exception";
       } catch (e2) {
         res = "exception";
       } finally {
-        Assert.eq("Access private var:int", "exception", res);
+        Assert.eq("Access private var:int", "no exception", res);
       }
       try{
         var res = "not run";
-;
+        OBJ._b = true;
         res = "no exception";
       } catch (e3) {
         res = "exception";
       } finally {
-        Assert.eq("Access private var:Boolean", "exception", res);
+        Assert.eq("Access private var:Boolean", "no exception", res);
       }
       try{
         var res = "not run";
-;
+        OBJ._u = 4;
         res = "no exception";
       } catch (e4) {
         res = "exception";
       } finally {
-        Assert.eq("Access private var:uint", "exception", res);
+        Assert.eq("Access private var:uint", "no exception", res);
       }
       try{
         var res = "not run";
-;
+        OBJ._s = "test";
         res = "no exception";
       } catch (e5) {
         res = "exception";
       } finally {
-        Assert.eq("Access private var:String", "exception", res);
+        Assert.eq("Access private var:String", "no exception", res);
       }
       OBJ.sfs2 = 55;
       Assert.eq("Call setter from setter", 55, OBJ.sfs1);
@@ -164,12 +164,11 @@ package {
       OBJ.gfs1 = "FAILED";
       Assert.eq("Call getter from setter", "PASSED", OBJ.gfs1);
       Assert.eq("Call getter from setter", "PASSED", OBJ.gfs2);
-      var thisError:String = "no error";
       Assert.eq("Call getter from getter", "PASSED", OBJ.gfg1);
       Assert.eq("Call getter from getter", "PASSED", OBJ.gfg2);
       try{
         var res = "not run";
-;
+        OBJ.noSetter = "FAILED";
         res = "no exception";
       } catch (e6) {
         res = "exception";
@@ -178,7 +177,7 @@ package {
       }
       try{
         var res = "not run";
-;
+        var got = OBJ.noGetter;
         res = "no exception";
       } catch (e7) {
         res = "exception";

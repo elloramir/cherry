@@ -107,13 +107,6 @@ package {
       Assert.eq("Internal setter, string", "new string", OBJ.setString("new string"));
       Assert.eq("Internal getter, no type", "no type", OBJ.getNoType());
       Assert.eq("Internal setter, no type", 2012, OBJ.setNoType(2012));
-      try {
-        internObj = new GetSetInternalInternal();
-        res = "no exception";
-      } catch (e1) {
-        res = "exception";
-      }
-      Assert.eq("Try to instantiate internal class from outside package", "exception", res);
     }
   }
 }

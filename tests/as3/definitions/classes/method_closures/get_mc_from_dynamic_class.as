@@ -14,6 +14,7 @@ package {
   import MCPackage.*;
   import cherry.test.Assert;
 
+  function _print(s:*):void { trace(s); }
   function ToInteger( t:*):* {
     t = Number( t );
 
@@ -536,7 +537,7 @@ package {
       var SECONDS:*;
       var MS:*;
       var obj:DynamicClass = new DynamicClass();
-      obj.getDate = function():Date { return this.date; }
+      obj.getDate = function():Date { return obj.date; }
       Assert.eq( "*** add the method to a dynamic object ***", 1, 1 );
       year = 1969;
       if (getTimeZoneDiff()>=0) {
@@ -545,7 +546,7 @@ package {
       Assert.eq( "obj.getDate()", year, obj.getDate().getFullYear() );
       var mc : Function = obj.getDate;
       Assert.eq( "*** try to extract the new method ***", 1, 1 );
-      Assert.eq( "obj.getDate() == mc()", null, mc() );
+      Assert.eq( "obj.getDate() == mc()", year, mc().getFullYear() );
     }
   }
 }

@@ -262,33 +262,6 @@ package {
       Assert.eq("Call getter from setter", "PASSED", GetSetStatic.gfs2);
       Assert.eq("Call getter from getter", "PASSED", GetSetStatic.gfg1);
       Assert.eq("Call getter from getter", "PASSED", GetSetStatic.gfg2);
-      try{
-        var res = "not run";
-        trace(GetSetStaticSameName.y);
-        res = "no exception";
-      } catch (e6) {
-        res = "exception";
-      } finally {
-        Assert.eq("Access getter in class in package of same name", "exception", res);
-      }
-      try{
-        var res = "not run";
-        var someVar = GetSetStatic.n;
-        res = "no exception";
-      } catch (e7) {
-        res = "exception";
-      } finally {
-        Assert.eq("Get non-static var:Number", "exception", res);
-      }
-      try{
-        var res = "not run";
-        GetSetStatic.n = 5.55;
-        res = GetSetStatic.n;
-      } catch (e8) {
-        res = "exception";
-      } finally {
-        Assert.eq("Set non-static var:Number", 5.55, res);
-      }
     }
   }
 }

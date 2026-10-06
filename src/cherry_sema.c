@@ -519,8 +519,14 @@ static void* visible_lookup(Sema *s, String name, CandidateFn fn, void *ud) {
 }
 
 static void* cand_type(Sema *s, String pkg, String name, void *ud) {
+  Type *t = find_exact(s, pkg, name);
   (void) ud;
-  return find_exact(s, pkg, name);
+  if (t && t->kind == TYPE_CLASS && t->info && t->info->node &&
+      !((t->info->node->type == NODE_INTERFACE ? t->info->node->as.interface_.flags : t->info->node->as.class_.flags) & MOD_PUBLIC) &&
+      !s->in_lib && !t->is_lib && !string_equal(pkg, s->cur_pkgnode ? s->cur_pkgnode->as.package.name : GetStr(""))) {
+    return NULL;
+  }
+  return t;
 }
 
 static Type* resolve_visible(Sema *s, String name) {
@@ -807,7 +813,7 @@ static void hoist_vars(Sema *s, Node *n) {
       if (n->as.var.flags & MOD_CONST) { break; }
       for (i = 0; i < n->as.var.decls.count; i++) {
         Node *d = n->as.var.decls.items[i];
-        Type *dt = type_ref(s, d->as.vardecl.type);
+        Type *dt = d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_any;
         Symbol *old = local_var(s, d->as.vardecl.name);
         if (old && old->kind == SYM_VAR && old->type != dt && old->type->kind != TYPE_UNKNOWN && dt->kind != TYPE_UNKNOWN) {
           sema_error(s, d, "variable '%s' is already declared with the type '%s'", d->as.vardecl.name.c_str, old->type->name.c_str);
@@ -919,6 +925,10 @@ static void check_static_use(Sema *s, Node *at, String name, int flags, int via_
   int is_static = (flags & MOD_STATIC) != 0;
   if (via_class && !is_static) {
     sema_error(s, at, "'%s' is an instance member and cannot be used through the class", name.c_str);
+  } else if (via_class && at->type == NODE_MEMBER && owner && at->as.member.obj->stype &&
+             at->as.member.obj->stype != owner && class_is_a((Type*) at->as.member.obj->stype, owner)) {
+    sema_error(s, at, "'%s' is a static member of '%s' and is not inherited by '%s'", name.c_str, owner->name.c_str,
+      ((Type*) at->as.member.obj->stype)->name.c_str);
   } else if (!via_class && is_static && at->type == NODE_MEMBER && owner) {
     /* a static member reached through an instance is the one of its class */
     Node *cls = node_new(s->arena, NODE_IDENT, at->line);
@@ -929,6 +939,7 @@ static void check_static_use(Sema *s, Node *at, String name, int flags, int via_
 }
 
 static Type* value_class(Sema *s, Type *t);
+static Type* param_type_of(Sema *s, Node *fn, int i);
 
 /* Rejects writes to constants, read-only properties and methods. */
 static void check_assignable(Sema *s, Node *t) {
@@ -1340,6 +1351,38 @@ static int any_class_has(Sema *s, String name) {
     if (t->kind == TYPE_CLASS && t->declared && t->info && has_member(t, name)) { return 1; }
   }
   return 0;
+}
+
+static int member_visibility(int flags);
+
+/* A property of an untyped value that is internal to the package of the class that declares it: a use from another package
+** is written with a leading '!' so that the run-time lookup only finds public members. */
+static String guard_internal(Sema *s, String name) {
+  int i, internal = 0, same = 0;
+  String cur = s->cur_pkgnode ? s->cur_pkgnode->as.package.name : GetStr("");
+  if (s->in_lib || ns_split(name) >= 0 || !name.size) { return name; }
+  for (i = 0; i < s->type_count; i++) {
+    Type *t = s->types[i];
+    Field *f;
+    if (t->kind != TYPE_CLASS || !t->declared || !t->info) { continue; }
+    if (find_plain_method(t, name) && find_plain_method(t, name)->owner != g_object_type) { return name; }
+    f = class_find_field(t, name);
+    if (f && f->owner == t && member_visibility(f->flags) == MOD_INTERNAL) {
+      internal = 1;
+      if (string_equal(t->pkg, cur)) { same = 1; }
+    }
+    {
+      Method *g = class_find_accessor(t, name, MOD_GET);
+      Method *st = class_find_accessor(t, name, MOD_SET);
+      Method *a = g ? g : st;
+      if (a && a->owner == t && member_visibility(a->flags) == MOD_INTERNAL) {
+        internal = 1;
+        if (string_equal(t->pkg, cur)) { same = 1; }
+      }
+    }
+  }
+  if (!internal || same) { return name; }
+  return string_concat(GetStr("!"), name);
 }
 
 /* On an untyped value a plain name stands for the member of an open namespace when no class has it plain. */
@@ -1946,7 +1989,10 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
       if (!look) { look = o; }
       check_qualifier(s, n, n->as.member.name);
       n->as.member.name = resolve_member(s, look, n->as.member.name);
-      if (look && look->kind == TYPE_ANY) { n->as.member.name = resolve_untyped_member(s, n->as.member.name); }
+      if (look && look->kind == TYPE_ANY) {
+        n->as.member.name = resolve_untyped_member(s, n->as.member.name);
+        n->as.member.name = guard_internal(s, n->as.member.name);
+      }
       if (look && look->kind == TYPE_ANY && ns_split(n->as.member.name) >= 0) {
         /* on an untyped value an interface-qualified name is the plain name (the call is looked up by name at run time) */
         int d = ns_split(n->as.member.name);
@@ -1978,6 +2024,14 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
           !class_find_field(o, n->as.member.name)) {
         sema_error(s, n, "the property '%s' is write-only", n->as.member.name.c_str);
         return &t_unknown;
+      }
+      if (s->in_assign_target) {
+        Method *st = class_find_accessor(look, n->as.member.name, MOD_SET);
+        if (st && st->decl && st->decl->as.function.params.count == 1) {
+          check_static_use(s, n, n->as.member.name, st->flags, via_class, st->owner);
+          check_access(s, n, n->as.member.name, st->owner, st->flags);
+          return param_type_of(s, st->decl, 0);
+        }
       }
       {
         Method *m = class_find_method(look, n->as.member.name);
@@ -2508,6 +2562,9 @@ static void sema_predeclare(Sema *s, Node *n) {
         declare(s, d->as.vardecl.name, (n->as.var.flags & MOD_CONST) ? SYM_CONST : SYM_VAR,
           d->as.vardecl.type.size ? type_ref(s, d->as.vardecl.type) : &t_any, d, n->as.var.flags);
       }
+      break;
+    case NODE_NAMESPACE:
+      add_pkg_def(s, n->as.import.name);
       break;
     default:
       break;

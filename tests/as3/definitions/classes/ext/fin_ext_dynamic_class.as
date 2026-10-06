@@ -175,7 +175,7 @@ package DynamicClass {
 
   import DynamicClass.*;
 
-  final class FinExtDynamicClass extends DynamicClass {
+  public final class FinExtDynamicClass extends DynamicClass {
 
     function subSetArray( a:Array ):*  { setArray( a ); }
     function subGetArray() : Array { return getArray(); }

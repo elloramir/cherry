@@ -114,7 +114,7 @@ package {
       Assert.eq("Set private var:String", "new string", (OBJ.string = "new string", OBJ.string));
       try{
         var res = "not run";
-;
+        OBJ._x.toString();
         res = "no exception";
       } catch (e1) {
         res = "exception";
@@ -123,7 +123,7 @@ package {
       }
       try{
         var res = "not run";
-;
+        OBJ._y.toString();
         res = "no exception";
       } catch (e2) {
         res = "exception";
@@ -132,7 +132,7 @@ package {
       }
       try{
         var res = "not run";
-;
+        OBJ._b.toString();
         res = "no exception";
       } catch (e3) {
         res = "exception";
@@ -141,7 +141,7 @@ package {
       }
       try{
         var res = "not run";
-;
+        OBJ._u.toString();
         res = "no exception";
       } catch (e4) {
         res = "exception";
@@ -150,7 +150,7 @@ package {
       }
       try{
         var res = "not run";
-;
+        OBJ._s.toString();
         res = "no exception";
       } catch (e5) {
         res = "exception";
@@ -169,7 +169,7 @@ package {
       Assert.eq("Call getter from getter", "PASSED", OBJ.gfg2);
       try{
         var res = "not run";
-;
+        OBJ.noSetter = "FAILED";
         res = "no exception";
       } catch (e6) {
         res = "exception";
@@ -178,7 +178,7 @@ package {
       }
       try{
         var res = "not run";
-;
+        var got = OBJ.noGetter;
         res = "no exception";
       } catch (e7) {
         res = "exception";

@@ -50,7 +50,13 @@ package {
   internal function hasField(o:*, name:String):Boolean {
     var names:String = __reflect_all(o);
     if (names == "__dyn" || name == "__dyn") { return false; }
-    return names.split(",").indexOf(name) >= 0;
+    var all:Array = names.split(",");
+    return all.indexOf(name) >= 0 || all.indexOf("-" + name) >= 0 || all.indexOf("+" + name) >= 0;
+  }
+
+  /** Whether the property has a getter and no setter ("-") or a setter and no getter ("+"). */
+  internal function accessOnly(o:*, mark:String, name:String):Boolean {
+    return __reflect_all(o).split(",").indexOf(mark + name) >= 0;
   }
 
   /** a + b when one side is untyped: text when either is a string, a sum otherwise. */
@@ -97,14 +103,37 @@ package {
     var name:String = String(key);
     var bag:PropertyBag = bagOf(o, false);
     if (bag != null && bag.replace(name, value)) { return; }
+    if (accessOnly(o, "-", name)) { throw new ReferenceError("Error #1074: Illegal write to read-only property " + name + " on " + __className(o) + ".", 1074); }
     if (hasField(o, name)) { __reflect_set(o, name, value); return; }
     if (sealed(o)) { throw new ReferenceError("Error #1056: Cannot create property " + name + " on " + __className(o) + ".", 1056); }
     bagOf(o, true).set(name, value);
   }
 
+  /** Whether the property exists and is not public: a program in another package cannot see it. */
+  internal function internalOnly(o:*, name:String):Boolean {
+    return __reflect_names(o).split(",").indexOf(name) < 0 && hasField(o, name);
+  }
+
+  /** x.name on an untyped value, written in another package than the declaration of an internal property of that name. */
+  public function __dynMemberOut(o:*, name:String):* {
+    if (o != null && internalOnly(o, name)) {
+      throw new ReferenceError("Error #1069: Property " + name + " not found on " + __className(o) + " and there is no default value.", 1069);
+    }
+    return __dynMember(o, name);
+  }
+
+  /** x.name = value, written in another package than the declaration of an internal property of that name. */
+  public function __dynSetOut(o:*, key:*, value:*):void {
+    if (o != null && internalOnly(o, String(key))) {
+      throw new ReferenceError("Error #1056: Cannot create property " + key + " on " + __className(o) + ".", 1056);
+    }
+    __dynSet(o, key, value);
+  }
+
   /** x.name on an untyped value. */
   public function __dynMember(o:*, name:String):* {
     if (o == null) { throw new TypeError("Cannot access a property or method of a null object reference."); }
+
     if (o is Array) {
       var a:Array = o;
       if (name == "length") { return a.length; }
@@ -114,6 +143,7 @@ package {
     }
     if (o is String) { return name == "length" ? String(o).length : null; }
     if (o is Dictionary) { var d:Dictionary = o; return name == "count" ? d.count : d.get(name); }
+    if (accessOnly(o, "+", name)) { throw new ReferenceError("Error #1077: Illegal read of write-only property " + name + " on " + __className(o) + ".", 1077); }
     var v:* = __reflect_get(o, name);
     if (v != null) { return v; }
     var bag:PropertyBag = bagOf(o, false);
