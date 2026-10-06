@@ -2658,8 +2658,13 @@ static int cg_array_num(Codegen *cg, Node *n) {
   fi = cg_func_index(cg, ot, GetStr("__getNum"));
   if (!m || fi < 0) { return 0; }
   cg_expr(cg, n->as.index.obj);
-  cg_expr(cg, n->as.index.index);
-  cg_coerce_to(cg, (Type*) n->as.index.index->stype, (Type*) m->decl->as.function.params.items[0]->stype);
+  if (cg_is_numeric_t((Type*) n->as.index.index->stype)) {
+    cg_expr_i(cg, n->as.index.index);
+    cg_cvt_i32(cg, 0);
+  } else {
+    cg_expr(cg, n->as.index.index);
+    cg_coerce_to(cg, (Type*) n->as.index.index->stype, (Type*) m->decl->as.function.params.items[0]->stype);
+  }
   cg_call_typed(cg, fi, m->type);
   return 1;
 }
