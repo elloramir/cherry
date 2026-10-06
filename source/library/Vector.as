@@ -109,8 +109,13 @@ package {
     }
 
     public function __set(index:int, value:T):void {
-      check(index);
+      if (uint(index) >= uint(length)) { setEnd(index, value); return; }
       __replace_t(data + index * 8, value);
+    }
+
+    private function setEnd(index:int, value:T):void {
+      if (index == length && !fixed) { __push(value); return; }
+      badIndex(index);
     }
 
     /** Removes and returns the last element. */
