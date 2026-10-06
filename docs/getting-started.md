@@ -35,7 +35,7 @@ The result is `bin/cherry`.
 | `cherry check game.as` | parse and type-check only |
 | `cherry ast game.as` | print the syntax tree (`--with-lib` includes the builtin library) |
 | `cherry tokens game.as` | print the tokens |
-| `cherry doc src/lib -o docs/api` | generate Markdown API docs from the doc comments of `.as` files |
+| `cherry doc source/library -o docs/api` | generate Markdown API docs from the doc comments of `.as` files |
 
 `run`, `build` and `check` also take a folder. `-I a:b` adds more folders to search for imports of a folder program. `--time` and `--stats` print the duration of each phase and the size of the module; `cherry --help` lists everything.
 

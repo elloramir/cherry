@@ -6,16 +6,16 @@ CFLAGS="${CFLAGS:--std=c99 -O3 -w -fomit-frame-pointer}"
 
 BIN=bin
 OUT=$BIN/cherry
-SRC=src/cherry_cli.c
-LIB_INC=src/cherry_lib.inc
+SRC=source/cherry_cli.c
+LIB_INC=source/cherry_lib.inc
 
-INCS="-Isrc/runtime/desktop -Isrc/runtime/desktop/sokol"
+INCS="-Isource/runtime/desktop -Isource/runtime/desktop/sokol"
 LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL"
 
 gen_lib() {
   tmp=$(mktemp)
   # the license header of each file is not embedded in the compiler
-  find src/lib -name '*.as' | sort | while read -r f; do
+  find source/library -name '*.as' | sort | while read -r f; do
     awk 'BEGIN { body = 0 } body { print; next } /^\*\// { body = 1 }' "$f"
     printf '\n'
   done > "$tmp"

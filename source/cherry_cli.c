@@ -27,7 +27,7 @@
 **   cherry check  game.as
 **   cherry ast    game.as
 **   cherry tokens game.as
-**   cherry doc    src/lib -o docs/api
+**   cherry doc    source/library -o docs/api
 **
 ** A standalone executable (build --target=desktop) is a copy of this binary with the
 ** compiled module glued to its tail; such a binary just runs its module.

@@ -3,7 +3,7 @@
 /cherry
 /cherry-rt
 *.wasm
-src/cherry_lib.inc
+source/cherry_lib.inc
 cherry-desktop
 _site/
 tests/**/*.out

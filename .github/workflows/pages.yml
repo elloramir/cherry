@@ -1,14 +1,14 @@
 name: API reference
 
 # GitHub Pages is served straight from the /docs folder of master (Jekyll, Markdown only).
-# docs/api is generated from the doc comments in src/lib; this keeps it in sync.
+# docs/api is generated from the doc comments in source/library; this keeps it in sync.
 
 on:
   push:
     branches: [master]
     paths:
-      - "src/lib/**"
-      - "src/cherry_doc.c"
+      - "source/library/**"
+      - "source/cherry_doc.c"
 
 permissions:
   contents: write
@@ -30,7 +30,7 @@ jobs:
         run: ./build.sh
 
       - name: Generate the API reference
-        run: bin/cherry doc src/lib -o docs/api
+        run: bin/cherry doc source/library -o docs/api
 
       - name: Commit the result
         run: |

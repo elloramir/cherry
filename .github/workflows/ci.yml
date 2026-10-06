@@ -25,4 +25,4 @@ jobs:
           for f in examples/*.as; do bin/cherry "$f" -o /tmp/example.wasm; done
 
       - name: API reference generates
-        run: bin/cherry doc src/lib -o /tmp/api
+        run: bin/cherry doc source/library -o /tmp/api
