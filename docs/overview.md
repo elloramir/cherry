@@ -544,10 +544,12 @@ setTimeout(function(msg:String):void { trace(msg); }, 450, "later");
 
 ## Memory
 
-Objects are reference counted: they are freed as soon as nothing refers to them. Cycles (a parent and child that point at each other) are
-never collected, so clear one side (`child.parent = null`) when you are done with them.
+Objects are reference counted: one is freed as soon as nothing refers to it, so there are no collection pauses. Cycles (a parent and a
+child that point at each other) are never freed: clear one side (`child.parent = null`) or keep that link in a `WeakRef`. The memory grows
+when the program needs more and is not returned. Typed code (`Number`, `int`, your classes, `Vector.<T>`) is much faster than untyped
+code: a `*` value is boxed, and a property of an untyped object is looked up by name each time.
 
 ## Where next
 
-* [Runtime](runtime.md): windows, input, drawing.
+* [ActionScript 3](as3.md): what differs from AS3.
 * [API reference](api/): every class and function.

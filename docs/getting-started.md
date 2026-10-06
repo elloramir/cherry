@@ -1,9 +1,10 @@
 ---
-title: Getting started
-nav_order: 2
+title: Get started
+nav_order: 1
+permalink: /
 ---
 
-# Getting started
+# Get started
 {: .no_toc }
 
 1. TOC
@@ -96,4 +97,4 @@ package {
 
 `deltaTime()` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
 
-See [Runtime](runtime.md) for the details and the `examples/` folder for complete games.
+The `examples/` folder has complete games.
