@@ -66,12 +66,13 @@ package cherry.graphics.image {
     }
 
     /**
-     * Decodes PNG, QOI, BMP or TGA data, told apart by their first bytes (TGA has no signature, so it is what
+     * Decodes PNG, JPEG, QOI, BMP or TGA data (JPEG: baseline only), told apart by their first bytes (TGA has no signature, so it is what
      * remains). Throws an Error that says what is wrong or unsupported.
      */
     public static function decode(src:ByteArray):Image {
       var at:int = src.pointer;
       if (src.length >= 4 && mem_load_u8(at) == 137 && mem_load_u8(at + 1) == 80) { return Png.decode(src); }
+      if (src.length >= 4 && mem_load_u8(at) == 255 && mem_load_u8(at + 1) == 216) { return Jpeg.decode(src); }
       if (src.length >= 4 && mem_load_u8(at) == 113 && mem_load_u8(at + 1) == 111 && mem_load_u8(at + 2) == 105 && mem_load_u8(at + 3) == 102) { return Qoi.decode(src); }
       if (src.length >= 2 && mem_load_u8(at) == 66 && mem_load_u8(at + 1) == 77) { return Bmp.decode(src); }
       return Tga.decode(src);
