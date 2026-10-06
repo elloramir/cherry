@@ -78,7 +78,7 @@ package {
 
     private function pushHole():void {
       if (length >= cap) { grow(); }
-      mem_store_ptr(data + length * 8, 0);
+      mem_store_i32(data + length * 8, 0);
       length += 1;
     }
 
@@ -114,6 +114,28 @@ package {
         }
       }
       setSlow(index, value);
+    }
+
+    /** a[index] = number: the box of the slot is rewritten when nothing else holds it, so no new box is made. */
+    public function __setNum(index:int, value:Number):void {
+      if (index >= 0 && index < length) {
+        var old:int = mem_load_i32(data + index * 8);
+        if (old != 0 && mem_load_i32(old) == 1112496177 && mem_load_i32(old + 4) == 0 && (mem_load_i32(old - 4) & -1610612737) == -2147483647) {
+          mem_store_f64(old + 8, value);
+          return;
+        }
+      }
+      __set(index, value);
+    }
+
+    /** The element as a number, without taking a reference to it. */
+    public function __getNum(index:int):Number {
+      var p:int = 0;
+      if (index >= 0 && index < length) {
+        p = mem_load_i32(data + index * 8);
+        if (p != 0 && mem_load_i32(p) == 1112496177 && mem_load_i32(p + 4) <= 1) { return mem_load_f64(p + 8); }
+      }
+      return anyToNumber(p);
     }
 
     private function setSlow(index:int, value:*):void {

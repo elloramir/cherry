@@ -1347,6 +1347,8 @@ static void cg_field_store(Codegen *cg, Type *ft, int offset) {
 }
 
 static void cg_retain(Codegen *cg) {
+  /* a constant below the heap is not a reference */
+  if (cg_last_ins(cg, LI_CONST) && cg->cur->code.p[cg->li_pos] == 0x41 && cg->li_idx >= 0 && cg->li_idx < 65536) { return; }
   cg_call(cg, cg->import_retain);
 }
 
@@ -2426,6 +2428,25 @@ static void cg_coerce_into_any(Codegen *cg, Type *from, Type *to) {
 static int cg_inline(Codegen *cg, Type *owner, Node *decl, int recv_on_stack, Node *recv, NodeList *args);
 static int cg_decl_overridden(Codegen *cg, Type *owner, Node *decl);
 static unsigned char cg_expr_raw(Codegen *cg, Node *n);
+static int cg_numeric_target(Type *t) { return t && (t->kind == TYPE_NUMBER || t->kind == TYPE_INT || t->kind == TYPE_UINT); }
+
+/* `a[i]` on an Array where the value is wanted as a number: the slot is read without a box or a reference. */
+static int cg_array_num(Codegen *cg, Node *n) {
+  Type *ot;
+  Method *m;
+  int fi;
+  if (n->type != NODE_INDEX) { return 0; }
+  ot = (Type*) n->as.index.obj->stype;
+  if (!ot || ot->kind != TYPE_CLASS || !string_equal_cstr(ot->name, "Array")) { return 0; }
+  m = class_find_method(ot, GetStr("__getNum"));
+  fi = cg_func_index(cg, ot, GetStr("__getNum"));
+  if (!m || fi < 0) { return 0; }
+  cg_expr(cg, n->as.index.obj);
+  cg_expr(cg, n->as.index.index);
+  cg_coerce_to(cg, (Type*) n->as.index.index->stype, (Type*) m->decl->as.function.params.items[0]->stype);
+  cg_call_typed(cg, fi, m->type);
+  return 1;
+}
 
 /* A `for (...; i < n; i++)` whose body leaves i alone: i is below n, so i + 1 is still an int and needs no wrapping. */
 static int cg_counter_step(Codegen *cg, Node *f) {
@@ -2644,8 +2665,12 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         if (l) {
           Type *lt = (Type*) target->stype;
           if (compound) { cg_local_get(cg, l); }
-          wt = cg_expr(cg, n->as.assign.value);
-          cg_combine(cg, lt, (Type*) n->as.assign.value->stype, bop, wt, compound);
+          if (cg_numeric_target(lt) && n->as.assign.value->stype && ((Type*) n->as.assign.value->stype)->kind == TYPE_ANY && cg_array_num(cg, n->as.assign.value)) {
+            cg_combine(cg, lt, &t_number, bop, WASM_F64, compound);
+          } else {
+            wt = cg_expr(cg, n->as.assign.value);
+            cg_combine(cg, lt, (Type*) n->as.assign.value->stype, bop, wt, compound);
+          }
           if (is_ref_type(lt)) {
             cg_retain(cg);
             cg_local_get(cg, l);
@@ -2910,6 +2935,11 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         Method *sm = class_find_method(ot, GetStr("__set"));
         int fi = cg_func_index(cg, ot, GetStr("__set"));
         int tmp;
+        if (ot && ot->kind == TYPE_CLASS && string_equal_cstr(ot->name, "Array") && n->as.assign.value->stype && types_numeric_kind((Type*) n->as.assign.value->stype)) {
+          Method *nm = class_find_method(ot, GetStr("__setNum"));
+          int nfi = cg_func_index(cg, ot, GetStr("__setNum"));
+          if (nm && nfi >= 0) { sm = nm; fi = nfi; }
+        }
         if (ot && (ot->kind == TYPE_ANY || (fi < 0 && ot->kind == TYPE_CLASS && ot->info && ot->info->dynamic)) && !compound) {
           int di = cg_func_index(cg, NULL, GetStr("__dynSet"));
           Type *it = (Type*) target->as.index.index->stype;
@@ -3153,12 +3183,12 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         int lany = lty && lty->kind == TYPE_ANY, rany = rty && rty->kind == TYPE_ANY;
         int lstr = lty && lty->kind == TYPE_STRING, rstr = rty && rty->kind == TYPE_STRING;
         if (lany || rany || lstr || rstr) { wt = WASM_F64; }
-        cg_expr(cg, n->as.binary.left);
-        if (lany) { cg_call(cg, cg->import_unbox_f64); lt = WASM_F64; }
+        if (lany && cg_array_num(cg, n->as.binary.left)) { lt = WASM_F64; }
+        else if (cg_expr(cg, n->as.binary.left), lany) { cg_call(cg, cg->import_unbox_f64); lt = WASM_F64; }
         else if (lstr) { cg_call(cg, cg_func_index(cg, NULL, GetStr("__toNumber"))); lt = WASM_F64; }
         cg_convert(cg, lt, wt);
-        cg_expr(cg, n->as.binary.right);
-        if (rany) { cg_call(cg, cg->import_unbox_f64); rt = WASM_F64; }
+        if (rany && cg_array_num(cg, n->as.binary.right)) { rt = WASM_F64; }
+        else if (cg_expr(cg, n->as.binary.right), rany) { cg_call(cg, cg->import_unbox_f64); rt = WASM_F64; }
         else if (rstr) { cg_call(cg, cg_func_index(cg, NULL, GetStr("__toNumber"))); rt = WASM_F64; }
         cg_convert(cg, rt, wt);
       }
@@ -3988,17 +4018,23 @@ static int cg_stmt(Codegen *cg, Node *n) {
         Node *d = n->as.var.decls.items[i];
         CGLocal *l = cg_local(cg, d->as.vardecl.name);
         unsigned char vt;
-        int base = cg->ntmp;
+        int base = cg->ntmp, as_num = 0;
         if (!d->as.vardecl.init) { continue; }
         if (d->stype && d->as.vardecl.init->stype && ((Type*) d->stype)->kind == ((Type*) d->as.vardecl.init->stype)->kind) {
           cg->skip_note = d->as.vardecl.init;
         }
-        vt = cg_expr(cg, d->as.vardecl.init);
+        {
+          Type *init_t = (Type*) d->as.vardecl.init->stype;
+          if (l && cg_numeric_target((Type*) d->stype) && init_t && init_t->kind == TYPE_ANY && cg_array_num(cg, d->as.vardecl.init)) {
+            as_num = 1;
+            vt = WASM_F64;
+          } else { vt = cg_expr(cg, d->as.vardecl.init); }
+        }
         cg->skip_note = NULL;
         (void) vt;
         if (l) {
           Type *dt = (Type*) d->stype;
-          Type *it = (Type*) d->as.vardecl.init->stype;
+          Type *it = as_num ? &t_number : (Type*) d->as.vardecl.init->stype;
           cg_coerce_to(cg, it, dt);
           if (is_ref_type(dt)) {
             cg_retain(cg);
@@ -4140,7 +4176,11 @@ static int cg_stmt(Codegen *cg, Node *n) {
           if (ic->is_void) { cg_op(cg, 0x1A); }
           else {
             if (ic->ret) { cg_coerce_to(cg, (Type*) n->as.ret.value->stype, ic->ret); }
-            if (wasm_type_of(ic->ret) == WASM_I32 && is_ref_type(ic->ret)) { cg_retain(cg); ret_ref = 1; }
+            if (wasm_type_of(ic->ret) == WASM_I32 && is_ref_type(ic->ret)) {
+              int konst = cg_last_ins(cg, LI_CONST) && cg->cur->code.p[cg->li_pos] == 0x41 && cg->li_idx >= 0 && cg->li_idx < 65536;
+              cg_retain(cg);
+              ret_ref = !konst;
+            }
             cg_set(cg, ic->result);
           }
         }
