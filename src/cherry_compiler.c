@@ -23,6 +23,7 @@
 #include "common/cherry_array.c"
 #include "common/cherry_arena.c"
 #include "common/cherry_string.c"
+#include "common/cherry_file.c"
 #include "cherry_lexer.c"
 #include "cherry_ast.c"
 #include "cherry_walk.c"
@@ -47,20 +48,8 @@ static Node* program_new(Arena *a) {
 }
 
 static char* cherry_readfile(const char *path) {
-  FILE *fp = fopen(path, "rb");
-  char *buf;
-  long size;
-  if (!fp) { return NULL; }
-  fseek(fp, 0, SEEK_END);
-  size = ftell(fp);
-  fseek(fp, 0, SEEK_SET);
-  buf = malloc((size_t) size + 1);
-  if (buf) {
-    fread(buf, 1, (size_t) size, fp);
-    buf[size] = '\0';
-  }
-  fclose(fp);
-  return buf;
+  size_t size;
+  return file_read(path, &size);
 }
 
 static int parse_source(Arena *a, Node *master, const char *src, const char *name, int is_lib) {
@@ -111,10 +100,7 @@ static void idents_add(Loader *L, const char *s, int n) {
   for (i = 0; i < L->nidents; i++) {
     if ((int) strlen(L->idents[i]) == n && memcmp(L->idents[i], s, (size_t) n) == 0) { return; }
   }
-  if (L->nidents == L->cidents) {
-    L->cidents = L->cidents ? L->cidents * 2 : 256;
-    L->idents = realloc(L->idents, sizeof(char*) * (size_t) L->cidents);
-  }
+  Grow(L->idents, L->nidents, L->cidents, 256);
   copy = malloc((size_t) n + 1);
   memcpy(copy, s, (size_t) n);
   copy[n] = '\0';
@@ -231,32 +217,18 @@ static void path_of(char *out, size_t n, const char *root, String pkg, const cha
   strncat(out, tail, n - len - 1);
 }
 
-static int cmp_str(const void *a, const void *b) {
-  return strcmp(*(char* const*) a, *(char* const*) b);
+static int list_dir_keep(const char *name) {
+  size_t len = strlen(name);
+  return len >= 4 && strcmp(name + len - 3, ".as") == 0 && name[0] != '.';
 }
 
 /* The names of the .as files directly in `dir`, sorted. */
 static int list_dir(const char *dir, char ***names) {
-  DIR *d = opendir(dir);
-  struct dirent *e;
-  int n = 0, cap = 0;
-  *names = NULL;
-  if (!d) { return -1; }
-  while ((e = readdir(d))) {
-    size_t len = strlen(e->d_name);
-    if (len < 4 || strcmp(e->d_name + len - 3, ".as") != 0 || e->d_name[0] == '.') { continue; }
-    if (n == cap) { cap = cap ? cap * 2 : 16; *names = realloc(*names, sizeof(char*) * (size_t) cap); }
-    (*names)[n++] = strdup(e->d_name);
-  }
-  closedir(d);
-  qsort(*names, (size_t) n, sizeof(char*), cmp_str);
-  return n;
+  return file_names(dir, list_dir_keep, names);
 }
 
 static void list_free(char **names, int n) {
-  int i;
-  for (i = 0; i < n; i++) { free(names[i]); }
-  free(names);
+  file_names_free(names, n);
 }
 
 static int list_dir_exists(const char *dir) {
@@ -403,10 +375,10 @@ static void add_root(Loader *L, const char *dir, size_t n) {
 }
 
 static void load_imports(Loader *L, const char *input, const char *incs) {
-  const char *slash = strrchr(input, '/');
-  if (!slash) { add_root(L, ".", 1); }
-  else if (slash == input) { add_root(L, "/", 1); }
-  else { add_root(L, input, (size_t) (slash - input)); }
+  size_t n = path_dirlen(input);
+  if (n == 0) { add_root(L, ".", 1); }
+  else if (n == 1 && input[0] == '/') { add_root(L, "/", 1); }
+  else { add_root(L, input, n - 1); }
   while (incs && *incs) {
     const char *end = strchr(incs, ':');
     size_t n = end ? (size_t) (end - incs) : strlen(incs);

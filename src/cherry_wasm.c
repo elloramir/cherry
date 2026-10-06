@@ -155,10 +155,7 @@ static void wasm_init(Wasm *w) {
 static int wasm_add_type(Wasm *w, const unsigned char *params, int nparams,
     unsigned char result, int has_result) {
   WasmType *t;
-  if (w->ntypes == w->ctypes) {
-    w->ctypes = w->ctypes ? w->ctypes * 2 : 8;
-    w->types = realloc(w->types, sizeof(WasmType) * (size_t) w->ctypes);
-  }
+  Grow(w->types, w->ntypes, w->ctypes, 8);
   t = &w->types[w->ntypes];
   memset(t, 0, sizeof(*t));
   if (nparams > 16) { nparams = 16; }
@@ -171,10 +168,7 @@ static int wasm_add_type(Wasm *w, const unsigned char *params, int nparams,
 
 static int wasm_add_import(Wasm *w, const char *mod, const char *name, int type_idx) {
   WasmImport *im;
-  if (w->nimports == w->cimports) {
-    w->cimports = w->cimports ? w->cimports * 2 : 8;
-    w->imports = realloc(w->imports, sizeof(WasmImport) * (size_t) w->cimports);
-  }
+  Grow(w->imports, w->nimports, w->cimports, 8);
   im = &w->imports[w->nimports];
   im->mod = mod;
   im->name = name;
@@ -184,10 +178,7 @@ static int wasm_add_import(Wasm *w, const char *mod, const char *name, int type_
 
 static int wasm_add_func(Wasm *w, int type_idx, const char *export_name) {
   WasmFunc *f;
-  if (w->nfuncs == w->cfuncs) {
-    w->cfuncs = w->cfuncs ? w->cfuncs * 2 : 8;
-    w->funcs = realloc(w->funcs, sizeof(WasmFunc) * (size_t) w->cfuncs);
-  }
+  Grow(w->funcs, w->nfuncs, w->cfuncs, 8);
   f = &w->funcs[w->nfuncs];
   memset(f, 0, sizeof(*f));
   f->type_idx = type_idx;
@@ -201,29 +192,20 @@ static int wasm_add_local(WasmFunc *f, unsigned char type) {
 }
 
 static int wasm_add_global(Wasm *w, unsigned char valtype) {
-  if (w->nglobals == w->cglobals) {
-    w->cglobals = w->cglobals ? w->cglobals * 2 : 8;
-    w->globals = realloc(w->globals, (size_t) w->cglobals);
-  }
+  Grow(w->globals, w->nglobals, w->cglobals, 8);
   w->globals[w->nglobals] = valtype;
   return w->nglobals++;
 }
 
 static int wasm_add_elem(Wasm *w, int func_index) {
-  if (w->nelems == w->celems) {
-    w->celems = w->celems ? w->celems * 2 : 16;
-    w->elems = realloc(w->elems, sizeof(int) * (size_t) w->celems);
-  }
+  Grow(w->elems, w->nelems, w->celems, 16);
   w->elems[w->nelems] = func_index;
   return w->nelems++;
 }
 
 static int wasm_add_data(Wasm *w, int offset, const char *bytes, size_t len) {
   WasmData *d;
-  if (w->ndatas == w->cdatas) {
-    w->cdatas = w->cdatas ? w->cdatas * 2 : 8;
-    w->datas = realloc(w->datas, sizeof(WasmData) * (size_t) w->cdatas);
-  }
+  Grow(w->datas, w->ndatas, w->cdatas, 8);
   d = &w->datas[w->ndatas];
   d->offset = offset;
   d->bytes = bytes;

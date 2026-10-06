@@ -35,6 +35,9 @@ struct ArrayHeader {
                          (a)[ArrayHeader_(a)->size++] = (v))
 #define ArrayClear(a)   ((a) ? (void) (ArrayHeader_(a)->size = 0) : (void) 0)
 #define ArrayFree(a)    do { if (a) { free(ArrayHeader_(a)); (a) = NULL; } } while (0)
+#define Grow(items, count, cap, init) do { \
+    if ((count) == (cap)) { (cap) = (cap) ? (cap) * 2 : (init); (items) = realloc((items), sizeof(*(items)) * (size_t) (cap)); } \
+  } while (0)
 
 void array_grow(void **a, size_t vsize);
 

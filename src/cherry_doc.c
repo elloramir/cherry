@@ -513,10 +513,7 @@ static void doc_variable(DocBuf *out, Node *v) {
 }
 
 static void doc_set_add(DocSet *s, String pkg, Node *decl) {
-  if (s->count == s->cap) {
-    s->cap = s->cap ? s->cap * 2 : 64;
-    s->items = realloc(s->items, sizeof(DocEntry) * (size_t) s->cap);
-  }
+  Grow(s->items, s->count, s->cap, 64);
   s->items[s->count].pkg = pkg;
   s->items[s->count].decl = decl;
   s->count++;
@@ -570,17 +567,17 @@ static int doc_mkdirs(const char *path) {
 
 static int doc_write(const char *dir, const char *name, DocBuf *b) {
   char path[CHERRY_PATHMAX];
-  FILE *fp;
   snprintf(path, sizeof path, "%s/%s", dir, name);
-  fp = fopen(path, "wb");
-  if (!fp) { fprintf(stderr, "could not write '%s'\n", path); return 0; }
-  fwrite(b->data, 1, b->size, fp);
-  fclose(fp);
+  if (!file_write(path, b->data, b->size)) { fprintf(stderr, "could not write '%s'\n", path); return 0; }
   return 1;
 }
 
-static int path_cmp(const void *a, const void *b) {
-  return strcmp(*(char* const*) a, *(char* const*) b);
+static int doc_find_keep(const char *name) {
+  struct stat st;
+  char buf[CHERRY_PATHMAX];
+  if (name[0] == '.') { return 0; }
+  if (snprintf(buf, sizeof buf, "%s", name) >= (int) sizeof buf) { return 0; }
+  return stat(buf, &st) == 0 && (S_ISDIR(st.st_mode) || string_ends_with(string_from_cstr(name), ".as"));
 }
 
 /* Collects every .as file under `path` (a file or a directory), sorted. */
@@ -588,32 +585,21 @@ static void doc_find_sources(const char *path, char ***files, int *count, int *c
   struct stat st;
   if (stat(path, &st) != 0) { fprintf(stderr, "could not open '%s'\n", path); return; }
   if (S_ISDIR(st.st_mode)) {
-    DIR *d = opendir(path);
-    struct dirent *e;
     char **names = NULL;
-    int n = 0, c = 0, i;
-    if (!d) { return; }
-    while ((e = readdir(d))) {
-      if (e->d_name[0] == '.') { continue; }
-      if (n == c) { c = c ? c * 2 : 16; names = realloc(names, sizeof(char*) * (size_t) c); }
-      names[n++] = string_from_cstr(e->d_name).c_str;
-    }
-    closedir(d);
-    qsort(names, (size_t) n, sizeof(char*), path_cmp);
+    int n = file_names(path, NULL, &names), i;
+    if (n < 0) { return; }
     for (i = 0; i < n; i++) {
       char child[CHERRY_PATHMAX];
       snprintf(child, sizeof child, "%s/%s", path, names[i]);
-      doc_find_sources(child, files, count, cap);
-      free(names[i]);
+      if (stat(child, &st) == 0 && (S_ISDIR(st.st_mode) || string_ends_with(string_from_cstr(child), ".as"))) {
+        doc_find_sources(child, files, count, cap);
+      }
     }
-    free(names);
+    file_names_free(names, n);
     return;
   }
   if (!string_ends_with(string_from_cstr(path), ".as")) { return; }
-  if (*count == *cap) {
-    *cap = *cap ? *cap * 2 : 32;
-    *files = realloc(*files, sizeof(char*) * (size_t) *cap);
-  }
+  Grow(*files, *count, *cap, 32);
   (*files)[(*count)++] = string_from_cstr(path).c_str;
 }
 

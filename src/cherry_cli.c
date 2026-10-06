@@ -139,29 +139,14 @@ static void cli_help(ArgParse *p, FILE *out) {
 }
 
 static uint8_t* readfile(const char *path, uint32_t *out_size) {
-  FILE *fp = fopen(path, "rb");
-  uint8_t *buf;
-  long size;
-  if (!fp) { return NULL; }
-  fseek(fp, 0, SEEK_END);
-  size = ftell(fp);
-  fseek(fp, 0, SEEK_SET);
-  buf = malloc((size_t) size);
-  if (buf && fread(buf, 1, (size_t) size, fp) != (size_t) size) {
-    free(buf);
-    buf = NULL;
-  }
-  fclose(fp);
+  size_t size;
+  uint8_t *buf = (uint8_t*) file_read(path, &size);
   *out_size = (uint32_t) size;
   return buf;
 }
 
 static int writefile(const char *path, const unsigned char *data, size_t size) {
-  FILE *fp = fopen(path, "wb");
-  if (!fp) { return 0; }
-  fwrite(data, 1, size, fp);
-  fclose(fp);
-  return 1;
+  return file_write(path, data, size);
 }
 
 static int has_extension(const char *path, const char *ext) {

@@ -1321,8 +1321,7 @@ void parser_init(Parser *p, Arena *a, const char *src) {
 
 /* The directory of the file being parsed, with its trailing slash: where an include looks for files. */
 void parser_set_dir(Parser *p, const char *path) {
-  const char *slash = strrchr(path, '/');
-  size_t n = slash ? (size_t) (slash - path) + 1 : 0;
+  size_t n = path_dirlen(path);
   char *dir = arena_alloc(p->arena, n + 1, 1);
   memcpy(dir, path, n);
   dir[n] = '\0';
