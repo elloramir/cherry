@@ -52,7 +52,7 @@
 #include "sema/cherry_sema_expr.c"
 #include "sema/cherry_sema_layout.c"
 #include "cherry_wasm.c"
-#include "codegen/cherry_codegen.c"
+#include "codegen/cherry_cg.c"
 #include "codegen/cherry_cg_emit.c"
 #include "codegen/cherry_cg_runtime.c"
 #include "codegen/cherry_cg_closure.c"
