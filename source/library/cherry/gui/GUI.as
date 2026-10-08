@@ -143,7 +143,6 @@ package cherry.gui {
     private var roots:Array = [];
     private var containers:Dictionary = new Dictionary();
     private var trees:Dictionary = new Dictionary();
-    private var down:Array = [];
     private var unclipped:Rect = new Rect(0, 0, 16777216, 16777216);
     private var dock:Dock = new Dock();
     private var dockOn:Boolean;
@@ -230,17 +229,10 @@ package cherry.gui {
       pollKey(Keyboard.ALT, KEY_ALT);
       pollKey(Keyboard.BACKSPACE, KEY_BACKSPACE);
       pollKey(Keyboard.ENTER, KEY_RETURN);
-      var shift:Boolean = Keyboard.isDown(Keyboard.SHIFT);
-      var code:int = 32;
-      while (code < 127) {
-        var now:Boolean = Keyboard.isDown(code);
-        var was:Boolean = down[code] == true;
-        if (now && !was) {
-          var ch:String = printable(code, shift);
-          if (ch != "") { typed(ch); }
-        }
-        down[code] = now;
-        code += 1;
+      var code:int = Keyboard.nextChar();
+      while (code != 0) {
+        typed(String.fromCharCode(code));
+        code = Keyboard.nextChar();
       }
     }
 
@@ -926,20 +918,6 @@ package cherry.gui {
       var was:Boolean = (keys & flag) != 0;
       if (now && !was) { keyDown(flag); }
       else if (!now && was) { keyUp(flag); }
-    }
-
-    private function printable(code:int, shift:Boolean):String {
-      if (code >= 65 && code <= 90) { return String.fromCharCode(shift ? code : code + 32); }
-      if (code >= 48 && code <= 57) {
-        return shift ? ")!@#$%^&*(".charAt(code - 48) : String.fromCharCode(code);
-      }
-      if (code == 32) { return " "; }
-      if (code == 189) { return shift ? "_" : "-"; }
-      if (code == 187) { return shift ? "+" : "="; }
-      if (code == 190) { return shift ? ">" : "."; }
-      if (code == 188) { return shift ? "<" : ","; }
-      if (code == 191) { return shift ? "?" : "/"; }
-      return "";
     }
 
     private function layout():Layout {

@@ -2,7 +2,6 @@ package {
   import cherry.graphics.Batcher;
   import cherry.graphics.Color;
   import cherry.graphics.OpenGL;
-  import cherry.graphics.Shader;
   import cherry.test.Assert;
 
   public class Main {
@@ -32,22 +31,6 @@ package {
       b.rect(0, 0, 10, 10);
       Assert.eq("a scissor is a new batch for what it holds", 4, b.batchCount);
       b.popScissor();
-
-      var shader:Shader = new Shader("vertex", "fragment");
-      b.pushShader(shader);
-      b.rect(0, 0, 10, 10);
-      Assert.eq("a shader is a new batch", 5, b.batchCount);
-      b.rect(0, 0, 10, 10);
-      Assert.eq("the same shader joins it", 5, b.batchCount);
-      b.pushShader(new Shader("vertex", "fragment"));
-      b.rect(0, 0, 10, 10);
-      Assert.eq("another shader is another batch", 6, b.batchCount);
-      b.popShader();
-      b.rect(0, 0, 10, 10);
-      Assert.eq("and back to the first one is a seventh", 7, b.batchCount);
-      b.popShader();
-      b.rect(0, 0, 10, 10);
-      Assert.eq("and the standard shader an eighth", 8, b.batchCount);
 
       b.beginFrame();
       Assert.eq("clear forgets the vertices", 0, b.vertexCount);

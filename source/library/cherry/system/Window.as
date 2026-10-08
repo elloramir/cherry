@@ -47,6 +47,10 @@ package cherry.system {
     private static var frame:Function;
     private static var input:Function;
     private static var closing:Function;
+    private static var resized:Function;
+    private static var focus:Function;
+    private static var closeRequest:Function;
+    private static var dropped:Function;
 
     /** Opens the window, which shows once the constructor of the main class returns. Throws an Error when it is already open. */
     public static function open(title:String = "cherry", width:int = 960, height:int = 540):void {
@@ -66,6 +70,67 @@ package cherry.system {
     public static function setInputEvent(callback:Function):void { input = callback; }
     /** Sets what is called when the window is closing. */
     public static function setCloseEvent(callback:Function):void { closing = callback; }
+    /** Sets what is called when the size of the window changed: `width()` and `height()` have the new one. */
+    public static function setResizeEvent(callback:Function):void { resized = callback; }
+    /** Sets what is called when the window gains or loses the focus, or is minimized or restored (`isFocused`, `isMinimized`). */
+    public static function setFocusEvent(callback:Function):void { focus = callback; }
+    /** Sets what is called when something asks the window to close (its button, `close`). It can call `cancelClose` to keep it open, to ask about unsaved work. */
+    public static function setCloseRequestEvent(callback:Function):void { closeRequest = callback; }
+    /** Sets what is called when files were dropped on the window: `droppedFiles` has their paths. */
+    public static function setDropEvent(callback:Function):void { dropped = callback; }
+
+    /** Keeps the window open when it was asked to close; only in the close request event. */
+    public static function cancelClose():void { window_cancelClose(); }
+
+    /** Sets the title of the window. */
+    public static function setTitle(text:String):void { window_title(text); }
+    /** True while the window fills the screen. */
+    public static function get isFullscreen():Boolean { return window_fullscreen(); }
+    /** Goes to full screen, or back to a window. */
+    public static function toggleFullscreen():void { window_toggleFullscreen(); }
+    /** True while the window has the focus of the keyboard. */
+    public static function get isFocused():Boolean { return window_focused(); }
+    /** True while the window is minimized. */
+    public static function get isMinimized():Boolean { return window_minimized(); }
+    /** How many pixels of the window a point of the screen has: 1 on an ordinary display, 2 on a high density one. */
+    public static function get dpiScale():Number { return window_dpi(); }
+
+    /** Seconds since the window was created. */
+    public static function get time():Number { return window_time(); }
+    /** Frames shown each second, averaged over the last half second. */
+    public static function get fps():Number { return window_fps(); }
+    /** True while frames wait for the display (the default); false shows each one as soon as it is drawn. */
+    public static function get vsync():Boolean { return window_vsyncGet(); }
+    /** Sets whether frames wait for the display. Without it a program runs as fast as it can: `setTargetFps` holds it. */
+    public static function setVsync(on:Boolean):void { window_vsyncSet(on); }
+    /** Holds the program to this many frames a second by waiting at the end of each; 0 lets it go. It matters without vsync. */
+    public static function setTargetFps(fps:int):void { window_targetFps(fps); }
+
+    /** The text of the clipboard of the system. */
+    public static function get clipboard():String {
+      var length:int = window_clipboardGet(0, 0);
+      if (length == 0) { return ""; }
+      var buffer:int = mem_alloc(length + 1);
+      window_clipboardGet(buffer, length + 1);
+      var text:String = strCopy(buffer, length);
+      mem_free(buffer);
+      return text;
+    }
+    public static function set clipboard(text:String):void { window_clipboardSet(text); }
+
+    /** The paths of the files dropped on the window, in the drop event. */
+    public static function get droppedFiles():Array {
+      var paths:Array = [];
+      var count:int = window_droppedCount();
+      for (var i:int = 0; i < count; i++) {
+        var length:int = window_dropped(i, 0, 0);
+        var buffer:int = mem_alloc(length + 1);
+        window_dropped(i, buffer, length + 1);
+        paths.push(strCopy(buffer, length));
+        mem_free(buffer);
+      }
+      return paths;
+    }
 
     /** Closes the window and ends the program. */
     public static function close():void { window_close(); }
@@ -129,6 +194,22 @@ package cherry.system {
       var f:Function = closing;
       if (f != null) { f(); }
     }
+    internal static function dispatchResize():void {
+      var f:Function = resized;
+      if (f != null) { f(); }
+    }
+    internal static function dispatchFocus():void {
+      var f:Function = focus;
+      if (f != null) { f(); }
+    }
+    internal static function dispatchCloseRequest():void {
+      var f:Function = closeRequest;
+      if (f != null) { f(); }
+    }
+    internal static function dispatchDrop():void {
+      var f:Function = dropped;
+      if (f != null) { f(); }
+    }
 
     private static native function window_open(title:String, width:int, height:int):void;
     private static native function window_ready():Boolean;
@@ -137,5 +218,21 @@ package cherry.system {
     private static native function window_width():int;
     private static native function window_height():int;
     private static native function window_delta():Number;
+    private static native function window_title(text:String):void;
+    private static native function window_fullscreen():Boolean;
+    private static native function window_toggleFullscreen():void;
+    private static native function window_focused():Boolean;
+    private static native function window_minimized():Boolean;
+    private static native function window_dpi():Number;
+    private static native function window_time():Number;
+    private static native function window_fps():Number;
+    private static native function window_clipboardGet(buffer:int, size:int):int;
+    private static native function window_clipboardSet(text:String):void;
+    private static native function window_vsyncSet(on:Boolean):void;
+    private static native function window_vsyncGet():Boolean;
+    private static native function window_targetFps(fps:int):void;
+    private static native function window_cancelClose():void;
+    private static native function window_droppedCount():int;
+    private static native function window_dropped(index:int, buffer:int, size:int):int;
   }
 }

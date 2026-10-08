@@ -12,7 +12,7 @@ nav_order: 4
 | [Color](#color) | class | RGBA color with components from 0 to 1. |
 | [FrameBuffer](#framebuffer) | class | A place to draw to that is not the window: a texture with a framebuffer behind it, and a depth buffer when asked. |
 | [OpenGL](#opengl) | class | OpenGL ES 3, as the program gets it: the constants, and every function the runtime loads as a static method with the name it has in C without the `gl` (`OpenGL.clear(OpenGL.COLOR_BUFFER_BIT)`). |
-| [Shader](#shader) | class | A program of the graphics card: the GLSL ES 3.00 source of its two stages, built the first time it is used (so one can be made before the window exists). |
+| [Shader](#shader) | class | A program of the graphics card, built from the GLSL ES 3.00 source of its two stages. |
 | [Texture](#texture) | class | An image in video memory: the name OpenGL gave it and its size. |
 
 ## Batcher
@@ -262,8 +262,8 @@ public function pushShader(program:Shader):void
 
 Draws what comes next with a `Shader` (null is the standard one) until `popShader`. A shader for the batcher takes the vertex
 stage `VERTEX_SHADER` (or one with the same inputs and outputs), has `uniform sampler2D tex` and gets `mvp` set by `render`.
-Its other uniforms are the shader's own: they are sent when `render` uses it, so what is drawn with it has the values it has
-then; a shader that must have two values in a frame is two shaders.
+Its other uniforms are the shader's own, set on it before `render` (setting one makes its program the one in use): what is drawn
+with it has the values it has then, so a shader that must have two values in a frame is two shaders.
 
 #### Batcher.popShader
 
@@ -1297,20 +1297,25 @@ public function OpenGL()
 public class Shader
 ```
 
-A program of the graphics card: the GLSL ES 3.00 source of its two stages, built the first time it is used (so one can be made
-before the window exists). When it is built it is asked what it has, once, and keeps the answer: the uniforms and the
-attributes the program really uses, with their names, types, sizes and places. The values of the uniforms are the shader's too:
-`setFloat` and the others keep a value, and `use` sends the ones that changed to the card. A shader is used by whatever draws,
-and knows nothing of it. Setting a uniform needs the program built, so from the window's init event on; a uniform the program
-does not have (or the compiler took out) is skipped. What is not a float, an integer, a vector of floats or a `mat4` is set with
-`OpenGL` after `use`.
+A program of the graphics card, built from the GLSL ES 3.00 source of its two stages. It is asked once what it has, and keeps the
+places of the uniforms and the attributes it really uses. `setFloat` and the others send a value to the card at once, which means
+making the program the one in use (the card takes uniforms only for that one) and leaving it so: what draws with another program uses
+it again. A uniform the program does not have (or the compiler took out) is skipped. What is not a float, an integer, a vector of
+floats or a `mat4` is set with `OpenGL` once the program is in use. Needs the window: from its init event on.
 
 <pre>
 var shader:Shader = new Shader(vertexSource, fragmentSource);
 shader.setFloat("time", 2.5);
 shader.setVec4("tint", 1, 0.5, 0.5, 1);
-shader.use();
 </pre>
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public var program:int` | The name of the program in OpenGL. |
+| `public var uniformNames:Array = ...` | The names of the uniforms the program has (an array is one, named as OpenGL names it: `values[0]`). |
+| `public var attributeNames:Array = ...` | The names of the attributes the program has. |
 
 ### Methods
 
@@ -1320,23 +1325,23 @@ shader.use();
 public function Shader(vertex:String, fragment:String)
 ```
 
-Keeps the source of the two stages; they are compiled when the shader is first used.
+Compiles and links the two stages. Throws an Error with the log of the driver when they do not build.
 
-#### Shader.program
-
-```as
-public function get program():int
-```
-
-The name of the program in OpenGL. It is built now if it was not: throws an Error with the log of the driver when it does not build.
-
-#### Shader.use
+#### Shader.uniformLocation
 
 ```as
-public function use():void
+public function uniformLocation(name:String):int
 ```
 
-Makes it the program in use, and sends the uniforms whose value changed since they were sent.
+Where the uniform called `name` is in the program, or -1 when it has none.
+
+#### Shader.attributeLocation
+
+```as
+public function attributeLocation(name:String):int
+```
+
+Where the attribute called `name` is, or -1 when the program has none.
 
 #### Shader.setFloat
 
@@ -1386,93 +1391,13 @@ public function setMatrix(name:String, matrix:Matrix4):void
 
 Sets a mat4 uniform to the values of a matrix.
 
-#### Shader.uniformCount
-
-```as
-public function get uniformCount():int
-```
-
-How many uniforms the program has (an array is one, named as OpenGL names it: `values[0]`).
-
-#### Shader.uniformName
-
-```as
-public function uniformName(index:int):String
-```
-
-The name of the uniform `index`.
-
-#### Shader.uniformType
-
-```as
-public function uniformType(index:int):int
-```
-
-The type of the uniform `index`, as OpenGL numbers it (`GL_FLOAT_VEC4`...).
-
-#### Shader.uniformSize
-
-```as
-public function uniformSize(index:int):int
-```
-
-The size of the uniform `index`: its number of elements when it is an array, else 1.
-
-#### Shader.uniformLocation
-
-```as
-public function uniformLocation(name:String):int
-```
-
-Where the uniform called `name` is in the program, or -1 when it has none (or the compiler took it out).
-
-#### Shader.attributeCount
-
-```as
-public function get attributeCount():int
-```
-
-How many attributes the program has.
-
-#### Shader.attributeName
-
-```as
-public function attributeName(index:int):String
-```
-
-The name of the attribute `index`.
-
-#### Shader.attributeType
-
-```as
-public function attributeType(index:int):int
-```
-
-The type of the attribute `index`, as OpenGL numbers it.
-
-#### Shader.attributeLocation
-
-```as
-public function attributeLocation(name:String):int
-```
-
-Where the attribute called `name` is, or -1 when the program has none.
-
-#### Shader.uniformNumber
-
-```as
-public function uniformNumber(index:int, component:int = 0):Number
-```
-
-The number `component` (from 0) of the value the uniform `index` was last set to.
-
 #### Shader.dispose
 
 ```as
 public function dispose():void
 ```
 
-Frees the program; using the shader builds it again.
+Frees the program.
 
 ## Texture
 

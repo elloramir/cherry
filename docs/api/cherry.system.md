@@ -139,6 +139,23 @@ public static function isReleased(code:int):Boolean
 
 True during the frame in which the key was let go.
 
+#### Keyboard.isUp
+
+```as
+public static function isUp(code:int):Boolean
+```
+
+True while the key is not held.
+
+#### Keyboard.nextChar
+
+```as
+public static function nextChar():int
+```
+
+The next character typed, as a Unicode code point, or 0 when there is none: call it until it says 0 to take all that was typed
+since the last frame. It is what the keyboard layout makes of the keys (accents, shift, other alphabets), which the codes of the keys are not.
+
 #### constructor Keyboard
 
 ```as
@@ -152,6 +169,22 @@ public class Mouse
 ```
 
 The mouse over the window. Nothing to construct, it is all static.
+
+### Properties
+
+| Member | Description |
+|---|---|
+| `public static const DEFAULT:int = 0` | Cursor shapes for `setCursor`. |
+| `public static const ARROW:int = 1` |  |
+| `public static const IBEAM:int = 2` |  |
+| `public static const CROSSHAIR:int = 3` |  |
+| `public static const POINTING_HAND:int = 4` |  |
+| `public static const RESIZE_EW:int = 5` |  |
+| `public static const RESIZE_NS:int = 6` |  |
+| `public static const RESIZE_NWSE:int = 7` |  |
+| `public static const RESIZE_NESW:int = 8` |  |
+| `public static const RESIZE_ALL:int = 9` |  |
+| `public static const NOT_ALLOWED:int = 10` |  |
 
 ### Methods
 
@@ -194,6 +227,86 @@ public static function isReleased(button:int):Boolean
 ```
 
 True during the frame in which the button was let go.
+
+#### Mouse.isUp
+
+```as
+public static function isUp(button:int):Boolean
+```
+
+True while the button is not held.
+
+#### Mouse.deltaX
+
+```as
+public static function get deltaX():Number
+```
+
+How far the cursor moved sideways since the previous frame, in window pixels. It keeps counting while the mouse is locked.
+
+#### Mouse.deltaY
+
+```as
+public static function get deltaY():Number
+```
+
+How far the cursor moved up or down since the previous frame.
+
+#### Mouse.show
+
+```as
+public static function show():void
+```
+
+Shows the cursor over the window.
+
+#### Mouse.hide
+
+```as
+public static function hide():void
+```
+
+Hides the cursor over the window.
+
+#### Mouse.isHidden
+
+```as
+public static function get isHidden():Boolean
+```
+
+True while the cursor is hidden.
+
+#### Mouse.lock
+
+```as
+public static function lock():void
+```
+
+Holds the cursor in the window and hides it, for a mouse that only moves things (a camera): `deltaX` and `deltaY` still tell how much.
+
+#### Mouse.unlock
+
+```as
+public static function unlock():void
+```
+
+Lets the cursor go.
+
+#### Mouse.isLocked
+
+```as
+public static function get isLocked():Boolean
+```
+
+True while the cursor is held in the window.
+
+#### Mouse.setCursor
+
+```as
+public static function setCursor(shape:int):void
+```
+
+Sets the shape of the cursor over the window to one of the constants above.
 
 #### Mouse.wheelX
 
@@ -354,6 +467,156 @@ public static function setCloseEvent(callback:Function):void
 ```
 
 Sets what is called when the window is closing.
+
+#### Window.setResizeEvent
+
+```as
+public static function setResizeEvent(callback:Function):void
+```
+
+Sets what is called when the size of the window changed: `width()` and `height()` have the new one.
+
+#### Window.setFocusEvent
+
+```as
+public static function setFocusEvent(callback:Function):void
+```
+
+Sets what is called when the window gains or loses the focus, or is minimized or restored (`isFocused`, `isMinimized`).
+
+#### Window.setCloseRequestEvent
+
+```as
+public static function setCloseRequestEvent(callback:Function):void
+```
+
+Sets what is called when something asks the window to close (its button, `close`). It can call `cancelClose` to keep it open, to ask about unsaved work.
+
+#### Window.setDropEvent
+
+```as
+public static function setDropEvent(callback:Function):void
+```
+
+Sets what is called when files were dropped on the window: `droppedFiles` has their paths.
+
+#### Window.cancelClose
+
+```as
+public static function cancelClose():void
+```
+
+Keeps the window open when it was asked to close; only in the close request event.
+
+#### Window.setTitle
+
+```as
+public static function setTitle(text:String):void
+```
+
+Sets the title of the window.
+
+#### Window.isFullscreen
+
+```as
+public static function get isFullscreen():Boolean
+```
+
+True while the window fills the screen.
+
+#### Window.toggleFullscreen
+
+```as
+public static function toggleFullscreen():void
+```
+
+Goes to full screen, or back to a window.
+
+#### Window.isFocused
+
+```as
+public static function get isFocused():Boolean
+```
+
+True while the window has the focus of the keyboard.
+
+#### Window.isMinimized
+
+```as
+public static function get isMinimized():Boolean
+```
+
+True while the window is minimized.
+
+#### Window.dpiScale
+
+```as
+public static function get dpiScale():Number
+```
+
+How many pixels of the window a point of the screen has: 1 on an ordinary display, 2 on a high density one.
+
+#### Window.time
+
+```as
+public static function get time():Number
+```
+
+Seconds since the window was created.
+
+#### Window.fps
+
+```as
+public static function get fps():Number
+```
+
+Frames shown each second, averaged over the last half second.
+
+#### Window.vsync
+
+```as
+public static function get vsync():Boolean
+```
+
+True while frames wait for the display (the default); false shows each one as soon as it is drawn.
+
+#### Window.setVsync
+
+```as
+public static function setVsync(on:Boolean):void
+```
+
+Sets whether frames wait for the display. Without it a program runs as fast as it can: `setTargetFps` holds it.
+
+#### Window.setTargetFps
+
+```as
+public static function setTargetFps(fps:int):void
+```
+
+Holds the program to this many frames a second by waiting at the end of each; 0 lets it go. It matters without vsync.
+
+#### Window.clipboard
+
+```as
+public static function get clipboard():String
+```
+
+The text of the clipboard of the system.
+
+#### Window.clipboard
+
+```as
+public static function set clipboard(text:String):void
+```
+
+#### Window.droppedFiles
+
+```as
+public static function get droppedFiles():Array
+```
+
+The paths of the files dropped on the window, in the drop event.
 
 #### Window.close
 

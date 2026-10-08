@@ -33,6 +33,41 @@ package cherry.system {
     public static function isPressed(button:int):Boolean { return mouse_pressed(button); }
     /** True during the frame in which the button was let go. */
     public static function isReleased(button:int):Boolean { return mouse_released(button); }
+    /** Cursor shapes for `setCursor`. */
+    public static const DEFAULT:int = 0;
+    public static const ARROW:int = 1;
+    public static const IBEAM:int = 2;
+    public static const CROSSHAIR:int = 3;
+    public static const POINTING_HAND:int = 4;
+    public static const RESIZE_EW:int = 5;
+    public static const RESIZE_NS:int = 6;
+    public static const RESIZE_NWSE:int = 7;
+    public static const RESIZE_NESW:int = 8;
+    public static const RESIZE_ALL:int = 9;
+    public static const NOT_ALLOWED:int = 10;
+
+    /** True while the button is not held. */
+    public static function isUp(button:int):Boolean { return !mouse_down(button); }
+    /** How far the cursor moved sideways since the previous frame, in window pixels. It keeps counting while the mouse is locked. */
+    public static function get deltaX():Number { return mouse_dx(); }
+    /** How far the cursor moved up or down since the previous frame. */
+    public static function get deltaY():Number { return mouse_dy(); }
+
+    /** Shows the cursor over the window. */
+    public static function show():void { mouse_show(true); }
+    /** Hides the cursor over the window. */
+    public static function hide():void { mouse_show(false); }
+    /** True while the cursor is hidden. */
+    public static function get isHidden():Boolean { return mouse_hidden(); }
+    /** Holds the cursor in the window and hides it, for a mouse that only moves things (a camera): `deltaX` and `deltaY` still tell how much. */
+    public static function lock():void { mouse_lock(true); }
+    /** Lets the cursor go. */
+    public static function unlock():void { mouse_lock(false); }
+    /** True while the cursor is held in the window. */
+    public static function get isLocked():Boolean { return mouse_locked(); }
+    /** Sets the shape of the cursor over the window to one of the constants above. */
+    public static function setCursor(shape:int):void { mouse_cursorSet(shape); }
+
     /** Wheel turned sideways since the previous frame (positive to the right). */
     public static function get wheelX():Number { return wheel_x(); }
     /** Wheel turned since the previous frame (positive away from the user, up). */
@@ -43,6 +78,13 @@ package cherry.system {
     private static native function mouse_down(button:int):Boolean;
     private static native function mouse_pressed(button:int):Boolean;
     private static native function mouse_released(button:int):Boolean;
+    private static native function mouse_dx():Number;
+    private static native function mouse_dy():Number;
+    private static native function mouse_show(on:Boolean):void;
+    private static native function mouse_hidden():Boolean;
+    private static native function mouse_lock(on:Boolean):void;
+    private static native function mouse_locked():Boolean;
+    private static native function mouse_cursorSet(shape:int):void;
     private static native function wheel_x():Number;
     private static native function wheel_y():Number;
   }

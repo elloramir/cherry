@@ -48,7 +48,6 @@ package cherry.graphics {
     public function Texture(pixels:int, width:int, height:int, smooth:Boolean = false) {
       this.width = width;
       this.height = height;
-      for (var pending:int = 0; pending < 16 && OpenGL.getError() != OpenGL.NO_ERROR; pending++) {}
       id = OpenGL.genTexture();
       OpenGL.bindTexture(OpenGL.TEXTURE_2D, id);
       OpenGL.pixelStorei(OpenGL.UNPACK_ALIGNMENT, 1);

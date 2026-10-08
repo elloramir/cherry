@@ -120,8 +120,18 @@ package cherry.system {
     /** True during the frame in which the key was let go. */
     public static function isReleased(code:int):Boolean { return key_released(code); }
 
+    /** True while the key is not held. */
+    public static function isUp(code:int):Boolean { return !key_down(code); }
+
+    /**
+     * The next character typed, as a Unicode code point, or 0 when there is none: call it until it says 0 to take all that was typed
+     * since the last frame. It is what the keyboard layout makes of the keys (accents, shift, other alphabets), which the codes of the keys are not.
+     */
+    public static function nextChar():int { return key_char(); }
+
     private static native function key_down(code:int):Boolean;
     private static native function key_pressed(code:int):Boolean;
     private static native function key_released(code:int):Boolean;
+    private static native function key_char():int;
   }
 }

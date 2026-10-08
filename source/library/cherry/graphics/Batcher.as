@@ -296,9 +296,9 @@ package cherry.graphics {
         var want:Shader = b.shader == null ? standard : b.shader;
         if (want != program) {
           program = want;
+          OpenGL.useProgram(program.program);
           program.setMatrix("mvp", mvp);
           program.setInt("tex", 0);
-          program.use();
         }
         if (b.blend != blending) {
           blending = b.blend;
@@ -374,8 +374,8 @@ package cherry.graphics {
     /**
      * Draws what comes next with a `Shader` (null is the standard one) until `popShader`. A shader for the batcher takes the vertex
      * stage `VERTEX_SHADER` (or one with the same inputs and outputs), has `uniform sampler2D tex` and gets `mvp` set by `render`.
-     * Its other uniforms are the shader's own: they are sent when `render` uses it, so what is drawn with it has the values it has
-     * then; a shader that must have two values in a frame is two shaders.
+     * Its other uniforms are the shader's own, set on it before `render` (setting one makes its program the one in use): what is drawn
+     * with it has the values it has then, so a shader that must have two values in a frame is two shaders.
      */
     public function pushShader(program:Shader):void {
       shaders.push(shader);

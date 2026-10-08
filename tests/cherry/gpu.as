@@ -43,8 +43,8 @@ package {
       return (value & 255) + "," + ((value >> 8) & 255) + "," + ((value >> 16) & 255);
     }
 
-    private function expect(label:String, want:String, got:String):void {
-      if (want != got) { throw new Error(label + ": wanted " + want + ", got " + got); }
+    private function expect(label:String, want:*, got:*):void {
+      if (want !== got) { throw new Error(label + ": wanted " + want + ", got " + got); }
     }
 
     private function init():void {
@@ -63,11 +63,25 @@ package {
       b.clear(new Color(0, 0, 1, 1));
       b.render();
       expect("a uniform set on the shader", "128,255,0", pixel(2, 2));
-      expect("no error after using a shader", "0", String(OpenGL.getError()));
+      expect("no error after using a shader", 0, OpenGL.getError());
 
-      // a stale error does not make a texture fail
-      OpenGL.enable(0x1234);
-      new Texture(0, 4, 4).dispose();
+      // a shader of the batcher is a batch of its own, the same one joins it, and popping goes back
+      var other:Shader = new Shader(Batcher.VERTEX_SHADER, FRAGMENT);
+      b.beginFrame();
+      b.rect(0, 0, 4, 4);
+      b.pushShader(shader);
+      b.rect(0, 0, 4, 4);
+      b.rect(4, 4, 4, 4);
+      b.pushShader(other);
+      b.rect(0, 0, 4, 4);
+      b.popShader();
+      b.rect(0, 0, 4, 4);
+      b.popShader();
+      b.rect(0, 0, 4, 4);
+      expect("batches by shader", 5, b.batchCount);
+      expect("the uniforms and attributes it has", "mvp,boost,count:position,texcoord,color,modes", shader.uniformNames.join(",") + ":" + shader.attributeNames.join(","));
+      expect("a place for what it has", true, shader.uniformLocation("boost") >= 0 && shader.attributeLocation("color") >= 0);
+      expect("and none for what it has not", -1, shader.uniformLocation("nothing"));
 
       // the clip of a gui window cuts what is drawn after it, and does not outlive the gui
       var g:GUI = new GUI(Font.standard());

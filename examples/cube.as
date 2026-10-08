@@ -54,8 +54,8 @@ package {
     private var mvp:Matrix4 = new Matrix4();
     private var shader:Shader;
     private var vao:int;
-    private var vertices:int;
-    private var indices:int;
+    private var vertices:ByteArray = new ByteArray();
+    private var indices:ByteArray = new ByteArray();
     private var corners:int;
 
     public function Main() {
@@ -65,8 +65,8 @@ package {
     }
 
     private function onInit():void {
-      vertices = mem_alloc(24 * STRIDE);
-      indices = mem_alloc(36 * 4);
+      vertices.endian = Endian.LITTLE_ENDIAN;
+      indices.endian = Endian.LITTLE_ENDIAN;
       var s:Number = 0.5;
       face(0.9, 0.2, 0.2, -s, -s,  s,  s, -s,  s,  s,  s,  s, -s,  s,  s);
       face(0.2, 0.9, 0.2, -s,  s, -s,  s,  s, -s,  s, -s, -s, -s, -s, -s);
@@ -81,9 +81,9 @@ package {
       var ibo:int = OpenGL.genBuffer();
       OpenGL.bindVertexArray(vao);
       OpenGL.bindBuffer(OpenGL.ARRAY_BUFFER, vbo);
-      OpenGL.bufferData(OpenGL.ARRAY_BUFFER, 24 * STRIDE, vertices, OpenGL.STATIC_DRAW);
+      OpenGL.bufferData(OpenGL.ARRAY_BUFFER, vertices.length, vertices.pointer, OpenGL.STATIC_DRAW);
       OpenGL.bindBuffer(OpenGL.ELEMENT_ARRAY_BUFFER, ibo);
-      OpenGL.bufferData(OpenGL.ELEMENT_ARRAY_BUFFER, 36 * 4, indices, OpenGL.STATIC_DRAW);
+      OpenGL.bufferData(OpenGL.ELEMENT_ARRAY_BUFFER, indices.length, indices.pointer, OpenGL.STATIC_DRAW);
       OpenGL.enableVertexAttribArray(0);
       OpenGL.vertexAttribPointer(0, 3, OpenGL.FLOAT, 0, STRIDE, 0);
       OpenGL.enableVertexAttribArray(1);
@@ -103,13 +103,14 @@ package {
       mvp.rotate(angle * 0.7 * Math.PI / 180, 1, 0, 0);
       mvp.rotate(angle * Math.PI / 180, 0, 1, 0);
 
+      shader.setMatrix("mvp", mvp);
+
       OpenGL.clearColor(0.08, 0.08, 0.1, 1.0);
       OpenGL.clear(OpenGL.COLOR_BUFFER_BIT | OpenGL.DEPTH_BUFFER_BIT);
       OpenGL.enable(OpenGL.DEPTH_TEST);
       OpenGL.depthFunc(OpenGL.LEQUAL);
       OpenGL.disable(OpenGL.BLEND);
-      shader.setMatrix("mvp", mvp);
-      shader.use();
+      OpenGL.useProgram(shader.program);
       OpenGL.bindVertexArray(vao);
       OpenGL.drawElements(OpenGL.TRIANGLES, 36, OpenGL.UNSIGNED_INT, 0);
       OpenGL.bindVertexArray(0);
@@ -126,15 +127,14 @@ package {
       vertex(dx, dy, dz, rgba);
       var first:int = corners - 4;
       var order:Array = [0, 1, 2, 0, 2, 3];
-      for (var i:int = 0; i < 6; i++) { mem_store_i32(indices + ((corners / 4 - 1) * 6 + i) * 4, first + int(order[i])); }
+      for (var i:int = 0; i < 6; i++) { indices.writeInt(first + int(order[i])); }
     }
 
     private function vertex(x:Number, y:Number, z:Number, rgba:int):void {
-      var at:int = vertices + corners * STRIDE;
-      mem_store_f32(at, x);
-      mem_store_f32(at + 4, y);
-      mem_store_f32(at + 8, z);
-      mem_store_i32(at + 12, rgba);
+      vertices.writeFloat(x);
+      vertices.writeFloat(y);
+      vertices.writeFloat(z);
+      vertices.writeInt(rgba);
       corners += 1;
     }
   }

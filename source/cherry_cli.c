@@ -91,7 +91,8 @@ static const struct { const char *name; TargetKind kind; const char *help; } tar
 };
 
 static const Cherry_TargetCallback window_callbacks[] = {
-  { "dispatchInit" }, { "dispatchFrame" }, { "dispatchEvent" }, { "dispatchClose" }
+  { "dispatchInit" }, { "dispatchFrame" }, { "dispatchEvent" }, { "dispatchClose" },
+  { "dispatchResize" }, { "dispatchFocus" }, { "dispatchCloseRequest" }, { "dispatchDrop" }
 };
 
 static const Cherry_Target window_target = {
