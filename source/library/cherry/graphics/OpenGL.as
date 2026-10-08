@@ -102,6 +102,7 @@ package cherry.graphics {
     public static const SHADING_LANGUAGE_VERSION:int = 0x8B8C;
     public static const MAX_TEXTURE_SIZE:int = 0x0D33;
     public static const VIEWPORT:int = 0x0BA2;
+    public static const FRAMEBUFFER_BINDING:int = 0x8CA6;
     public static const NO_ERROR:int = 0;
 
     public static native function enable(cap:int):void;

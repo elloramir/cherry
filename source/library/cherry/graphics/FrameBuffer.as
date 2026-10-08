@@ -21,11 +21,9 @@
 */
 
 package cherry.graphics {
-  import cherry.system.Window;
-
   /**
    * A place to draw to that is not the window: a texture with a framebuffer behind it, and a depth buffer when asked. Select it with
-   * `Batcher.setFrameBuffer` (or `FrameBuffer.bind` for what is drawn with `OpenGL`), draw, and draw its `texture` like any other.
+   * `Batcher.setFrameBuffer` (for what is drawn with `OpenGL` itself, bind `id` to `OpenGL.FRAMEBUFFER`), draw, and draw its `texture` like any other.
    *
    * <pre>
    * var picture:FrameBuffer = new FrameBuffer(240, 135);
@@ -36,8 +34,6 @@ package cherry.graphics {
    * </pre>
    */
   public class FrameBuffer {
-    private static var current:FrameBuffer;
-
     /** The color it draws into; sample it with the v coordinate inverted (`Texture.flipped`, which `Batcher` knows). */
     public var texture:Texture;
     /** The name of the framebuffer in OpenGL. */
@@ -47,6 +43,7 @@ package cherry.graphics {
 
     /** Makes it: nearest sampling unless `smooth`, and a depth buffer when `withDepth`. Needs the window (the init event on). Throws an Error when the driver refuses. */
     public function FrameBuffer(width:int, height:int, smooth:Boolean = false, withDepth:Boolean = false) {
+      var before:int = OpenGL.getInteger(OpenGL.FRAMEBUFFER_BINDING);
       texture = new Texture(0, width, height, smooth);
       texture.flipped = true;
       id = OpenGL.genFramebuffer();
@@ -59,37 +56,11 @@ package cherry.graphics {
         OpenGL.framebufferRenderbuffer(OpenGL.FRAMEBUFFER, OpenGL.DEPTH_ATTACHMENT, OpenGL.RENDERBUFFER, depth);
       }
       var status:int = OpenGL.checkFramebufferStatus(OpenGL.FRAMEBUFFER);
-      OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, current == null ? 0 : current.id);
+      OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, before);
       if (status != OpenGL.FRAMEBUFFER_COMPLETE) {
         dispose();
         throw new Error("could not create a " + width + "x" + height + " frame buffer");
       }
-    }
-
-    /** The frame buffer being drawn into, or null for the window. */
-    public static function get bound():FrameBuffer { return current; }
-
-    /** Draws the following into a frame buffer (null for the window), with the viewport over all of it, and ends the scissor. */
-    public static function bind(fb:FrameBuffer):void {
-      if (fb != null && fb.id == 0) { throw new Error("the frame buffer was disposed"); }
-      current = fb;
-      OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, fb == null ? 0 : fb.id);
-      OpenGL.viewport(0, 0, currentWidth(), currentHeight());
-      OpenGL.disable(OpenGL.SCISSOR_TEST);
-    }
-
-    /** Width in pixels of what is drawn into: the frame buffer, or the window. */
-    public static function currentWidth():int { return current == null ? Window.width() : current.width; }
-    /** Height in pixels of what is drawn into: the frame buffer, or the window. */
-    public static function currentHeight():int { return current == null ? Window.height() : current.height; }
-
-    /** Clears what is drawn into (and its depth) with a color, discarding what was drawn before. The scissor does not apply. */
-    public static function clear(c:Color):void {
-      OpenGL.disable(OpenGL.SCISSOR_TEST);
-      OpenGL.depthMask(1);
-      OpenGL.clearColor(c.r, c.g, c.b, c.a);
-      OpenGL.clearDepthf(1);
-      OpenGL.clear(OpenGL.COLOR_BUFFER_BIT | OpenGL.DEPTH_BUFFER_BIT);
     }
 
     /** Width in pixels. */
@@ -99,7 +70,7 @@ package cherry.graphics {
 
     /** Frees it, and its texture. */
     public function dispose():void {
-      if (current == this) { bind(null); }
+      if (id != 0 && OpenGL.getInteger(OpenGL.FRAMEBUFFER_BINDING) == id) { OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, 0); }
       if (id != 0) { OpenGL.deleteFramebuffer(id); }
       if (depth != 0) { OpenGL.deleteRenderbuffer(depth); }
       id = 0;

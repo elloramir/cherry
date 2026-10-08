@@ -22,8 +22,6 @@
 
 package {
   import cherry.math.Matrix4;
-  import cherry.graphics.Color;
-  import cherry.graphics.FrameBuffer;
   import cherry.graphics.OpenGL;
   import cherry.graphics.Shader;
   import cherry.system.Keyboard;
@@ -105,8 +103,8 @@ package {
       mvp.rotate(angle * 0.7 * Math.PI / 180, 1, 0, 0);
       mvp.rotate(angle * Math.PI / 180, 0, 1, 0);
 
-      FrameBuffer.bind(null);
-      FrameBuffer.clear(new Color(0.08, 0.08, 0.1, 1.0));
+      OpenGL.clearColor(0.08, 0.08, 0.1, 1.0);
+      OpenGL.clear(OpenGL.COLOR_BUFFER_BIT | OpenGL.DEPTH_BUFFER_BIT);
       OpenGL.enable(OpenGL.DEPTH_TEST);
       OpenGL.depthFunc(OpenGL.LEQUAL);
       OpenGL.disable(OpenGL.BLEND);

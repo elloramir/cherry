@@ -49,7 +49,7 @@ package {
       b.rect(0, 0, 10, 10);
       Assert.eq("and the standard shader an eighth", 8, b.batchCount);
 
-      b.clear();
+      b.beginFrame();
       Assert.eq("clear forgets the vertices", 0, b.vertexCount);
       Assert.eq("the indices", 0, b.indexCount);
       Assert.eq("and the batches", 0, b.batchCount);
@@ -65,7 +65,7 @@ package {
       b.rect(0, 0, 4, 4);
       Assert.eq("and the next shape too", 3, b.batchCount);
 
-      b.clear();
+      b.beginFrame();
       b.gradientRect(0, 0, 10, 10, new Color(1, 0, 0), new Color(0, 1, 0), new Color(0, 0, 1), new Color(1, 1, 1));
       b.gradientTriangle(0, 0, 5, 0, 0, 5, new Color(1, 0, 0), new Color(0, 1, 0), new Color(0, 0, 1));
       b.quad(0, 0, 1, 0, 1, 1, 0, 1);

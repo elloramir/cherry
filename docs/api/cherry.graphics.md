@@ -26,16 +26,17 @@ and y growing downward. Nothing is sent to the graphics device while recording, 
 drawing, and the state (blend mode, scissor, shader, mode, transform) only cuts the vertices into batches of the same state.
 A change of texture cuts them too, except for what needs none (shapes), which joins whichever batch is open.
 
-`clear()` forgets what was recorded, and `render()` draws it into a frame buffer or the window, as often as wanted, with other projections.
+`beginFrame()` forgets what was recorded, and `endFrame()` (or `render`, which takes a viewport, a scissor and a projection) draws it into
+the active frame buffer, as often as wanted.
 
 <pre>
-batcher.clear();
+batcher.beginFrame();
 batcher.setColor(Color.hex(0xffcc00));
 batcher.roundRect(20, 20, 200, 60, 12);
 batcher.setColor(new Color(1, 1, 1));
 batcher.print(Font.standard(), "hello", 36, 36);
-FrameBuffer.clear(Color.hex(0x202030));
-batcher.render();
+batcher.clear(Color.hex(0x202030));
+batcher.endFrame();
 </pre>
 
 Every vertex says how its texture is used (a `Mode`): `NORMAL` multiplies it with the color, `WASH` takes only its alpha
@@ -77,7 +78,7 @@ Recording needs nothing but memory; the window is only needed to draw textures a
 public function setFrameBuffer(fb:FrameBuffer):void
 ```
 
-Draws what `render` draws into this frame buffer; null, as it begins, is the window.
+Makes a frame buffer the one that this batcher clears and draws into; null is the window. It is active at once. Needs the window.
 
 #### Batcher.frameBuffer
 
@@ -85,7 +86,15 @@ Draws what `render` draws into this frame buffer; null, as it begins, is the win
 public function get frameBuffer():FrameBuffer
 ```
 
-The frame buffer `render` draws into, or null for the window.
+The frame buffer this batcher clears and draws into, or null for the window.
+
+#### Batcher.clear
+
+```as
+public function clear(c:Color):void
+```
+
+Clears the frame buffer, and its depth, with a color, discarding what was drawn before. The scissor does not apply.
 
 #### Batcher.drawCalls
 
@@ -127,13 +136,13 @@ public function get batchCount():int
 
 Batches recorded: the draws `render` makes.
 
-#### Batcher.clear
+#### Batcher.beginFrame
 
 ```as
-public function clear():void
+public function beginFrame():void
 ```
 
-Forgets everything recorded, and puts back the state: no transform, alpha blending, no scissor, the standard shader, the normal mode, a white color and a line width of 1.
+Starts a frame: forgets everything recorded, and puts back the state: no transform, alpha blending, no scissor, the standard shader, the normal mode, a white color and a line width of 1.
 
 #### Batcher.dispose
 
@@ -143,15 +152,23 @@ public function dispose():void
 
 Frees the memory the batcher holds, and the textures it made for fonts.
 
+#### Batcher.endFrame
+
+```as
+public function endFrame():void
+```
+
+Ends a frame: draws what was recorded into the frame buffer, all of it. See `render`.
+
 #### Batcher.render
 
 ```as
 public function render(viewport:Rect = null, scissor:Rect = null, projection:Matrix4 = null):void
 ```
 
-Draws what was recorded into the frame buffer (`setFrameBuffer`), or the window. The projection maps pixels to the viewport
-(all of the frame buffer unless given), or is `projection` when given; `scissor` clips the scissors that were recorded.
-It does not clear what it draws into: `OpenGL.clear` does. Needs the window: from its init event on.
+Draws what was recorded into the frame buffer. The projection maps pixels to the viewport (all of the frame buffer
+unless given), or is `projection` when given; `scissor` clips the scissors that were recorded. It does not clear what it draws
+into: `clear` does. Needs the window: from its init event on.
 
 #### Batcher.push
 
@@ -692,7 +709,7 @@ public class FrameBuffer
 ```
 
 A place to draw to that is not the window: a texture with a framebuffer behind it, and a depth buffer when asked. Select it with
-`Batcher.setFrameBuffer` (or `FrameBuffer.bind` for what is drawn with `OpenGL`), draw, and draw its `texture` like any other.
+`Batcher.setFrameBuffer` (for what is drawn with `OpenGL` itself, bind `id` to `OpenGL.FRAMEBUFFER`), draw, and draw its `texture` like any other.
 
 <pre>
 var picture:FrameBuffer = new FrameBuffer(240, 135);
@@ -719,46 +736,6 @@ public function FrameBuffer(width:int, height:int, smooth:Boolean = false, withD
 ```
 
 Makes it: nearest sampling unless `smooth`, and a depth buffer when `withDepth`. Needs the window (the init event on). Throws an Error when the driver refuses.
-
-#### FrameBuffer.bound
-
-```as
-public static function get bound():FrameBuffer
-```
-
-The frame buffer being drawn into, or null for the window.
-
-#### FrameBuffer.bind
-
-```as
-public static function bind(fb:FrameBuffer):void
-```
-
-Draws the following into a frame buffer (null for the window), with the viewport over all of it, and ends the scissor.
-
-#### FrameBuffer.currentWidth
-
-```as
-public static function currentWidth():int
-```
-
-Width in pixels of what is drawn into: the frame buffer, or the window.
-
-#### FrameBuffer.currentHeight
-
-```as
-public static function currentHeight():int
-```
-
-Height in pixels of what is drawn into: the frame buffer, or the window.
-
-#### FrameBuffer.clear
-
-```as
-public static function clear(c:Color):void
-```
-
-Clears what is drawn into (and its depth) with a color, discarding what was drawn before. The scissor does not apply.
 
 #### FrameBuffer.width
 
@@ -873,6 +850,7 @@ OpenGL.clear(OpenGL.COLOR_BUFFER_BIT);
 | `public static const SHADING_LANGUAGE_VERSION:int = 35724` |  |
 | `public static const MAX_TEXTURE_SIZE:int = 3379` |  |
 | `public static const VIEWPORT:int = 2978` |  |
+| `public static const FRAMEBUFFER_BINDING:int = 36006` |  |
 | `public static const NO_ERROR:int = 0` |  |
 
 ### Methods

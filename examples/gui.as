@@ -25,7 +25,6 @@ package {
   import cherry.math.Rect;
   import cherry.graphics.Color;
   import cherry.graphics.Batcher;
-  import cherry.graphics.FrameBuffer;
   import cherry.gui.DockNode;
   import cherry.gui.GUI;
   import cherry.system.Window;
@@ -121,13 +120,13 @@ package {
 
       gui.end();
 
-      gfx.clear();
+      gfx.beginFrame();
       var view:Rect = gui.dockCenter();
       gfx.color(0.3, 0.3, 0.3, 1);
       gfx.roundRect(view.x, view.y, view.width, view.height, gui.style.radius, 6);
       gfx.gui(gui);
-      FrameBuffer.clear(Color.hex(0x14161f));
-      gfx.render();
+      gfx.clear(Color.hex(0x14161f));
+      gfx.endFrame();
     }
   }
 

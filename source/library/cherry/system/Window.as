@@ -22,7 +22,6 @@
 
 
 package cherry.system {
-  import cherry.graphics.FrameBuffer;
   import cherry.graphics.OpenGL;
 
   /**
@@ -103,16 +102,23 @@ package cherry.system {
       return s;
     }
 
+    // every frame begins drawing into the window, all of it, with no scissor
+    private static function toWindow():void {
+      OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, 0);
+      OpenGL.viewport(0, 0, window_width(), window_height());
+      OpenGL.disable(OpenGL.SCISSOR_TEST);
+    }
+
     // what the runtime calls: the names are the ones of the target in the compiler
     // each copies the function first: a handler that sets another one in its place would free the closure it is running
     internal static function dispatchInit():void {
       var f:Function = init;
-      FrameBuffer.bind(null);
+      toWindow();
       if (f != null) { f(); }
     }
     internal static function dispatchFrame():void {
       var f:Function = frame;
-      FrameBuffer.bind(null);
+      toWindow();
       if (f != null) { f(); }
     }
     internal static function dispatchEvent():void {

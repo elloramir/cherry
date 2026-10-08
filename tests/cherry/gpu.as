@@ -33,9 +33,11 @@ package {
     }
 
     // the pixel at (x, y) counted from the top-left corner of what is drawn into
+    private var board:FrameBuffer;
+
     private function pixel(x:int, y:int):String {
       var at:int = mem_alloc(4);
-      OpenGL.readPixels(x, FrameBuffer.currentHeight() - 1 - y, 1, 1, OpenGL.RGBA, OpenGL.UNSIGNED_BYTE, at);
+      OpenGL.readPixels(x, board.height - 1 - y, 1, 1, OpenGL.RGBA, OpenGL.UNSIGNED_BYTE, at);
       var value:int = mem_load_i32(at);
       mem_free(at);
       return (value & 255) + "," + ((value >> 8) & 255) + "," + ((value >> 16) & 255);
@@ -47,6 +49,7 @@ package {
 
     private function init():void {
       var fb:FrameBuffer = new FrameBuffer(32, 32);
+      board = fb;
       var b:Batcher = new Batcher();
       b.setFrameBuffer(fb);
 
@@ -57,8 +60,7 @@ package {
       b.color(1, 1, 1, 1);
       b.rect(0, 0, 8, 8);
       b.popShader();
-      FrameBuffer.bind(fb);
-      FrameBuffer.clear(new Color(0, 0, 1, 1));
+      b.clear(new Color(0, 0, 1, 1));
       b.render();
       expect("a uniform set on the shader", "128,255,0", pixel(2, 2));
       expect("no error after using a shader", "0", String(OpenGL.getError()));
@@ -84,8 +86,8 @@ package {
       red.color = new Color(1, 0, 0, 1);
       g.commands.push(clip);
       g.commands.push(red);
-      b.clear();
-      FrameBuffer.clear(new Color(0, 0, 1, 1));
+      b.beginFrame();
+      b.clear(new Color(0, 0, 1, 1));
       b.gui(g);
       b.color(0, 1, 0, 1);
       b.rect(24, 24, 8, 8);
@@ -95,7 +97,7 @@ package {
       expect("what is drawn after the gui has no clip", "0,255,0", pixel(28, 28));
 
       // render leaves the scissor off: a plain clear after a render that had a clip clears all of it
-      b.clear();
+      b.beginFrame();
       b.pushScissor(0, 0, 10, 10);
       b.rect(0, 0, 32, 32);
       b.render();

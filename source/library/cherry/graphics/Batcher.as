@@ -29,6 +29,7 @@ package cherry.graphics {
   import cherry.math.Rect;
   import cherry.gui.Command;
   import cherry.gui.GUI;
+  import cherry.system.Window;
 
   /** One run of the vertices of a `Batcher` drawn with the same state (internal to it). */
   internal class BatcherBatch {
@@ -47,16 +48,17 @@ package cherry.graphics {
    * drawing, and the state (blend mode, scissor, shader, mode, transform) only cuts the vertices into batches of the same state.
    * A change of texture cuts them too, except for what needs none (shapes), which joins whichever batch is open.
    *
-   * `clear()` forgets what was recorded, and `render()` draws it into a frame buffer or the window, as often as wanted, with other projections.
+   * `beginFrame()` forgets what was recorded, and `endFrame()` (or `render`, which takes a viewport, a scissor and a projection) draws it into
+   * the active frame buffer, as often as wanted.
    *
    * <pre>
-   * batcher.clear();
+   * batcher.beginFrame();
    * batcher.setColor(Color.hex(0xffcc00));
    * batcher.roundRect(20, 20, 200, 60, 12);
    * batcher.setColor(new Color(1, 1, 1));
    * batcher.print(Font.standard(), "hello", 36, 36);
-   * FrameBuffer.clear(Color.hex(0x202030));
-   * batcher.render();
+   * batcher.clear(Color.hex(0x202030));
+   * batcher.endFrame();
    * </pre>
    *
    * Every vertex says how its texture is used (a `Mode`): `NORMAL` multiplies it with the color, `WASH` takes only its alpha
@@ -157,7 +159,6 @@ package cherry.graphics {
     private var clips:Vector.<Rect> = new Vector.<Rect>();
     private var shader:Shader;
     private var shaders:Vector.<Shader> = new Vector.<Shader>();
-    private var target:FrameBuffer;
     private var mode:int = NORMAL;
     private var modes:Vector.<int> = new Vector.<int>();
 
@@ -169,15 +170,28 @@ package cherry.graphics {
     private var thickness:Number = 1;
     private var fonts:Array = [];
     private var atlases:Array = [];
+    private var target:FrameBuffer;
 
     /** Recording needs nothing but memory; the window is only needed to draw textures and text, and to `render`. */
     public function Batcher() {}
 
-    /** Draws what `render` draws into this frame buffer; null, as it begins, is the window. */
-    public function setFrameBuffer(fb:FrameBuffer):void { target = fb; }
+    /** Makes a frame buffer the one that this batcher clears and draws into; null is the window. It is active at once. Needs the window. */
+    public function setFrameBuffer(fb:FrameBuffer):void {
+      target = fb;
+      select();
+    }
 
-    /** The frame buffer `render` draws into, or null for the window. */
+    /** The frame buffer this batcher clears and draws into, or null for the window. */
     public function get frameBuffer():FrameBuffer { return target; }
+
+    /** Clears the frame buffer, and its depth, with a color, discarding what was drawn before. The scissor does not apply. */
+    public function clear(c:Color):void {
+      select();
+      OpenGL.depthMask(1);
+      OpenGL.clearColor(c.r, c.g, c.b, c.a);
+      OpenGL.clearDepthf(1);
+      OpenGL.clear(OpenGL.COLOR_BUFFER_BIT | OpenGL.DEPTH_BUFFER_BIT);
+    }
 
     /** Draw calls the last `render` made. */
     public function get drawCalls():int { return draws; }
@@ -190,8 +204,8 @@ package cherry.graphics {
     /** Batches recorded: the draws `render` makes. */
     public function get batchCount():int { return batches.length; }
 
-    /** Forgets everything recorded, and puts back the state: no transform, alpha blending, no scissor, the standard shader, the normal mode, a white color and a line width of 1. */
-    public function clear():void {
+    /** Starts a frame: forgets everything recorded, and puts back the state: no transform, alpha blending, no scissor, the standard shader, the normal mode, a white color and a line width of 1. */
+    public function beginFrame():void {
       vertexTotal = 0;
       indexTotal = 0;
       batches.length = 0;
@@ -228,24 +242,27 @@ package cherry.graphics {
       indices = 0;
       vertsCapacity = 0;
       indicesCapacity = 0;
-      clear();
+      beginFrame();
     }
 
+    /** Ends a frame: draws what was recorded into the frame buffer, all of it. See `render`. */
+    public function endFrame():void { render(); }
+
     /**
-     * Draws what was recorded into the frame buffer (`setFrameBuffer`), or the window. The projection maps pixels to the viewport
-     * (all of the frame buffer unless given), or is `projection` when given; `scissor` clips the scissors that were recorded.
-     * It does not clear what it draws into: `OpenGL.clear` does. Needs the window: from its init event on.
+     * Draws what was recorded into the frame buffer. The projection maps pixels to the viewport (all of the frame buffer
+     * unless given), or is `projection` when given; `scissor` clips the scissors that were recorded. It does not clear what it draws
+     * into: `clear` does. Needs the window: from its init event on.
      */
     public function render(viewport:Rect = null, scissor:Rect = null, projection:Matrix4 = null):void {
       draws = 0;
       uploads = 0;
       if (indexTotal == 0) { return; }
       setup();
-      FrameBuffer.bind(target);
+      select();
       var vx:int = 0;
       var vy:int = 0;
-      var vw:int = FrameBuffer.currentWidth();
-      var vh:int = FrameBuffer.currentHeight();
+      var vw:int = targetWidth();
+      var vh:int = targetHeight();
       if (viewport != null) {
         vx = int(viewport.x);
         vy = int(viewport.y);
@@ -823,12 +840,23 @@ package cherry.graphics {
       return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
     }
 
+    // makes the frame buffer the one drawn into, the viewport all of it and the scissor off
+    private function select():void {
+      if (target != null && target.id == 0) { throw new Error("the frame buffer was disposed"); }
+      OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, target == null ? 0 : target.id);
+      OpenGL.viewport(0, 0, targetWidth(), targetHeight());
+      OpenGL.disable(OpenGL.SCISSOR_TEST);
+    }
+
+    private function targetWidth():int { return target == null ? Window.width() : target.width; }
+    private function targetHeight():int { return target == null ? Window.height() : target.height; }
+
     // the viewport and the scissor in pixels, the origin at the top-left corner of what is drawn into
-    private function viewportAt(x:int, y:int, w:int, h:int):void { OpenGL.viewport(x, FrameBuffer.currentHeight() - y - h, w, h); }
+    private function viewportAt(x:int, y:int, w:int, h:int):void { OpenGL.viewport(x, targetHeight() - y - h, w, h); }
 
     private function scissorAt(x:int, y:int, w:int, h:int):void {
       OpenGL.enable(OpenGL.SCISSOR_TEST);
-      OpenGL.scissor(x, FrameBuffer.currentHeight() - y - h, w, h);
+      OpenGL.scissor(x, targetHeight() - y - h, w, h);
     }
 
     // how what is drawn mixes into what is there: one of the `BLEND_*` modes

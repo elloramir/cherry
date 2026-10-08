@@ -24,7 +24,6 @@ package {
   import cherry.graphics.font.Font;
   import cherry.graphics.Color;
   import cherry.graphics.Batcher;
-  import cherry.graphics.FrameBuffer;
   import cherry.system.Window;
   import cherry.system.Keyboard;
 
@@ -200,7 +199,7 @@ package {
     }
 
     public function render():void {
-      gfx.clear();
+      gfx.beginFrame();
 
       gfx.setColor(new Color(0.8, 0.8, 0.9, 1));
       var i:int = 0;
@@ -227,8 +226,8 @@ package {
 
       gfx.setColor(new Color(1, 1, 1, 0.9));
       gfx.print(Font.standard(), "score " + score, 14, 10);
-      FrameBuffer.clear(new Color(0.02, 0.02, 0.05, 1));
-      gfx.render();
+      gfx.clear(new Color(0.02, 0.02, 0.05, 1));
+      gfx.endFrame();
     }
 
     public function tick():void {

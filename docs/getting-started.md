@@ -66,7 +66,6 @@ ends the program with a failure status.
 package {
   import cherry.graphics.Color;
   import cherry.graphics.Batcher;
-  import cherry.graphics.FrameBuffer;
   import cherry.system.Keyboard;
   import cherry.system.Window;
 
@@ -87,11 +86,11 @@ package {
     private function frame():void {
       if (Keyboard.isPressed(Keyboard.ESCAPE)) { Window.close(); }
       x += 120 * Window.deltaTime();
-      gfx.clear();
+      gfx.beginFrame();
       gfx.setColor(new Color(1, 0.3, 0.4));
       gfx.rect(x % 900, 200, 60, 60);
-      FrameBuffer.clear(new Color(0.1, 0.1, 0.12));
-      gfx.render();
+      gfx.clear(new Color(0.1, 0.1, 0.12));
+      gfx.endFrame();
     }
   }
 }
