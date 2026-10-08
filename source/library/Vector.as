@@ -45,6 +45,7 @@ package {
     public function get length():int { return size; }
     public function set length(n:int):void {
       checkFixed();
+      if (n < 0) { throw new RangeError("invalid vector length " + n); }
       setLength(n);
     }
 

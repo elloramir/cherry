@@ -22,6 +22,8 @@ $ ./build.sh
 
 The result is `bin/cherry`.
 
+The binary, and an executable made with `cherry build --target=desktop`, link `libX11`, `libXi`, `libXcursor`, `libEGL` and `libGLESv2` when they start, so a machine that runs them needs those libraries (`libegl1` and `libgles2` on Debian and Ubuntu), even for a program with no window.
+
 ## Commands
 
 | Command | What it does |
@@ -58,13 +60,13 @@ ends the program with a failure status.
 
 ## A window
 
-`cherry.system.Window`, `Keyboard` and `Mouse` have nothing but static members: open the window in the constructor of `Main` and give it the methods to call (a method keeps its object, no `bind` is needed). The init event comes once the window exists, which is when the graphics can be used; the frame event comes for every frame:
+`cherry.system.Window`, `Keyboard` and `Mouse` have nothing but static members: open the window in the constructor of `Main` and give it the methods to call (a method keeps its object, no `bind` is needed). The init event comes once the window exists, which is when the graphics can be used; the frame event comes for every frame. An exception that nobody catches in one of them prints `Uncaught Type: message`, closes the window and ends the program with a failure status, as it does in `Main`:
 
 ```as
 package {
   import cherry.graphics.Color;
   import cherry.graphics.Batcher;
-  import cherry.graphics.OpenGL;
+  import cherry.graphics.FrameBuffer;
   import cherry.system.Keyboard;
   import cherry.system.Window;
 
@@ -88,7 +90,7 @@ package {
       gfx.clear();
       gfx.setColor(new Color(1, 0.3, 0.4));
       gfx.rect(x % 900, 200, 60, 60);
-      OpenGL.clear(new Color(0.1, 0.1, 0.12));
+      FrameBuffer.clear(new Color(0.1, 0.1, 0.12));
       gfx.render();
     }
   }

@@ -40,6 +40,7 @@ typedef struct {
   float mx, my;
   float wx, wy;
   int events;
+  int failed;
   double frame_start, delta, frame_end, last_cb_ms, last_idle_ms, last_events, frames;
 } Win;
 
@@ -48,17 +49,21 @@ static IM3Function window_callback;
 
 /* From desktop_opengl.c, which comes after this file because its natives look at the window. */
 static const char* gl_load(void);
-static void gl_frame_begin(int width, int height);
 
 /* The natives that need the window to be open say so, in the program's terms. */
 #define REQUIRE_WINDOW() do { if (!W.used) { m3ApiTrap("the window is not open yet"); } } while (0)
 
+/* Calls the callback of the program. The program says it ended with an exception (which it printed) by returning 1; the window
+** closes then, and the program ends with a failure. */
 static void window_call(int callback) {
   M3Result result;
-  if (!window_callback || !W.used) { return; }
+  uint32_t status = 0;
+  if (!window_callback || !W.used || W.failed) { return; }
   result = m3_CallV(window_callback, (uint32_t) callback);
-  if (result) {
-    fprintf(stderr, "window callback: %s\n", result);
+  if (!result) { result = m3_GetResultsV(window_callback, &status); }
+  if (result || status) {
+    if (result) { fprintf(stderr, "window callback: %s\n", result); }
+    W.failed = 1;
     sapp_request_quit();
   }
 }
@@ -120,9 +125,9 @@ static void window_event(const sapp_event *e) {
 
 static void window_frame(void) {
   double start = perf_now();
+  if (!W.ready || W.failed) { return; }
   W.delta = W.frame_start > 0 ? (start - W.frame_start) / 1000.0 : 0.0;
   W.frame_start = start;
-  gl_frame_begin(sapp_width(), sapp_height());
   window_call(CALLBACK_FRAME);
   W.wx = 0;
   W.wy = 0;
@@ -142,6 +147,7 @@ static void window_init(void) {
   const char *missing = gl_load();
   if (missing) {
     fprintf(stderr, "the graphics driver does not have %s\n", missing);
+    W.failed = 1;
     sapp_request_quit();
     return;
   }
@@ -163,7 +169,7 @@ NATIVE(win_open) {
   W.width = w > 0 ? (int) w : 960;
   W.height = h > 0 ? (int) h : 540;
   snprintf(W.title, sizeof W.title, "cherry");
-  if (title && title < rt.mem_size) { snprintf(W.title, sizeof W.title, "%s", (char*) (rt.mem + title)); }
+  if (title && title < rt.mem_size) { snprintf(W.title, sizeof W.title, "%.*s", (int) (rt.mem_size - title), (char*) (rt.mem + title)); }
   m3ApiSuccess();
 }
 

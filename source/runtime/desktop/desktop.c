@@ -63,6 +63,7 @@ static int desktop_start(uint8_t *wasm, uint32_t size) {
   result = m3_CallV(fn);
   if (result) { return fail("run", result); }
   desktop_window_run();
+  if (W.failed) { return EXIT_FAILURE; }
 
   m3_FreeRuntime(desktop_runtime.runtime);
   m3_FreeEnvironment(desktop_runtime.env);

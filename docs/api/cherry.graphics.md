@@ -692,7 +692,7 @@ public class FrameBuffer
 ```
 
 A place to draw to that is not the window: a texture with a framebuffer behind it, and a depth buffer when asked. Select it with
-`Batcher.setFrameBuffer` (or `FrameBuffer.bind`), draw, and draw its `texture` like any other.
+`Batcher.setFrameBuffer` (or `FrameBuffer.bind` for what is drawn with `OpenGL`), draw, and draw its `texture` like any other.
 
 <pre>
 var picture:FrameBuffer = new FrameBuffer(240, 135);
@@ -863,6 +863,7 @@ OpenGL.clear(OpenGL.COLOR_BUFFER_BIT);
 | `public static const FLOAT_VEC3:int = 35665` |  |
 | `public static const FLOAT_VEC4:int = 35666` |  |
 | `public static const FLOAT_MAT4:int = 35676` |  |
+| `public static const BOOL:int = 35670` |  |
 | `public static const SAMPLER_2D:int = 35678` |  |
 | `public static const ACTIVE_UNIFORMS:int = 35718` |  |
 | `public static const ACTIVE_ATTRIBUTES:int = 35721` |  |
@@ -871,6 +872,7 @@ OpenGL.clear(OpenGL.COLOR_BUFFER_BIT);
 | `public static const VERSION:int = 7938` |  |
 | `public static const SHADING_LANGUAGE_VERSION:int = 35724` |  |
 | `public static const MAX_TEXTURE_SIZE:int = 3379` |  |
+| `public static const VIEWPORT:int = 2978` |  |
 | `public static const NO_ERROR:int = 0` |  |
 
 ### Methods

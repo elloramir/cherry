@@ -22,6 +22,7 @@
 
 
 package cherry.system {
+  import cherry.graphics.FrameBuffer;
   import cherry.graphics.OpenGL;
 
   /**
@@ -103,10 +104,25 @@ package cherry.system {
     }
 
     // what the runtime calls: the names are the ones of the target in the compiler
-    internal static function dispatchInit():void { if (init != null) { init(); } }
-    internal static function dispatchFrame():void { if (frame != null) { frame(); } }
-    internal static function dispatchEvent():void { if (input != null) { input(); } }
-    internal static function dispatchClose():void { if (closing != null) { closing(); } }
+    // each copies the function first: a handler that sets another one in its place would free the closure it is running
+    internal static function dispatchInit():void {
+      var f:Function = init;
+      FrameBuffer.bind(null);
+      if (f != null) { f(); }
+    }
+    internal static function dispatchFrame():void {
+      var f:Function = frame;
+      FrameBuffer.bind(null);
+      if (f != null) { f(); }
+    }
+    internal static function dispatchEvent():void {
+      var f:Function = input;
+      if (f != null) { f(); }
+    }
+    internal static function dispatchClose():void {
+      var f:Function = closing;
+      if (f != null) { f(); }
+    }
 
     private static native function window_open(title:String, width:int, height:int):void;
     private static native function window_ready():Boolean;

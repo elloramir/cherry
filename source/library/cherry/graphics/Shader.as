@@ -102,11 +102,20 @@ package cherry.graphics {
       return uniformNames.length;
     }
     /** The name of the uniform `index`. */
-    public function uniformName(index:int):String { return uniformNames[index]; }
+    public function uniformName(index:int):String {
+      ready();
+      return uniformNames[index];
+    }
     /** The type of the uniform `index`, as OpenGL numbers it (`GL_FLOAT_VEC4`...). */
-    public function uniformType(index:int):int { return uniformTypes[index]; }
+    public function uniformType(index:int):int {
+      ready();
+      return uniformTypes[index];
+    }
     /** The size of the uniform `index`: its number of elements when it is an array, else 1. */
-    public function uniformSize(index:int):int { return uniformSizes[index]; }
+    public function uniformSize(index:int):int {
+      ready();
+      return uniformSizes[index];
+    }
 
     /** Where the uniform called `name` is in the program, or -1 when it has none (or the compiler took it out). */
     public function uniformLocation(name:String):int {
@@ -123,9 +132,15 @@ package cherry.graphics {
       return attributeNames.length;
     }
     /** The name of the attribute `index`. */
-    public function attributeName(index:int):String { return attributeNames[index]; }
+    public function attributeName(index:int):String {
+      ready();
+      return attributeNames[index];
+    }
     /** The type of the attribute `index`, as OpenGL numbers it. */
-    public function attributeType(index:int):int { return attributeTypes[index]; }
+    public function attributeType(index:int):int {
+      ready();
+      return attributeTypes[index];
+    }
 
     /** Where the attribute called `name` is, or -1 when the program has none. */
     public function attributeLocation(name:String):int {
@@ -150,8 +165,7 @@ package cherry.graphics {
       attributeNames.length = 0;
       attributePlaces.length = 0;
       attributeTypes.length = 0;
-      uniformValues.length = 0;
-      uniformSent.length = 0;
+      for (var i:int = 0; i < uniformSent.length; i++) { uniformSent[i] = false; }
     }
 
     private function ready():void {
@@ -160,12 +174,19 @@ package cherry.graphics {
       inspect();
       uniformValues.length = uniformNames.length * 16;
       uniformSent.length = uniformNames.length;
+      for (var i:int = 0; i < uniformSent.length; i++) { uniformSent[i] = false; }
     }
 
     // compiles the two stages and links them; throws an Error with the log of the driver when it does not work
     private function build():int {
       var vs:int = compile(OpenGL.VERTEX_SHADER, vertex);
-      var fs:int = compile(OpenGL.FRAGMENT_SHADER, fragment);
+      var fs:int;
+      try {
+        fs = compile(OpenGL.FRAGMENT_SHADER, fragment);
+      } catch (e:Error) {
+        OpenGL.deleteShader(vs);
+        throw e;
+      }
       var name:int = OpenGL.createProgram();
       OpenGL.attachShader(name, vs);
       OpenGL.attachShader(name, fs);
@@ -234,7 +255,7 @@ package cherry.graphics {
         if (scratch == 0) { scratch = mem_alloc(64); }
         for (var k:int = 0; k < 16; k++) { mem_store_f32(scratch + k * 4, uniformValues[at + k]); }
         OpenGL.uniformMatrix4fv(where, 1, 0, scratch);
-      } else { OpenGL.uniform1i(where, int(uniformValues[at])); }
+      } else if (type == OpenGL.INT || type == OpenGL.BOOL || type == OpenGL.SAMPLER_2D) { OpenGL.uniform1i(where, int(uniformValues[at])); }
     }
 
     // asks the program for its uniforms and attributes

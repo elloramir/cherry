@@ -22,6 +22,10 @@ package {
       strings.length = 2;
       Assert.eq("and strings are null", null, strings[1]);
 
+      var cut:Vector.<int> = new Vector.<int>(3);
+      Assert.throws("a negative length", "RangeError: invalid vector length -1", function():void { cut.length = -1; });
+      Assert.eq("and the vector is as it was", 3, cut.length);
+
       var fixed:Vector.<int> = new Vector.<int>(2, true);
       Assert.throws("a fixed vector keeps its length", "RangeError: the vector is fixed-length", function():void { fixed.length = 3; });
     }

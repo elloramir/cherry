@@ -92,6 +92,7 @@ package cherry.graphics {
     public static const FLOAT_VEC3:int = 0x8B51;
     public static const FLOAT_VEC4:int = 0x8B52;
     public static const FLOAT_MAT4:int = 0x8B5C;
+    public static const BOOL:int = 0x8B56;
     public static const SAMPLER_2D:int = 0x8B5E;
     public static const ACTIVE_UNIFORMS:int = 0x8B86;
     public static const ACTIVE_ATTRIBUTES:int = 0x8B89;
@@ -100,6 +101,7 @@ package cherry.graphics {
     public static const VERSION:int = 0x1F02;
     public static const SHADING_LANGUAGE_VERSION:int = 0x8B8C;
     public static const MAX_TEXTURE_SIZE:int = 0x0D33;
+    public static const VIEWPORT:int = 0x0BA2;
     public static const NO_ERROR:int = 0;
 
     public static native function enable(cap:int):void;

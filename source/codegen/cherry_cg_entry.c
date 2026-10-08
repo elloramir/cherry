@@ -1003,7 +1003,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     if (target && target->callback_count) {
       Type *base = NULL;
       unsigned char params[1] = { WASM_I32 };
-      int sig, dispatch;
+      int sig, dispatch, report, held;
       size_t k;
       for (i = 0; i < cg.nfuncs; i++) {
         Type *owner = cg.funcs[i].owner;
@@ -1015,10 +1015,12 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
       if (!base) {
         cg_error(&cg, NULL, "target callback class not found");
       } else {
-        sig = cg_sig(&cg, params, 1, 0, 0);
+        sig = cg_sig(&cg, params, 1, 1, WASM_I32);
         dispatch = wasm_add_func(&cg.wasm, sig, target->dispatcher_export);
         cg.cur = &cg.wasm.funcs[dispatch];
         cg.nlabels = 0;
+        report = cg_func_index(&cg, NULL, GetStr("__reportUncaught"));
+        held = wasm_add_local(cg.cur, WASM_I32) + 1;
         for (k = 0; k < target->callback_count; k++) {
           String name = string_from_parts(target->callbacks[k].method,
               strlen(target->callbacks[k].method));
@@ -1041,6 +1043,21 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
           cg_call(&cg, fi);
           cg_block_end(&cg);
         }
+        /* an exception that nobody caught is reported, as it is for `main`, and the runtime is told with a 1 */
+        cg_gget(&cg, cg.exc_global);
+        cg_if_begin(&cg);
+        if (report >= 0) {
+          cg_gget(&cg, cg.exc_global);
+          cg_set(&cg, held);
+          cg_i32(&cg, 0);
+          cg_gset(&cg, cg.exc_global);
+          cg_get(&cg, held);
+          cg_call(&cg, report);
+        }
+        cg_i32(&cg, 1);
+        cg_op(&cg, 0x0F);
+        cg_block_end(&cg);
+        cg_i32(&cg, 0);
       }
     }
   }

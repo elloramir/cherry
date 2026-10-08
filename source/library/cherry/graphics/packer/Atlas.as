@@ -102,6 +102,7 @@ package cherry.graphics.packer {
         var frame:Rect = new Rect(-b.frame.x, -b.frame.y, b.image.width, b.image.height);
         sources.set(b.name, source);
         frames.set(b.name, frame);
+        b.item = null;
         b.image = null;
       }
       entries.length = 0;

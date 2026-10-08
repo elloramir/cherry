@@ -106,6 +106,7 @@
   X(void,          UniformMatrix4fv,        (GLint location, GLsizei count, GLboolean transpose, const GLfloat *value)) \
   /* queries */ \
   X(GLenum,        GetError,                (void)) \
+  X(void,          GetVertexAttribiv,       (GLuint index, GLenum pname, GLint *params)) \
   X(void,          GetIntegerv,             (GLenum pname, GLint *params)) \
   X(const GLubyte*, GetString,              (GLenum name))
 
@@ -137,13 +138,6 @@ static const char* gl_load(void) {
 }
 
 
-/* A frame begins drawing into the window, all of it. */
-static void gl_frame_begin(int width, int height) {
-  gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
-  gl.Viewport(0, 0, width, height);
-}
-
-
 /* What the natives share: every argument is a number; a pointer is an address in the linear memory of the module, and a string a
 ** NUL-terminated one. What takes an array of names (`glGenBuffers`) takes one name here (`genBuffer`), which is what a program wants. */
 
@@ -156,19 +150,55 @@ static void gl_frame_begin(int width, int height) {
     (out) = rt.mem + (uint32_t) (ptr); \
   } while (0)
 
-#define GL_STR(ptr) ((const char*) (rt.mem + (uint32_t) (ptr)))
+/* A NUL-terminated string of the linear memory: the NUL must be inside it, or a trap. */
+#define GL_STR(ptr, out) \
+  do { \
+    uint32_t at_ = (uint32_t) (ptr); \
+    if (at_ >= rt.mem_size || !memchr(rt.mem + at_, 0, rt.mem_size - at_)) { m3ApiTrap("a string is outside the memory"); } \
+    (out) = (const char*) (rt.mem + at_); \
+  } while (0)
 
-/* Bytes a pixel takes for a texture format and component type. */
-static uint64_t gl_pixel_bytes(GLenum format, GLenum type) {
-  uint64_t n;
+/* How the pixels of an image are laid out in memory, as `pixelStorei` set it: the alignment of a row and, when it is not 0, the
+** length of a row in pixels. They are kept here to know how many bytes a call reads or writes. */
+static struct { GLint unpack_align, unpack_row, pack_align, pack_row; } gl_store = { 4, 0, 4, 0 };
+
+/* The bytes an image of w x h pixels takes in memory, or 0 when the format or the type is not one this knows. */
+static uint64_t gl_image_bytes(uint64_t w, uint64_t h, GLenum format, GLenum type, int pack) {
+  uint64_t components, size, row, align = (uint64_t) (pack ? gl_store.pack_align : gl_store.unpack_align);
+  uint64_t length = (uint64_t) (pack ? gl_store.pack_row : gl_store.unpack_row);
   switch (format) {
-    case GL_RGBA: n = 4; break;
-    case GL_RGB: n = 3; break;
-    case GL_RG: n = 2; break;
-    default: n = 1; break;
+    case GL_RGBA: case GL_RGBA_INTEGER: components = 4; break;
+    case GL_RGB: case GL_RGB_INTEGER: components = 3; break;
+    case GL_RG: case GL_RG_INTEGER: case GL_LUMINANCE_ALPHA: components = 2; break;
+    case GL_RED: case GL_RED_INTEGER: case GL_ALPHA: case GL_LUMINANCE: case GL_DEPTH_COMPONENT: components = 1; break;
+    case GL_DEPTH_STENCIL: components = 1; break;
+    default: return 0;
   }
-  return type == GL_FLOAT ? n * 4 : n;
+  switch (type) {
+    case GL_UNSIGNED_BYTE: case GL_BYTE: size = components; break;
+    case GL_UNSIGNED_SHORT: case GL_SHORT: case GL_HALF_FLOAT: size = components * 2; break;
+    case GL_UNSIGNED_INT: case GL_INT: case GL_FLOAT: size = components * 4; break;
+    case GL_UNSIGNED_SHORT_5_6_5: case GL_UNSIGNED_SHORT_4_4_4_4: case GL_UNSIGNED_SHORT_5_5_5_1: size = 2; break;
+    case GL_UNSIGNED_INT_2_10_10_10_REV: case GL_UNSIGNED_INT_10F_11F_11F_REV: case GL_UNSIGNED_INT_5_9_9_9_REV:
+    case GL_UNSIGNED_INT_24_8: size = 4; break;
+    case GL_FLOAT_32_UNSIGNED_INT_24_8_REV: size = 8; break;
+    default: return 0;
+  }
+  if (!align) { align = 1; }
+  row = ((length ? length : w) * size + align - 1) / align * align;
+  return h ? row * (h - 1) + w * size : 0;
 }
+
+/* A draw reads what the arrays enabled point at: with no buffer behind one, that is an address of the host. */
+#define GL_CHECK_ARRAYS() \
+  do { \
+    GLint on_, from_, at_; \
+    for (at_ = 0; at_ < 16; at_++) { \
+      gl.GetVertexAttribiv((GLuint) at_, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &on_); \
+      gl.GetVertexAttribiv((GLuint) at_, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &from_); \
+      if (on_ && !from_) { m3ApiTrap("an array that is enabled has no buffer"); } \
+    } \
+  } while (0)
 
 #define GL_FN_V(NAME, ARGS, CALL) \
   NATIVE(gl_##NAME) { \
@@ -244,14 +274,26 @@ GL_FN_V(Clear, A(0), ((GLbitfield) a0))
 GL_FN_V(DepthFunc, A(0), ((GLenum) a0))
 GL_FN_V(DepthMask, A(0), ((GLboolean) a0))
 GL_FN_V(ColorMask, A(0) A(1) A(2) A(3), ((GLboolean) a0, (GLboolean) a1, (GLboolean) a2, (GLboolean) a3))
-GL_FN_V(DrawArrays, A(0) A(1) A(2), ((GLenum) a0, (GLint) a1, (GLsizei) a2))
+NATIVE(gl_DrawArrays) {
+  m3ApiGetArg(double, mode);
+  m3ApiGetArg(double, first);
+  m3ApiGetArg(double, count);
+  GL_BEGIN();
+  GL_CHECK_ARRAYS();
+  gl.DrawArrays((GLenum) mode, (GLint) first, (GLsizei) count);
+  m3ApiSuccess();
+}
 
 NATIVE(gl_DrawElements) {
   m3ApiGetArg(double, mode);
   m3ApiGetArg(double, count);
   m3ApiGetArg(double, type);
   m3ApiGetArg(double, offset);
+  GLint indices = 0;
   GL_BEGIN();
+  gl.GetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &indices);
+  if (!indices) { m3ApiTrap("drawElements needs an element buffer"); }
+  GL_CHECK_ARRAYS();
   gl.DrawElements((GLenum) mode, (GLsizei) count, (GLenum) type, (const void*) (uintptr_t) offset);
   m3ApiSuccess();
 }
@@ -301,7 +343,10 @@ NATIVE(gl_VertexAttribPointer) {
   m3ApiGetArg(double, normalized);
   m3ApiGetArg(double, stride);
   m3ApiGetArg(double, offset);
+  GLint buffer = 0;
   GL_BEGIN();
+  gl.GetIntegerv(GL_ARRAY_BUFFER_BINDING, &buffer);
+  if (!buffer) { m3ApiTrap("vertexAttribPointer needs an array buffer"); }
   gl.VertexAttribPointer((GLuint) index, (GLint) size, (GLenum) type, (GLboolean) normalized, (GLsizei) stride, (const void*) (uintptr_t) offset);
   m3ApiSuccess();
 }
@@ -327,7 +372,11 @@ NATIVE(gl_TexImage2D) {
   const void *p = NULL;
   GL_BEGIN();
   if (w < 0 || h < 0) { m3ApiTrap("a negative size"); }
-  if (pixels != 0) { GL_MEM(pixels, (uint64_t) w * (uint64_t) h * gl_pixel_bytes((GLenum) format, (GLenum) type), p); }
+  if (pixels != 0) {
+    uint64_t bytes = gl_image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 0);
+    if (!bytes && w > 0 && h > 0) { m3ApiTrap("the format or the type of the pixels is not known"); }
+    GL_MEM(pixels, bytes, p);
+  }
   gl.TexImage2D((GLenum) target, (GLint) level, (GLint) internal, (GLsizei) w, (GLsizei) h, (GLint) border, (GLenum) format, (GLenum) type, p);
   m3ApiSuccess();
 }
@@ -345,13 +394,30 @@ NATIVE(gl_TexSubImage2D) {
   const void *p = NULL;
   GL_BEGIN();
   if (w < 0 || h < 0) { m3ApiTrap("a negative size"); }
-  GL_MEM(pixels, (uint64_t) w * (uint64_t) h * gl_pixel_bytes((GLenum) format, (GLenum) type), p);
+  {
+    uint64_t bytes = gl_image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 0);
+    if (!bytes && w > 0 && h > 0) { m3ApiTrap("the format or the type of the pixels is not known"); }
+    GL_MEM(pixels, bytes, p);
+  }
   gl.TexSubImage2D((GLenum) target, (GLint) level, (GLint) x, (GLint) y, (GLsizei) w, (GLsizei) h, (GLenum) format, (GLenum) type, p);
   m3ApiSuccess();
 }
 
 GL_FN_V(TexParameteri, A(0) A(1) A(2), ((GLenum) a0, (GLenum) a1, (GLint) a2))
-GL_FN_V(PixelStorei, A(0) A(1), ((GLenum) a0, (GLint) a1))
+NATIVE(gl_PixelStorei) {
+  m3ApiGetArg(double, pname);
+  m3ApiGetArg(double, param);
+  GL_BEGIN();
+  switch ((GLenum) pname) {
+    case GL_UNPACK_ALIGNMENT: gl_store.unpack_align = (GLint) param; break;
+    case GL_UNPACK_ROW_LENGTH: gl_store.unpack_row = (GLint) param; break;
+    case GL_PACK_ALIGNMENT: gl_store.pack_align = (GLint) param; break;
+    case GL_PACK_ROW_LENGTH: gl_store.pack_row = (GLint) param; break;
+    default: break;
+  }
+  gl.PixelStorei((GLenum) pname, (GLint) param);
+  m3ApiSuccess();
+}
 
 NATIVE(gl_ReadPixels) {
   m3ApiGetArg(double, x);
@@ -364,7 +430,11 @@ NATIVE(gl_ReadPixels) {
   uint8_t *p = NULL;
   GL_BEGIN();
   if (w < 0 || h < 0) { m3ApiTrap("a negative size"); }
-  GL_MEM(pixels, (uint64_t) w * (uint64_t) h * gl_pixel_bytes((GLenum) format, (GLenum) type), p);
+  {
+    uint64_t bytes = gl_image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 1);
+    if (!bytes && w > 0 && h > 0) { m3ApiTrap("the format or the type of the pixels is not known"); }
+    GL_MEM(pixels, bytes, p);
+  }
   gl.ReadPixels((GLint) x, (GLint) y, (GLsizei) w, (GLsizei) h, (GLenum) format, (GLenum) type, p);
   m3ApiSuccess();
 }
@@ -392,7 +462,7 @@ NATIVE(gl_ShaderSource) {
   m3ApiGetArg(uint32_t, source);
   const GLchar *text;
   GL_BEGIN();
-  text = (const GLchar*) GL_STR(source);
+  GL_STR(source, text);
   gl.ShaderSource((GLuint) shader, 1, &text, NULL);
   m3ApiSuccess();
 }
@@ -432,8 +502,10 @@ NATIVE(gl_BindAttribLocation) {
   m3ApiGetArg(double, program);
   m3ApiGetArg(double, index);
   m3ApiGetArg(uint32_t, name);
+  const char *text;
   GL_BEGIN();
-  gl.BindAttribLocation((GLuint) program, (GLuint) index, (const GLchar*) GL_STR(name));
+  GL_STR(name, text);
+  gl.BindAttribLocation((GLuint) program, (GLuint) index, text);
   m3ApiSuccess();
 }
 
@@ -473,16 +545,20 @@ NATIVE(gl_GetUniformLocation) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, program);
   m3ApiGetArg(uint32_t, name);
+  const char *text;
   GL_BEGIN();
-  m3ApiReturn((double) gl.GetUniformLocation((GLuint) program, (const GLchar*) GL_STR(name)));
+  GL_STR(name, text);
+  m3ApiReturn((double) gl.GetUniformLocation((GLuint) program, text));
 }
 
 NATIVE(gl_GetAttribLocation) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, program);
   m3ApiGetArg(uint32_t, name);
+  const char *text;
   GL_BEGIN();
-  m3ApiReturn((double) gl.GetAttribLocation((GLuint) program, (const GLchar*) GL_STR(name)));
+  GL_STR(name, text);
+  m3ApiReturn((double) gl.GetAttribLocation((GLuint) program, text));
 }
 
 GL_FN_ACTIVE(GetActiveUniform)
@@ -527,10 +603,10 @@ GL_FN_R(GetError, GLenum, , ())
 NATIVE(gl_GetInteger) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, pname);
-  GLint v = 0;
+  GLint v[256] = { 0 };
   GL_BEGIN();
-  gl.GetIntegerv((GLenum) pname, &v);
-  m3ApiReturn((double) v);
+  gl.GetIntegerv((GLenum) pname, v);
+  m3ApiReturn((double) v[0]);
 }
 
 /* A text of the driver (vendor, renderer, version, shading language) is written to `buf`; returns its length. */

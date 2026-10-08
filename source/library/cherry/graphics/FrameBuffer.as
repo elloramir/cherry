@@ -25,7 +25,7 @@ package cherry.graphics {
 
   /**
    * A place to draw to that is not the window: a texture with a framebuffer behind it, and a depth buffer when asked. Select it with
-   * `Batcher.setFrameBuffer` (or `FrameBuffer.bind`), draw, and draw its `texture` like any other.
+   * `Batcher.setFrameBuffer` (or `FrameBuffer.bind` for what is drawn with `OpenGL`), draw, and draw its `texture` like any other.
    *
    * <pre>
    * var picture:FrameBuffer = new FrameBuffer(240, 135);
@@ -59,7 +59,7 @@ package cherry.graphics {
         OpenGL.framebufferRenderbuffer(OpenGL.FRAMEBUFFER, OpenGL.DEPTH_ATTACHMENT, OpenGL.RENDERBUFFER, depth);
       }
       var status:int = OpenGL.checkFramebufferStatus(OpenGL.FRAMEBUFFER);
-      bind(current);
+      OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, current == null ? 0 : current.id);
       if (status != OpenGL.FRAMEBUFFER_COMPLETE) {
         dispose();
         throw new Error("could not create a " + width + "x" + height + " frame buffer");
@@ -71,6 +71,7 @@ package cherry.graphics {
 
     /** Draws the following into a frame buffer (null for the window), with the viewport over all of it, and ends the scissor. */
     public static function bind(fb:FrameBuffer):void {
+      if (fb != null && fb.id == 0) { throw new Error("the frame buffer was disposed"); }
       current = fb;
       OpenGL.bindFramebuffer(OpenGL.FRAMEBUFFER, fb == null ? 0 : fb.id);
       OpenGL.viewport(0, 0, currentWidth(), currentHeight());

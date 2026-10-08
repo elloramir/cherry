@@ -296,6 +296,9 @@ package cherry.graphics {
         draws += 1;
       }
       OpenGL.bindVertexArray(0);
+      OpenGL.useProgram(0);
+      OpenGL.disable(OpenGL.SCISSOR_TEST);
+      OpenGL.disable(OpenGL.BLEND);
     }
 
     // transform
@@ -760,6 +763,7 @@ package cherry.graphics {
         var c:Command = Command(list[i]);
         if (c.type == Command.CLIP) {
           clip = c.w > 1000000 ? outer : new Rect(int(c.x), int(c.y), int(c.w), int(c.h));
+          dirty = true;
         } else if (c.type == Command.RECT) {
           setColor(c.color);
           if (c.radius > 0) { roundRect(c.x, c.y, c.w, c.h, Math.min(c.radius, Math.min(c.w, c.h) / 2), 6); }
@@ -773,6 +777,7 @@ package cherry.graphics {
         }
       }
       clip = outer;
+      dirty = true;
       color(r, gr, b, a);
       thickness = w;
     }
@@ -844,13 +849,13 @@ package cherry.graphics {
 
     // makes what drawing needs, the first time: the standard shader, a white pixel for the shapes, the buffers and how a vertex is laid out
     private function setup():void {
-      if (standard == null) {
-        standard = new Shader(VERTEX_SHADER, FRAGMENT_SHADER);
+      if (white == null) {
         var pixel:int = mem_alloc(4);
         mem_store_i32(pixel, -1);
         white = new Texture(pixel, 1, 1);
         mem_free(pixel);
       }
+      if (standard == null) { standard = new Shader(VERTEX_SHADER, FRAGMENT_SHADER); }
       if (vao != 0) { return; }
       vao = OpenGL.genVertexArray();
       vbo = OpenGL.genBuffer();

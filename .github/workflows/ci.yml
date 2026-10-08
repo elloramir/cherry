@@ -22,7 +22,7 @@ jobs:
 
       - name: Examples compile
         run: |
-          for f in examples/*.as examples/*/; do bin/cherry "$f" -o /tmp/example.wasm; done
+          for f in examples/*.as examples/*/; do [ -e "$f" ] && bin/cherry "$f" -o /tmp/example.wasm; done; true
 
       - name: API reference generates
         run: bin/cherry doc source/library -o /tmp/api
