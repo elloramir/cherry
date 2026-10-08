@@ -1,7 +1,7 @@
 ---
 title: cherry.graphics.aseprite
 parent: API Reference
-nav_order: 6
+nav_order: 5
 ---
 
 # package `cherry.graphics.aseprite`
@@ -303,7 +303,7 @@ public class Aseprite
 
 The contents of an Aseprite file (.ase / .aseprite), loaded as plain structures: the sprite header, frames
 with their cels, layers, tags, slices, tilesets and the palette. Pixels are kept as stored in the file
-(`AseCel.data`); nothing is drawn or converted here.
+(`AseCel.data`); `render` draws a frame as an `Image`.
 
 <pre>
 var ase:Aseprite = Aseprite.load("hero.aseprite");
@@ -347,6 +347,16 @@ public static function parse(bytes:ByteArray):Aseprite
 ```
 
 Parses the contents of a file; the byte array may be at any position and is left at the end of the data.
+
+#### Aseprite.render
+
+```as
+public function render(frame:int):Image
+```
+
+Draws a frame into a new RGBA image: the visible image layers from the bottom up, each cel moved to its place and mixed in
+by the opacity of the cel and of the layer. Every layer is mixed in as `AseLayer.NORMAL`, whatever its blend mode, and
+tilemap layers are left out.
 
 #### Aseprite.tag
 

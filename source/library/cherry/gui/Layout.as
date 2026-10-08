@@ -21,7 +21,7 @@
 */
 
 package cherry.gui {
-  import cherry.geom.Rect;
+  import cherry.math.Rect;
 
   /** Where the next control goes inside a container or a column (internal state of the GUI). */
   public class Layout {

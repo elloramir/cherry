@@ -21,7 +21,7 @@
 */
 
 package cherry.gui {
-  import cherry.geom.Rect;
+  import cherry.math.Rect;
 
   /** A region of the dockspace of a `GUI`: a split in two (`first` and `second`), or a leaf whose windows are tabs. */
   public class DockNode {

@@ -1,7 +1,7 @@
 ---
 title: cherry.graphics.image
 parent: API Reference
-nav_order: 8
+nav_order: 7
 ---
 
 # package `cherry.graphics.image`
@@ -50,11 +50,11 @@ public class Image
 ```
 
 A picture in memory: `width` x `height` pixels as RGBA bytes (`data`). Nothing here touches the GPU; make a
-`Texture` from `data.pointer` to draw it.
+texture with `new Texture(...)` from `data.pointer` to draw it.
 
 <pre>
 var image:Image = Image.load("hero.png");
-var texture:Texture = new Texture(gpu, image.data.pointer, image.width, image.height);
+var texture:Texture = new Texture(image.data.pointer, image.width, image.height);
 </pre>
 
 ### Properties
@@ -90,6 +90,23 @@ public function save(path:String):void
 ```
 
 Writes the image to `path`; the format comes from the extension, see `encode`.
+
+#### Image.blit
+
+```as
+public function blit(src:Image, sx:int, sy:int, w:int, h:int, dx:int, dy:int):void
+```
+
+Copies the rectangle (`sx`, `sy`, `w`, `h`) of `src` to (`dx`, `dy`), pixels and all, without blending. What falls outside
+either image is left out.
+
+#### Image.opaqueBounds
+
+```as
+public function opaqueBounds():Rect
+```
+
+The smallest rectangle that holds every pixel that is not fully transparent, or null when there is none.
 
 #### Image.dispose
 

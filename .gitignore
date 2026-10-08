@@ -8,3 +8,5 @@ cherry-desktop
 _site/
 tests/**/*.out
 tests/**/*.error
+tinylink-perf.txt
+examples/tinylink

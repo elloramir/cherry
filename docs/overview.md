@@ -58,7 +58,7 @@ package game {
 }
 
 package {
-  import cherry.geom.Vec2;
+  import cherry.math.Vec2;
   import cherry.collections.*;
   import game.Score;
 
@@ -67,7 +67,7 @@ package {
       var v:Vec2 = new Vec2(3, 4);
       var s:Score = new Score();
       var d:Dictionary = new Dictionary();
-      var r:cherry.geom.Rect = new cherry.geom.Rect(0, 0, 10, 10);   // full name, no import
+      var r:cherry.math.Rect = new cherry.math.Rect(0, 0, 10, 10);   // full name, no import
       trace(v.length(), s.value, r.width);
     }
   }
@@ -424,7 +424,7 @@ Other methods: `pop shift unshift concat reverse lastIndexOf some every forEach 
 
 ### Vector
 
-`Vector.<T>` is a list of one type. It checks indices (a bad one throws `RangeError`) and can be fixed in size.
+`Vector.<T>` is a list of one type. It checks indices (a bad one throws `RangeError`) and can be fixed in size; setting `length` cuts it or adds zeros (nulls for objects).
 
 ```as
 var v:Vector.<int> = new <int>[3, 1, 2];

@@ -20,65 +20,100 @@
 ** IN THE SOFTWARE.
 */
 
+
 package cherry.system {
+  import cherry.graphics.OpenGL;
+
   /**
-   * Base class of a game: extend it, open a window in the constructor and override the callbacks. A window is a handle the runtime gives
-   * it; the `keyboard` and the `mouse` belong to that window, and so does the `GPU` that is made from it. A runtime that cannot open
-   * another window makes `open` throw.
+   * The window of the program, and there is one: everything here is static. Open it in the constructor of the main class and give
+   * it the methods to call, which the runtime calls once the window exists (a method keeps its object, no `bind` is needed).
+   * What is drawn is up to `OpenGL` and `Batcher`, from the init event on.
+   *
+   * <pre>
+   * public class Main {
+   *   public function Main() {
+   *     Window.open("hello", 640, 360);
+   *     Window.setFrameEvent(frame);
+   *   }
+   *   private function frame():void {
+   *     if (Keyboard.isPressed(Keyboard.ESCAPE)) { Window.close(); }
+   *   }
+   * }
+   * </pre>
    */
   public class Window {
-    private var id:int = -1;
-    private var keys:Keyboard;
-    private var pointer:Mouse;
+    private static var opened:Boolean;
+    private static var init:Function;
+    private static var frame:Function;
+    private static var input:Function;
+    private static var closing:Function;
 
-    /** Opens the window. Throws an Error when the runtime has no room for another one. */
-    public function open(title:String = "cherry", width:int = 960, height:int = 540):void {
-      if (id >= 0) { throw new Error("the window is already open"); }
-      var handle:int = window_open(title, width, height);
-      if (handle < 0) { throw new Error("this runtime cannot open another window"); }
-      gc_retain_ref(this);
-      id = handle;
-      keys = new Keyboard(handle);
-      pointer = new Mouse(handle);
+    /** Opens the window, which shows once the constructor of the main class returns. Throws an Error when it is already open. */
+    public static function open(title:String = "cherry", width:int = 960, height:int = 540):void {
+      if (opened) { throw new Error("the window is already open"); }
+      opened = true;
+      window_open(title, width, height);
     }
 
-    /** The number the runtime gave the window, for what is made from it; -1 until it is open. */
-    public function get handle():int { return id; }
-    /** True once the window exists, from `onInit` on; graphics objects need it. */
-    public function get isOpen():Boolean { return id >= 0 && window_ready(id); }
-    /** The keyboard of the window. */
-    public function get keyboard():Keyboard { return keys; }
-    /** The mouse over the window. */
-    public function get mouse():Mouse { return pointer; }
+    /** True once the window exists, from the init event on. */
+    public static function get isOpen():Boolean { return opened && window_ready(); }
+
+    /** Sets what is called once, after the window is created: the place to load what needs the graphics. */
+    public static function setInitEvent(callback:Function):void { init = callback; }
+    /** Sets what is called every frame; draw there. */
+    public static function setFrameEvent(callback:Function):void { frame = callback; }
+    /** Sets what is called for each input event, after the keyboard and the mouse took it in. */
+    public static function setInputEvent(callback:Function):void { input = callback; }
+    /** Sets what is called when the window is closing. */
+    public static function setCloseEvent(callback:Function):void { closing = callback; }
 
     /** Closes the window and ends the program. */
-    public function close():void { window_close(opened()); }
+    public static function close():void { window_close(); }
     /** Client width in pixels. */
-    public function width():int { return window_width(opened()); }
+    public static function width():int { return window_width(); }
     /** Client height in pixels. */
-    public function height():int { return window_height(opened()); }
-    /** Seconds the last frame took; scale movement by it so speed does not depend on the refresh rate. */
-    public function deltaTime():Number { return window_delta(opened()); }
+    public static function height():int { return window_height(); }
+    /** Seconds between the start of the last frame and the start of this one, as measured (not smoothed); scale movement by it so speed does not depend on the refresh rate. */
+    public static function deltaTime():Number { return window_delta(); }
 
-    /** Called once after the window is created. */
-    public function onInit():void {}
-    /** Called every frame; draw here. */
-    public function onFrame():void {}
-    /** Called for input events. */
-    public function onEvent():void {}
-    /** Called when the window is closing. */
-    public function onClose():void {}
+    /** Milliseconds the previous frame's event took, with the drawing it started: the part of the frame that is the program's. */
+    public static function get frameMs():Number { return window_stat(0); }
+    /** Milliseconds between the previous frame's end and its next start: showing the frame, waiting for the display, handling events. */
+    public static function get idleMs():Number { return window_stat(1); }
+    /** Input events handled between the two previous frames. */
+    public static function get eventCount():int { return window_stat(2); }
+    /** Frames shown so far. */
+    public static function get frameCount():int { return window_stat(3); }
 
-    private function opened():int {
-      if (id < 0) { throw new Error("the window is not open yet"); }
-      return id;
+    /** Who made the graphics driver. Needs the graphics: from the init event on. */
+    public static function get driverVendor():String { return driverText(OpenGL.VENDOR); }
+    /** The graphics driver and the hardware it drives (a name with "llvmpipe" or "software" in it is no graphics card). */
+    public static function get driverName():String { return driverText(OpenGL.RENDERER); }
+    /** The version of OpenGL ES the driver gives. */
+    public static function get driverVersion():String { return driverText(OpenGL.VERSION); }
+    /** The version of the shading language. */
+    public static function get shadingLanguage():String { return driverText(OpenGL.SHADING_LANGUAGE_VERSION); }
+
+    private static function driverText(which:int):String {
+      var buffer:int = mem_alloc(256);
+      var length:int = OpenGL.getString(which, buffer, 256);
+      var s:String = length > 0 ? strCopy(buffer, length) : "";
+      mem_free(buffer);
+      return s;
     }
 
-    private native function window_open(title:String, width:int, height:int):int;
-    private static native function window_ready(window:int):Boolean;
-    private static native function window_close(window:int):void;
-    private static native function window_width(window:int):int;
-    private static native function window_height(window:int):int;
-    private static native function window_delta(window:int):Number;
+    // what the runtime calls: the names are the ones of the target in the compiler
+    internal static function dispatchInit():void { if (init != null) { init(); } }
+    internal static function dispatchFrame():void { if (frame != null) { frame(); } }
+    internal static function dispatchEvent():void { if (input != null) { input(); } }
+    internal static function dispatchClose():void { if (closing != null) { closing(); } }
+
+    private static native function window_open(title:String, width:int, height:int):void;
+    private static native function window_ready():Boolean;
+    private static native function window_stat(which:int):Number;
+    private static native function window_close():void;
+    private static native function window_width():int;
+    private static native function window_height():int;
+    private static native function window_delta():Number;
   }
 }

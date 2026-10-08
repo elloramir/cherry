@@ -830,6 +830,24 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         if (n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SNE) { cg_op(cg, 0x45); }
         return WASM_I32;
       }
+      if ((n->as.binary.op == TOK_EQ || n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SEQ || n->as.binary.op == TOK_SNE) &&
+          n->as.binary.left->stype && n->as.binary.right->stype) {
+        /* an untyped value against an object, an array, a function or a class instance: the object is boxed and compared as a value */
+        Type *la = (Type*) n->as.binary.left->stype;
+        Type *ra = (Type*) n->as.binary.right->stype;
+        int lref = la->kind == TYPE_OBJECT || la->kind == TYPE_FUNCTION || la->kind == TYPE_ARRAY || la->kind == TYPE_CLASS;
+        int rref = ra->kind == TYPE_OBJECT || ra->kind == TYPE_FUNCTION || ra->kind == TYPE_ARRAY || ra->kind == TYPE_CLASS;
+        if ((la->kind == TYPE_ANY && rref) || (lref && ra->kind == TYPE_ANY)) {
+          int strict = n->as.binary.op == TOK_SEQ || n->as.binary.op == TOK_SNE;
+          cg_expr(cg, n->as.binary.left);
+          if (la->kind != TYPE_ANY) { cg_coerce_to(cg, la, &t_any); }
+          cg_expr(cg, n->as.binary.right);
+          if (ra->kind != TYPE_ANY) { cg_coerce_to(cg, ra, &t_any); }
+          cg_call(cg, CG_HOOK_BASE + (strict ? HOOK_STRICT_EQ : HOOK_LOOSE_EQ));
+          if (n->as.binary.op == TOK_NE || n->as.binary.op == TOK_SNE) { cg_op(cg, 0x45); }
+          return WASM_I32;
+        }
+      }
       if (cg_is_cmp(n->as.binary.op) && n->as.binary.left->stype && n->as.binary.right->stype &&
           (((Type*) n->as.binary.left->stype)->kind == TYPE_STRING ||
            ((Type*) n->as.binary.right->stype)->kind == TYPE_STRING) &&
@@ -1695,13 +1713,21 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         lit.type = NODE_ARRAY;
         lit.line = n->line;
         lit.stype = ct;
+        /* when whoever asked takes the new array over without a retain, the literal inside must not note it as a temporary either */
+        int own = cg->skip_note == n;
         if (!numeric) {
+          unsigned char lwt;
           lit.as.array.items = n->as.new_.args;
-          return cg_expr(cg, &lit);
+          if (own) { cg->skip_note = &lit; }
+          lwt = cg_expr(cg, &lit);
+          if (own) { cg->skip_note = n; }
+          return lwt;
         } else {
           int resize = cg_func_index(cg, ct, GetStr("__set_length"));
           int al = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          if (own) { cg->skip_note = &lit; }
           cg_expr(cg, &lit);
+          if (own) { cg->skip_note = n; }
           cg_set(cg, al);
           if (resize >= 0) {
             cg_get(cg, al);

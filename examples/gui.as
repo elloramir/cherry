@@ -21,17 +21,17 @@
 */
 
 package {
-  import cherry.geom.Rect;
+  import cherry.graphics.font.Font;
+  import cherry.math.Rect;
   import cherry.graphics.Color;
-  import cherry.graphics.Font;
-  import cherry.graphics.Renderer2D;
-  import cherry.graphics.gpu.GPU;
+  import cherry.graphics.Batcher;
+  import cherry.graphics.FrameBuffer;
   import cherry.gui.DockNode;
   import cherry.gui.GUI;
   import cherry.system.Window;
 
-  public class Demo extends Window {
-    private var gfx:Renderer2D;
+  public class Demo {
+    private var gfx:Batcher;
     private var gui:GUI;
     private var clicks:int;
     private var enabled:Boolean = true;
@@ -42,13 +42,15 @@ package {
     private var laidOut:Boolean;
 
     public function Demo() {
-      open("gui", 960, 540);
+      Window.open("gui", 960, 540);
+      Window.setInitEvent(onInit);
+      Window.setFrameEvent(onFrame);
     }
 
-    override public function onInit():void {
-      gfx = new Renderer2D(new GPU(this));
+    private function onInit():void {
+      gfx = new Batcher();
       gui = new GUI(Font.standard());
-      gui.enableDocking(this);
+      gui.enableDocking(true);
       gui.dockMargin = 8;
     }
 
@@ -61,8 +63,8 @@ package {
       gui.dockWindow("Notes", bottom);
     }
 
-    override public function onFrame():void {
-      gui.poll(this);
+    private function onFrame():void {
+      gui.poll();
       gui.begin();
       if (!laidOut) {
         layout();
@@ -119,12 +121,13 @@ package {
 
       gui.end();
 
-      gfx.begin();
-      gfx.clear(Color.hex(0x14161f));
+      gfx.clear();
       var view:Rect = gui.dockCenter();
       gfx.color(0.3, 0.3, 0.3, 1);
       gfx.roundRect(view.x, view.y, view.width, view.height, gui.style.radius, 6);
       gfx.gui(gui);
+      FrameBuffer.clear(Color.hex(0x14161f));
+      gfx.render();
     }
   }
 

@@ -21,30 +21,29 @@
 */
 
 package cherry.system {
-  /** The mouse over a window (`Window.mouse`). */
+  /** The mouse over the window. Nothing to construct, it is all static. */
   public class Mouse {
-    private var id:int;
-
-    /** The mouse of the window with this handle; a program gets it from `Window.mouse`. */
-    public function Mouse(window:int) {
-      id = window;
-    }
-
     /** Cursor x in window pixels. */
-    public function get x():Number { return mouse_x(id); }
+    public static function get x():Number { return mouse_x(); }
     /** Cursor y in window pixels. */
-    public function get y():Number { return mouse_y(id); }
+    public static function get y():Number { return mouse_y(); }
     /** True while the button (0 left, 1 right, 2 middle) is held. */
-    public function isDown(button:int):Boolean { return mouse_down(id, button); }
+    public static function isDown(button:int):Boolean { return mouse_down(button); }
+    /** True during the frame in which the button went down. */
+    public static function isPressed(button:int):Boolean { return mouse_pressed(button); }
+    /** True during the frame in which the button was let go. */
+    public static function isReleased(button:int):Boolean { return mouse_released(button); }
     /** Wheel turned sideways since the previous frame (positive to the right). */
-    public function get wheelX():Number { return wheel_x(id); }
+    public static function get wheelX():Number { return wheel_x(); }
     /** Wheel turned since the previous frame (positive away from the user, up). */
-    public function get wheelY():Number { return wheel_y(id); }
+    public static function get wheelY():Number { return wheel_y(); }
 
-    private static native function mouse_x(window:int):Number;
-    private static native function mouse_y(window:int):Number;
-    private static native function mouse_down(window:int, button:int):Boolean;
-    private static native function wheel_x(window:int):Number;
-    private static native function wheel_y(window:int):Number;
+    private static native function mouse_x():Number;
+    private static native function mouse_y():Number;
+    private static native function mouse_down(button:int):Boolean;
+    private static native function mouse_pressed(button:int):Boolean;
+    private static native function mouse_released(button:int):Boolean;
+    private static native function wheel_x():Number;
+    private static native function wheel_y():Number;
   }
 }

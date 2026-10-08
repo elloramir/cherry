@@ -22,11 +22,12 @@
 
 package cherry.graphics.aseprite {
   import cherry.fs.FS;
+  import cherry.graphics.image.Image;
 
   /**
    * The contents of an Aseprite file (.ase / .aseprite), loaded as plain structures: the sprite header, frames
    * with their cels, layers, tags, slices, tilesets and the palette. Pixels are kept as stored in the file
-   * (`AseCel.data`); nothing is drawn or converted here.
+   * (`AseCel.data`); `render` draws a frame as an `Image`.
    *
    * <pre>
    * var ase:Aseprite = Aseprite.load("hero.aseprite");
@@ -348,6 +349,85 @@ package cherry.graphics.aseprite {
       owner.userData = text;
       owner.userColor = color;
       return tagUser;
+    }
+
+    /**
+     * Draws a frame into a new RGBA image: the visible image layers from the bottom up, each cel moved to its place and mixed in
+     * by the opacity of the cel and of the layer. Every layer is mixed in as `AseLayer.NORMAL`, whatever its blend mode, and
+     * tilemap layers are left out.
+     */
+    public function render(frame:int):Image {
+      var image:Image = new Image(width, height);
+      var f:AseFrame = frames[frame];
+      for (var i:int = 0; i < layers.length; i++) {
+        var layer:AseLayer = layers[i];
+        if (layer.type != AseLayer.IMAGE || !layerVisible(i)) { continue; }
+        var cel:AseCel = resolveCel(f.celOf(i));
+        if (cel == null || cel.data == null || cel.type == AseCel.TILEMAP) { continue; }
+        var opacity:int = mulUn8(cel.opacity, layerOpacityValid ? layer.opacity : 255);
+        draw(image, cel, layer, opacity);
+      }
+      return image;
+    }
+
+    private function mulUn8(a:int, b:int):int {
+      var t:int = a * b + 0x80;
+      return ((t >> 8) + t) >> 8;
+    }
+
+    // mixes the pixels of a cel into `image`
+    private function draw(image:Image, cel:AseCel, layer:AseLayer, opacity:int):void {
+      var src:int = cel.data.pointer;
+      var dst:int = image.data.pointer;
+      var bytes:int = bytesPerPixel();
+      for (var y:int = 0; y < cel.height; y++) {
+        var py:int = cel.y + y;
+        if (py < 0 || py >= image.height) { continue; }
+        for (var x:int = 0; x < cel.width; x++) {
+          var px:int = cel.x + x;
+          if (px < 0 || px >= image.width) { continue; }
+          var at:int = src + (y * cel.width + x) * bytes;
+          var sr:int;
+          var sg:int;
+          var sb:int;
+          var sa:int;
+          if (colorDepth == 32) {
+            sr = mem_load_u8(at);
+            sg = mem_load_u8(at + 1);
+            sb = mem_load_u8(at + 2);
+            sa = mem_load_u8(at + 3);
+          } else if (colorDepth == 16) {
+            sr = sg = sb = mem_load_u8(at);
+            sa = mem_load_u8(at + 1);
+          } else {
+            var entry:int = mem_load_u8(at);
+            var rgba:int = palette.pointer + entry * 4;
+            sr = mem_load_u8(rgba);
+            sg = mem_load_u8(rgba + 1);
+            sb = mem_load_u8(rgba + 2);
+            sa = entry == transparentIndex && !layer.background ? 0 : mem_load_u8(rgba + 3);
+          }
+          sa = mulUn8(sa, opacity);
+          if (sa == 0) { continue; }
+          var to:int = dst + (py * image.width + px) * 4;
+          var ba:int = mem_load_u8(to + 3);
+          if (ba == 0) {
+            mem_store_u8(to, sr);
+            mem_store_u8(to + 1, sg);
+            mem_store_u8(to + 2, sb);
+            mem_store_u8(to + 3, sa);
+          } else {
+            var ra:int = sa + ba - mulUn8(ba, sa);
+            var br:int = mem_load_u8(to);
+            var bg:int = mem_load_u8(to + 1);
+            var bb:int = mem_load_u8(to + 2);
+            mem_store_u8(to, int(br + (sr - br) * sa / ra));
+            mem_store_u8(to + 1, int(bg + (sg - bg) * sa / ra));
+            mem_store_u8(to + 2, int(bb + (sb - bb) * sa / ra));
+            mem_store_u8(to + 3, ra);
+          }
+        }
+      }
     }
 
     /** The tag called `name`, or null. */

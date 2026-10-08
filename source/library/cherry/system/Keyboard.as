@@ -21,7 +21,7 @@
 */
 
 package cherry.system {
-  /** The keyboard of a window (`Window.keyboard`), and the key codes (same values as AS3). */
+  /** The keyboard of the window: its state, and the key codes (same values as AS3). Nothing to construct, it is all static. */
   public class Keyboard {
     public static const BACKSPACE:int = 8;
     public static const TAB:int = 9;
@@ -111,16 +111,17 @@ package cherry.system {
     public static const NUM_LOCK:int = 144;
     public static const SCROLL_LOCK:int = 145;
 
-    private var id:int;
-
-    /** The keyboard of the window with this handle; a program gets it from `Window.keyboard`. */
-    public function Keyboard(window:int) {
-      id = window;
-    }
-
     /** True while the key with this code is held. */
-    public function isDown(code:int):Boolean { return key_down(id, code); }
+    public static function isDown(code:int):Boolean { return key_down(code); }
 
-    private static native function key_down(window:int, code:int):Boolean;
+    /** True during the frame in which the key went down (not for a key repeat). */
+    public static function isPressed(code:int):Boolean { return key_pressed(code); }
+
+    /** True during the frame in which the key was let go. */
+    public static function isReleased(code:int):Boolean { return key_released(code); }
+
+    private static native function key_down(code:int):Boolean;
+    private static native function key_pressed(code:int):Boolean;
+    private static native function key_released(code:int):Boolean;
   }
 }

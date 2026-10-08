@@ -1,5 +1,5 @@
 package {
-  import cherry.geom.Vec2;
+  import cherry.math.Vec2;
   import local.Scale;
 
   public class Main {

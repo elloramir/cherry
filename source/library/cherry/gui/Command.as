@@ -21,10 +21,10 @@
 */
 
 package cherry.gui {
+  import cherry.graphics.font.Font;
   import cherry.graphics.Color;
-  import cherry.graphics.Font;
 
-  /** One drawing instruction produced by a `GUI` frame; `Renderer2D.gui` carries them out. */
+  /** One drawing instruction produced by a `GUI` frame; `Batcher.gui` carries them out. */
   public class Command {
     /** Restricts the following commands to the rectangle (x, y, w, h); a huge one means no restriction. */
     public static const CLIP:int = 0;

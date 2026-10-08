@@ -11,7 +11,7 @@ package tools {
 }
 package {
   import shapes.Item;
-  import cherry.geom.*;
+  import cherry.math.*;
   import cherry.collections.List;
 
   public class Main {
@@ -21,7 +21,7 @@ package {
       trace(a.name() + " " + b.name());
       var v:Vec2 = new Vec2(3, 4);
       trace(v.length());
-      var q:cherry.geom.Rect = new cherry.geom.Rect(0, 0, 10, 5);
+      var q:cherry.math.Rect = new cherry.math.Rect(0, 0, 10, 5);
       trace(q.contains(2, 2));
       var list:List.<Vec2> = new List.<Vec2>();
       list.add(v);

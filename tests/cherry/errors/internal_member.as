@@ -1,12 +1,18 @@
+package shapes {
+  public class Box {
+    internal function seal():void {}
+  }
+}
+
 package {
-  import cherry.graphics.gpu.GPU;
+  import shapes.Box;
 
   public class Main {
     public function Main() {
-      var g:GPU = null;
-      g.__destroyTexture(1);
+      var b:Box = null;
+      b.seal();
     }
   }
 }
 
-// error: '__destroyTexture' is internal to the package of class 'GPU'
+// error: 'seal' is internal to the package of class 'Box'

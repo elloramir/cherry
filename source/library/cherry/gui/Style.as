@@ -21,8 +21,8 @@
 */
 
 package cherry.gui {
+  import cherry.graphics.font.Font;
   import cherry.graphics.Color;
-  import cherry.graphics.Font;
 
   /** Sizes, spacing and colors of the controls of a `GUI`. */
   public class Style {

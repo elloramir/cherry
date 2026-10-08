@@ -22,14 +22,15 @@
 
 package cherry.graphics.image {
   import cherry.fs.FS;
+  import cherry.math.Rect;
 
   /**
    * A picture in memory: `width` x `height` pixels as RGBA bytes (`data`). Nothing here touches the GPU; make a
-   * `Texture` from `data.pointer` to draw it.
+   * texture with `new Texture(...)` from `data.pointer` to draw it.
    *
    * <pre>
    * var image:Image = Image.load("hero.png");
-   * var texture:Texture = new Texture(gpu, image.data.pointer, image.width, image.height);
+   * var texture:Texture = new Texture(image.data.pointer, image.width, image.height);
    * </pre>
    */
   public class Image {
@@ -58,6 +59,45 @@ package cherry.graphics.image {
     public function save(path:String):void {
       var dot:int = path.lastIndexOf(".");
       FS.writeBytes(path, encode(dot < 0 ? "" : path.substr(dot + 1)));
+    }
+
+    /**
+     * Copies the rectangle (`sx`, `sy`, `w`, `h`) of `src` to (`dx`, `dy`), pixels and all, without blending. What falls outside
+     * either image is left out.
+     */
+    public function blit(src:Image, sx:int, sy:int, w:int, h:int, dx:int, dy:int):void {
+      if (sx < 0) { dx -= sx; w += sx; sx = 0; }
+      if (sy < 0) { dy -= sy; h += sy; sy = 0; }
+      if (dx < 0) { sx -= dx; w += dx; dx = 0; }
+      if (dy < 0) { sy -= dy; h += dy; dy = 0; }
+      if (sx + w > src.width) { w = src.width - sx; }
+      if (sy + h > src.height) { h = src.height - sy; }
+      if (dx + w > width) { w = width - dx; }
+      if (dy + h > height) { h = height - dy; }
+      if (w <= 0 || h <= 0) { return; }
+      for (var row:int = 0; row < h; row++) {
+        mem_copy(data.pointer + ((dy + row) * width + dx) * 4, src.data.pointer + ((sy + row) * src.width + sx) * 4, w * 4);
+      }
+    }
+
+    /** The smallest rectangle that holds every pixel that is not fully transparent, or null when there is none. */
+    public function opaqueBounds():Rect {
+      var left:int = width;
+      var top:int = height;
+      var right:int = -1;
+      var bottom:int = -1;
+      var p:int = data.pointer;
+      for (var y:int = 0; y < height; y++) {
+        for (var x:int = 0; x < width; x++) {
+          if (mem_load_u8(p + (y * width + x) * 4 + 3) != 0) {
+            if (x < left) { left = x; }
+            if (x > right) { right = x; }
+            if (y < top) { top = y; }
+            bottom = y;
+          }
+        }
+      }
+      return right < 0 ? null : new Rect(left, top, right - left + 1, bottom - top + 1);
     }
 
     /** Frees the pixels. */

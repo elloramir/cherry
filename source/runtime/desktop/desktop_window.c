@@ -20,49 +20,43 @@
 ** IN THE SOFTWARE.
 */
 
+/* There is one window: sokol_app runs a single one, and the program sets it up (open, the events) before the runtime starts it. */
+
 enum {
-  DESKTOP_CALLBACK_INIT,
-  DESKTOP_CALLBACK_FRAME,
-  DESKTOP_CALLBACK_EVENT,
-  DESKTOP_CALLBACK_CLOSE
+  CALLBACK_INIT,
+  CALLBACK_FRAME,
+  CALLBACK_EVENT,
+  CALLBACK_CLOSE
 };
-
-/* Windows are handles, indexes into W. sokol_app runs one window, so MAX_WINDOWS is 1 and opening another fails; the natives take
-** the handle all the same, which is what a backend with more windows would use. */
-
-#define MAX_WINDOWS 1
 
 typedef struct {
   int used;
-  uint32_t object;
   char title[256];
   int width;
   int height;
   int ready;
-  int keys[512];
-  int mouse[8];
+  int keys[512], keys_pressed[512], keys_released[512];
+  int mouse[8], mouse_pressed[8], mouse_released[8];
   float mx, my;
   float wx, wy;
-} Wnd;
+  int events;
+  double frame_start, delta, frame_end, last_cb_ms, last_idle_ms, last_events, frames;
+} Win;
 
-static Wnd W[MAX_WINDOWS];
+static Win W;
 static IM3Function window_callback;
 
-static Wnd* window_of(double h) {
-  int i = (int) h;
-  return i >= 0 && i < MAX_WINDOWS && W[i].used ? &W[i] : NULL;
-}
+/* From desktop_opengl.c, which comes after this file because its natives look at the window. */
+static const char* gl_load(void);
+static void gl_frame_begin(int width, int height);
 
-static int window_live(double h) {
-  return window_of(h) != NULL;
-}
+/* The natives that need the window to be open say so, in the program's terms. */
+#define REQUIRE_WINDOW() do { if (!W.used) { m3ApiTrap("the window is not open yet"); } } while (0)
 
-#define WINDOW_ARG(h, w) Wnd *w = window_of(h); if (!w) { m3ApiTrap("invalid window handle"); }
-
-static void window_call(uint32_t callback) {
+static void window_call(int callback) {
   M3Result result;
-  if (!window_callback || !W[0].used) { return; }
-  result = m3_CallV(window_callback, W[0].object, callback);
+  if (!window_callback || !W.used) { return; }
+  result = m3_CallV(window_callback, (uint32_t) callback);
   if (result) {
     fprintf(stderr, "window callback: %s\n", result);
     sapp_request_quit();
@@ -93,171 +87,197 @@ static int window_key(int k) {
 
 static void window_event(const sapp_event *e) {
   switch (e->type) {
-    case SAPP_EVENTTYPE_KEY_DOWN: W[0].keys[window_key(e->key_code) & 511] = 1; break;
-    case SAPP_EVENTTYPE_KEY_UP: W[0].keys[window_key(e->key_code) & 511] = 0; break;
-    case SAPP_EVENTTYPE_MOUSE_DOWN: W[0].mouse[e->mouse_button & 7] = 1; break;
-    case SAPP_EVENTTYPE_MOUSE_UP: W[0].mouse[e->mouse_button & 7] = 0; break;
-    case SAPP_EVENTTYPE_MOUSE_MOVE: W[0].mx = e->mouse_x; W[0].my = e->mouse_y; break;
-    case SAPP_EVENTTYPE_MOUSE_SCROLL: W[0].wx += e->scroll_x; W[0].wy += e->scroll_y; break;
-    default: break;
+    case SAPP_EVENTTYPE_KEY_DOWN:
+      W.keys[window_key(e->key_code) & 511] = 1;
+      if (!e->key_repeat) { W.keys_pressed[window_key(e->key_code) & 511] = 1; }
+      break;
+    case SAPP_EVENTTYPE_KEY_UP:
+      W.keys[window_key(e->key_code) & 511] = 0;
+      W.keys_released[window_key(e->key_code) & 511] = 1;
+      break;
+    case SAPP_EVENTTYPE_MOUSE_DOWN:
+      W.mouse[e->mouse_button & 7] = 1;
+      W.mouse_pressed[e->mouse_button & 7] = 1;
+      break;
+    case SAPP_EVENTTYPE_MOUSE_UP:
+      W.mouse[e->mouse_button & 7] = 0;
+      W.mouse_released[e->mouse_button & 7] = 1;
+      break;
+    case SAPP_EVENTTYPE_MOUSE_MOVE:
+      W.mx = e->mouse_x;
+      W.my = e->mouse_y;
+      break;
+    case SAPP_EVENTTYPE_MOUSE_SCROLL:
+      W.wx += e->scroll_x;
+      W.wy += e->scroll_y;
+      break;
+    default:
+      break;
   }
-  window_call(DESKTOP_CALLBACK_EVENT);
+  W.events++;
+  window_call(CALLBACK_EVENT);
 }
 
 static void window_frame(void) {
-  gpu_frame_begin();
-  window_call(DESKTOP_CALLBACK_FRAME);
-  W[0].wx = 0;
-  W[0].wy = 0;
-  gpu_frame_end();
+  double start = perf_now();
+  W.delta = W.frame_start > 0 ? (start - W.frame_start) / 1000.0 : 0.0;
+  W.frame_start = start;
+  gl_frame_begin(sapp_width(), sapp_height());
+  window_call(CALLBACK_FRAME);
+  W.wx = 0;
+  W.wy = 0;
+  memset(W.keys_pressed, 0, sizeof W.keys_pressed);
+  memset(W.keys_released, 0, sizeof W.keys_released);
+  memset(W.mouse_pressed, 0, sizeof W.mouse_pressed);
+  memset(W.mouse_released, 0, sizeof W.mouse_released);
+  W.last_cb_ms = perf_now() - start;
+  W.last_idle_ms = W.frame_end > 0 ? start - W.frame_end : 0;
+  W.last_events = W.events;
+  W.events = 0;
+  W.frames++;
+  W.frame_end = perf_now();
 }
 
 static void window_init(void) {
-  sg_desc desc = {0};
-  desc.environment = sglue_environment();
-  desc.logger.func = slog_func;
-  sg_setup(&desc);
-  sgl_setup(&(sgl_desc_t){0});
-  W[0].ready = 1;
-  window_call(DESKTOP_CALLBACK_INIT);
+  const char *missing = gl_load();
+  if (missing) {
+    fprintf(stderr, "the graphics driver does not have %s\n", missing);
+    sapp_request_quit();
+    return;
+  }
+  W.ready = 1;
+  window_call(CALLBACK_INIT);
 }
 
 static void window_cleanup(void) {
-  window_call(DESKTOP_CALLBACK_CLOSE);
-  sgl_shutdown();
-  sg_shutdown();
+  window_call(CALLBACK_CLOSE);
 }
 
-static const char* win_open(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, self);
+NATIVE(win_open) {
   m3ApiGetArg(uint32_t, title);
   m3ApiGetArg(double, w);
   m3ApiGetArg(double, h);
-  int i;
-  rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0);
-  (void) _ctx; (void) _mem;
-  for (i = 0; i < MAX_WINDOWS && W[i].used; i++) {}
-  if (i == MAX_WINDOWS) { m3ApiReturn(-1.0); }
-  memset(&W[i], 0, sizeof W[i]);
-  W[i].used = 1;
-  W[i].object = self;
-  W[i].width = w > 0 ? (int) w : 960;
-  W[i].height = h > 0 ? (int) h : 540;
-  snprintf(W[i].title, sizeof W[i].title, "cherry");
-  if (title && title < rt.mem_size) { snprintf(W[i].title, sizeof W[i].title, "%s", (char*) (rt.mem + title)); }
-  m3ApiReturn((double) i);
+  ENTER();
+  memset(&W, 0, sizeof W);
+  W.used = 1;
+  W.width = w > 0 ? (int) w : 960;
+  W.height = h > 0 ? (int) h : 540;
+  snprintf(W.title, sizeof W.title, "cherry");
+  if (title && title < rt.mem_size) { snprintf(W.title, sizeof W.title, "%s", (char*) (rt.mem + title)); }
+  m3ApiSuccess();
 }
 
-static const char* win_close(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) (void) w; }
+NATIVE(win_ready) {
+  m3ApiReturnType(uint32_t);
+  ENTER();
+  m3ApiReturn(W.ready ? 1u : 0u);
+}
+
+NATIVE(win_close) {
+  ENTER();
+  REQUIRE_WINDOW();
   sapp_request_quit();
   m3ApiSuccess();
 }
 
-static const char* win_width(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+NATIVE(win_width) {
   m3ApiReturnType(double);
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn(sapp_isvalid() ? (double) sapp_width() : (double) w->width); }
+  ENTER();
+  REQUIRE_WINDOW();
+  m3ApiReturn(sapp_isvalid() ? (double) sapp_width() : (double) W.width);
 }
 
-static const char* win_height(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+NATIVE(win_height) {
   m3ApiReturnType(double);
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn(sapp_isvalid() ? (double) sapp_height() : (double) w->height); }
+  ENTER();
+  REQUIRE_WINDOW();
+  m3ApiReturn(sapp_isvalid() ? (double) sapp_height() : (double) W.height);
 }
 
-static const char* win_ready(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(uint32_t);
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn(w->ready ? 1u : 0u); }
-}
-
-static const char* win_delta_time(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+NATIVE(win_delta_time) {
   m3ApiReturnType(double);
-  m3ApiGetArg(double, h);
-  double dt = sapp_isvalid() ? sapp_frame_duration() : 0.0;
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) (void) w; }
-  m3ApiReturn(dt > 0.0 ? dt : 1.0 / 60.0);
+  ENTER();
+  REQUIRE_WINDOW();
+  m3ApiReturn(W.delta > 0.0 ? W.delta : 1.0 / 60.0);
 }
 
-static const char* key_down(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(uint32_t);
-  m3ApiGetArg(double, h);
-  m3ApiGetArg(double, code);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn(w->keys[(int) code & 511] ? 1u : 0u); }
-}
-
-static const char* mouse_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
+/* What the last frame cost: 0 the callback in ms (the program and the drawing), 1 the ms before it began (the swap, the wait for the display and the events), 2 events handled, 3 frames so far. */
+NATIVE(win_stat) {
   m3ApiReturnType(double);
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn((double) w->mx); }
+  m3ApiGetArg(double, which);
+  ENTER();
+  switch ((int) which) {
+    case 0: m3ApiReturn(W.last_cb_ms);
+    case 1: m3ApiReturn(W.last_idle_ms);
+    case 2: m3ApiReturn(W.last_events);
+    default: m3ApiReturn(W.frames);
+  }
 }
 
-static const char* mouse_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn((double) w->my); }
-}
+/* Input natives: a key code or a button number in, a flag or a coordinate out. */
+#define INPUT_FLAG(NAME, ARRAY, MASK) \
+  NATIVE(NAME) { \
+    m3ApiReturnType(uint32_t); \
+    m3ApiGetArg(double, index); \
+    ENTER(); \
+    m3ApiReturn(W.ARRAY[(int) index & (MASK)] ? 1u : 0u); \
+  }
 
-static const char* mouse_wheel_x(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn((double) w->wx); }
-}
+#define INPUT_VALUE(NAME, FIELD) \
+  NATIVE(NAME) { \
+    m3ApiReturnType(double); \
+    ENTER(); \
+    m3ApiReturn((double) W.FIELD); \
+  }
 
-static const char* mouse_wheel_y(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(double);
-  m3ApiGetArg(double, h);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn((double) w->wy); }
-}
+INPUT_FLAG(key_down,       keys,           511)
+INPUT_FLAG(key_pressed,    keys_pressed,   511)
+INPUT_FLAG(key_released,   keys_released,  511)
+INPUT_FLAG(mouse_down,     mouse,          7)
+INPUT_FLAG(mouse_pressed,  mouse_pressed,  7)
+INPUT_FLAG(mouse_released, mouse_released, 7)
+INPUT_VALUE(mouse_x,       mx)
+INPUT_VALUE(mouse_y,       my)
+INPUT_VALUE(wheel_x,       wx)
+INPUT_VALUE(wheel_y,       wy)
 
-static const char* mouse_button(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) {
-  m3ApiReturnType(uint32_t);
-  m3ApiGetArg(double, h);
-  m3ApiGetArg(double, b);
-  (void) runtime; (void) _ctx; (void) _mem;
-  { WINDOW_ARG(h, w) m3ApiReturn(w->mouse[(int) b & 7] ? 1u : 0u); }
-}
+static const Native window_natives[] = {
+  { "window_open",    "v(iFF)", win_open       },
+  { "window_ready",   "i()",    win_ready      },
+  { "window_close",   "v()",    win_close      },
+  { "window_width",   "F()",    win_width      },
+  { "window_height",  "F()",    win_height     },
+  { "window_delta",   "F()",    win_delta_time },
+  { "window_stat",    "F(F)",   win_stat       },
+  { "key_down",       "i(F)",   key_down       },
+  { "key_pressed",    "i(F)",   key_pressed    },
+  { "key_released",   "i(F)",   key_released   },
+  { "mouse_x",        "F()",    mouse_x        },
+  { "mouse_y",        "F()",    mouse_y        },
+  { "mouse_down",     "i(F)",   mouse_down     },
+  { "mouse_pressed",  "i(F)",   mouse_pressed  },
+  { "mouse_released", "i(F)",   mouse_released },
+  { "wheel_x",        "F()",    wheel_x        },
+  { "wheel_y",        "F()",    wheel_y        },
+};
 
 static void desktop_window_link(IM3Module mod) {
-  const struct { const char *name; const char *sig; M3RawCall fn; } links[] = {
-    { "window_open", "F(iiFF)", win_open }, { "window_ready", "i(F)", win_ready }, { "window_close", "v(F)", win_close },
-    { "window_width", "F(F)", win_width }, { "window_height", "F(F)", win_height },
-    { "window_delta", "F(F)", win_delta_time },
-    { "key_down", "i(FF)", key_down },
-    { "mouse_x", "F(F)", mouse_x }, { "mouse_y", "F(F)", mouse_y },
-    { "mouse_down", "i(FF)", mouse_button },
-    { "wheel_x", "F(F)", mouse_wheel_x }, { "wheel_y", "F(F)", mouse_wheel_y },
-  };
-  size_t i;
-  for (i = 0; i < sizeof(links) / sizeof(*links); i++) {
-    m3_LinkRawFunction(mod, "env", links[i].name, links[i].sig, links[i].fn);
-  }
+  native_link(mod, window_natives, sizeof window_natives / sizeof *window_natives);
   m3_FindFunction(&window_callback, rt.runtime, "__cherry_dispatch_callback");
 }
 
 static void desktop_window_run(void) {
   sapp_desc d = {0};
-  if (!W[0].used) { return; }
+  if (!W.used) { return; }
   d.init_cb = window_init;
   d.frame_cb = window_frame;
   d.event_cb = window_event;
   d.cleanup_cb = window_cleanup;
-  d.width = W[0].width;
-  d.height = W[0].height;
-  d.window_title = W[0].title;
+  d.width = W.width;
+  d.height = W.height;
+  d.window_title = W.title;
   d.logger.func = slog_func;
+  /* CHERRY_VSYNC=0 shows frames as soon as they are drawn instead of with the display, to see how fast a program really is */
+  if (getenv("CHERRY_VSYNC") && getenv("CHERRY_VSYNC")[0] == '0') { d.disable_vsync = true; }
   sapp_run(&d);
 }

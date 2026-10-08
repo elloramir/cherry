@@ -268,6 +268,11 @@ static int cg_native(Codegen *cg, Node *fn, Type *owner) {
     String full = string_concat(string_from_cstr(prefix), fn->as.function.name);
     return wasm_add_import(&cg->wasm, "env", full.c_str, ti);
   }
+  if (owner && string_equal_cstr(owner->name, "OpenGL")) {
+    /* the natives of OpenGL are bound to host functions named gl_<method>: gl_clear, gl_genBuffer... */
+    String full = string_concat(string_from_cstr("gl_"), fn->as.function.name);
+    return wasm_add_import(&cg->wasm, "env", full.c_str, ti);
+  }
   return wasm_add_import(&cg->wasm, "env",
     cg_export_name(cg, fn->as.function.name), ti);
 }
@@ -997,7 +1002,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
     }
     if (target && target->callback_count) {
       Type *base = NULL;
-      unsigned char params[2] = { WASM_I32, WASM_I32 };
+      unsigned char params[1] = { WASM_I32 };
       int sig, dispatch;
       size_t k;
       for (i = 0; i < cg.nfuncs; i++) {
@@ -1008,9 +1013,9 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
         }
       }
       if (!base) {
-        cg_error(&cg, NULL, "target callback base class not found");
+        cg_error(&cg, NULL, "target callback class not found");
       } else {
-        sig = cg_sig(&cg, params, 2, 0, 0);
+        sig = cg_sig(&cg, params, 1, 0, 0);
         dispatch = wasm_add_func(&cg.wasm, sig, target->dispatcher_export);
         cg.cur = &cg.wasm.funcs[dispatch];
         cg.nlabels = 0;
@@ -1018,28 +1023,22 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
           String name = string_from_parts(target->callbacks[k].method,
               strlen(target->callbacks[k].method));
           Method *method = class_find_method(base, name);
-          int method_sig;
-          if (!method) {
-            cg_error(&cg, NULL, "target callback method not found");
+          int fi;
+          if (!method || !(method->flags & MOD_STATIC)) {
+            cg_error(&cg, NULL, "target callback method not found (it must be static)");
             continue;
           }
           if (method->decl->as.function.params.count != 0 || !cg_ret_is_void(method->decl)) {
             cg_error(&cg, method->decl, "target callbacks must have signature void()");
             continue;
           }
-          method_sig = cg_sig(&cg, p_i32, 1, 0, 0);
-          cg_get(&cg, 1);
+          fi = cg_func_index(&cg, method->owner, method->name);
+          if (fi < 0) { continue; }
+          cg_get(&cg, 0);
           cg_i32(&cg, (int) k);
           cg_op(&cg, 0x46);
           cg_if_begin(&cg);
-          cg_get(&cg, 0);
-          cg_get(&cg, 0);
-          cg_load(&cg, 0x28, 8, 2);
-          cg_i32(&cg, method->slot);
-          cg_op(&cg, 0x6A);
-          cg_op(&cg, 0x11);
-          wasm_buf_leb(&cg.cur->code, (uint32_t) method_sig);
-          wasm_buf_leb(&cg.cur->code, 0);
+          cg_call(&cg, fi);
           cg_block_end(&cg);
         }
       }

@@ -62,6 +62,13 @@
 #include "codegen/cherry_cg_entry.c"
 #include "cherry_compiler.c"
 
+#define SOKOL_NO_ENTRY
+#include "runtime/desktop/sokol/sokol.c"
+#include "runtime/desktop/wasm3/wasm3.c"
+#include "runtime/desktop/desktop_base.c"
+#include "runtime/desktop/desktop_fs.c"
+#include "runtime/desktop/desktop_window.c"
+#include "runtime/desktop/desktop_opengl.c"
 #include "runtime/desktop/desktop.c"
 #include "runtime/web/web.c"
 
@@ -84,7 +91,7 @@ static const struct { const char *name; TargetKind kind; const char *help; } tar
 };
 
 static const Cherry_TargetCallback window_callbacks[] = {
-  { "onInit" }, { "onFrame" }, { "onEvent" }, { "onClose" }
+  { "dispatchInit" }, { "dispatchFrame" }, { "dispatchEvent" }, { "dispatchClose" }
 };
 
 static const Cherry_Target window_target = {

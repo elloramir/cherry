@@ -21,10 +21,10 @@
 */
 
 package {
+  import cherry.graphics.font.Font;
   import cherry.graphics.Color;
-  import cherry.graphics.Font;
-  import cherry.graphics.Renderer2D;
-  import cherry.graphics.gpu.GPU;
+  import cherry.graphics.Batcher;
+  import cherry.graphics.FrameBuffer;
   import cherry.system.Window;
   import cherry.system.Keyboard;
 
@@ -73,13 +73,13 @@ package {
     }
   }
 
-  public class Game extends Window {
+  public class Game {
     public var ship:Ship;
     public var bullets:Array;
     public var rocks:Array;
     public var score:int;
     public var cooldown:Number;
-    private var gfx:Renderer2D;
+    private var gfx:Batcher;
 
     public function Game() {}
 
@@ -97,8 +97,8 @@ package {
       while (i < count) {
         var angle:Number = Math.random() * 6.2831853;
         var dist:Number = 200 + Math.random() * 200;
-        var x:Number = this.width() / 2 + Math.cos(angle) * dist;
-        var y:Number = this.height() / 2 + Math.sin(angle) * dist;
+        var x:Number = Window.width() / 2 + Math.cos(angle) * dist;
+        var y:Number = Window.height() / 2 + Math.sin(angle) * dist;
         var speed:Number = 20 + Math.random() * 60;
         var heading:Number = Math.random() * 6.2831853;
         rocks.push(new Rock(x, y, Math.cos(heading) * speed, Math.sin(heading) * speed, 24));
@@ -107,10 +107,10 @@ package {
     }
 
     public function wrap(e:Ship):void {
-      if (e.x < 0) { e.x += this.width(); }
-      if (e.x > this.width()) { e.x -= this.width(); }
-      if (e.y < 0) { e.y += this.height(); }
-      if (e.y > this.height()) { e.y -= this.height(); }
+      if (e.x < 0) { e.x += Window.width(); }
+      if (e.x > Window.width()) { e.x -= Window.width(); }
+      if (e.y < 0) { e.y += Window.height(); }
+      if (e.y > Window.height()) { e.y -= Window.height(); }
     }
 
     public function dist(ax:Number, ay:Number, bx:Number, by:Number):Number {
@@ -129,9 +129,9 @@ package {
 
     public function update(dt:Number):void {
       var turn:Number = 3.4;
-      if (keyboard.isDown(Keyboard.LEFT)) { ship.angle -= turn * dt; }
-      if (keyboard.isDown(Keyboard.RIGHT)) { ship.angle += turn * dt; }
-      if (keyboard.isDown(Keyboard.UP)) {
+      if (Keyboard.isDown(Keyboard.LEFT)) { ship.angle -= turn * dt; }
+      if (Keyboard.isDown(Keyboard.RIGHT)) { ship.angle += turn * dt; }
+      if (Keyboard.isDown(Keyboard.UP)) {
         ship.vx += Math.cos(ship.angle) * 260 * dt;
         ship.vy += Math.sin(ship.angle) * 260 * dt;
       }
@@ -142,7 +142,7 @@ package {
       wrap(ship);
 
       cooldown -= dt;
-      if (keyboard.isDown(Keyboard.SPACE) && cooldown <= 0) {
+      if (Keyboard.isDown(Keyboard.SPACE) && cooldown <= 0) {
         fire();
         cooldown = 0.18;
       }
@@ -153,7 +153,7 @@ package {
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         b.life -= dt;
-        if (b.life <= 0 || b.x < 0 || b.x > this.width() || b.y < 0 || b.y > this.height()) {
+        if (b.life <= 0 || b.x < 0 || b.x > Window.width() || b.y < 0 || b.y > Window.height()) {
           bullets[i] = bullets[bullets.length - 1];
           bullets.pop();
         } else {
@@ -166,10 +166,10 @@ package {
         var r:Rock = rocks[i];
         r.x += r.vx * dt;
         r.y += r.vy * dt;
-        if (r.x < 0) { r.x += this.width(); }
-        if (r.x > this.width()) { r.x -= this.width(); }
-        if (r.y < 0) { r.y += this.height(); }
-        if (r.y > this.height()) { r.y -= this.height(); }
+        if (r.x < 0) { r.x += Window.width(); }
+        if (r.x > Window.width()) { r.x -= Window.width(); }
+        if (r.y < 0) { r.y += Window.height(); }
+        if (r.y > Window.height()) { r.y -= Window.height(); }
 
         var hit:Boolean = false;
         var j:int = 0;
@@ -200,8 +200,7 @@ package {
     }
 
     public function render():void {
-      gfx.begin();
-      gfx.clear(new Color(0.02, 0.02, 0.05, 1));
+      gfx.clear();
 
       gfx.setColor(new Color(0.8, 0.8, 0.9, 1));
       var i:int = 0;
@@ -228,27 +227,32 @@ package {
 
       gfx.setColor(new Color(1, 1, 1, 0.9));
       gfx.print(Font.standard(), "score " + score, 14, 10);
+      FrameBuffer.clear(new Color(0.02, 0.02, 0.05, 1));
+      gfx.render();
     }
 
     public function tick():void {
-      var dt:Number = this.deltaTime();
+      var dt:Number = Window.deltaTime();
       if (dt > 0.05) { dt = 0.05; }
       update(dt);
       render();
     }
-    override public function onInit():void {
-      gfx = new Renderer2D(new GPU(this));
+    public function onInit():void {
+      gfx = new Batcher();
       setup();
     }
 
-    override public function onFrame():void {
+    public function onFrame():void {
       tick();
     }
   }
 
   public class Main {
     public function Main() {
-      new Game().open("asteroids", 960, 540);
+      var game:Game = new Game();
+      Window.open("asteroids", 960, 540);
+      Window.setInitEvent(game.onInit);
+      Window.setFrameEvent(game.onFrame);
     }
   }
 }

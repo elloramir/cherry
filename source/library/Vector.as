@@ -26,20 +26,26 @@ package {
    * strict about the element type and throws RangeError for a bad index.
    */
   public class Vector<T> {
-    /** Number of elements. */
-    public var length:int;
+    private var size:int;
     /** When true the length cannot change. */
     public var fixed:Boolean;
     private var data:int;
     private var cap:int;
 
     public function Vector(length:int = 0, fixed:Boolean = false) {
-      this.length = 0;
+      this.size = 0;
       this.fixed = false;
       data = 0;
       cap = 0;
       if (length > 0) { setLength(length); }
       this.fixed = fixed;
+    }
+
+    /** Number of elements. Setting it cuts the vector, or adds zeros (or nulls) to it; throws a RangeError when the vector is fixed. */
+    public function get length():int { return size; }
+    public function set length(n:int):void {
+      checkFixed();
+      setLength(n);
     }
 
     private function grow(min:int):void {
@@ -48,7 +54,7 @@ package {
       while (nc < min) { nc *= 2; }
       var nd:int = mem_alloc(nc * 8);
       var i:int = 0;
-      while (i < length) {
+      while (i < size) {
         __cell_store(nd + i * 8, __cell_load(data + i * 8));
         i += 1;
       }
@@ -59,14 +65,14 @@ package {
 
     private function setLength(n:int):void {
       if (n > cap) { grow(n); }
-      while (length < n) {
+      while (size < n) {
         var zero:T;
-        __cell_store(data + length * 8, zero);
-        length += 1;
+        __cell_store(data + size * 8, zero);
+        size += 1;
       }
-      while (length > n) {
-        length -= 1;
-        __release_t(__cell_load(data + length * 8));
+      while (size > n) {
+        size -= 1;
+        __release_t(__cell_load(data + size * 8));
       }
     }
 
@@ -79,7 +85,7 @@ package {
     }
 
     private function check(index:int):void {
-      if (uint(index) >= uint(length)) { badIndex(index); }
+      if (uint(index) >= uint(size)) { badIndex(index); }
     }
 
     private function checkFixed():void {
@@ -89,10 +95,10 @@ package {
     /** Appends a value and returns the new length. */
     public function __push(value:T):int {
       checkFixed();
-      if (length >= cap) { grow(length + 1); }
-      __cell_store(data + length * 8, __retain_t(value));
-      length += 1;
-      return length;
+      if (size >= cap) { grow(size + 1); }
+      __cell_store(data + size * 8, __retain_t(value));
+      size += 1;
+      return size;
     }
 
     /** Appends the values and returns the new length. */
@@ -100,7 +106,7 @@ package {
       checkFixed();
       var i:int = 0;
       while (i < args.length) { __push(args[i]); i += 1; }
-      return length;
+      return size;
     }
 
     public function __get(index:int):T {
@@ -109,31 +115,31 @@ package {
     }
 
     public function __set(index:int, value:T):void {
-      if (uint(index) >= uint(length)) { setEnd(index, value); return; }
+      if (uint(index) >= uint(size)) { setEnd(index, value); return; }
       __replace_t(data + index * 8, value);
     }
 
     private function setEnd(index:int, value:T):void {
-      if (index == length && !fixed) { __push(value); return; }
+      if (index == size && !fixed) { __push(value); return; }
       badIndex(index);
     }
 
     /** Removes and returns the last element. */
     public function pop():T {
       checkFixed();
-      if (length == 0) { throw new RangeError("pop on empty Vector"); }
-      length -= 1;
-      return __cell_load(data + length * 8);
+      if (size == 0) { throw new RangeError("pop on empty Vector"); }
+      size -= 1;
+      return __cell_load(data + size * 8);
     }
 
     /** Removes and returns the first element. */
     public function shift():T {
       checkFixed();
-      if (length == 0) { throw new RangeError("shift on empty Vector"); }
+      if (size == 0) { throw new RangeError("shift on empty Vector"); }
       var first:T = __cell_load(data);
       var i:int = 1;
-      while (i < length) { __cell_store(data + (i - 1) * 8, __cell_load(data + i * 8)); i += 1; }
-      length -= 1;
+      while (i < size) { __cell_store(data + (i - 1) * 8, __cell_load(data + i * 8)); i += 1; }
+      size -= 1;
       return first;
     }
 
@@ -141,51 +147,51 @@ package {
     public function unshift(...args):int {
       checkFixed();
       var k:int = args.length;
-      if (k == 0) { return length; }
-      if (length + k > cap) { grow(length + k); }
-      var i:int = length - 1;
+      if (k == 0) { return size; }
+      if (size + k > cap) { grow(size + k); }
+      var i:int = size - 1;
       while (i >= 0) { __cell_store(data + (i + k) * 8, __cell_load(data + i * 8)); i -= 1; }
-      length += k;
+      size += k;
       i = 0;
       while (i < k) {
         var v:T = args[i];
         __cell_store(data + i * 8, __retain_t(v));
         i += 1;
       }
-      return length;
+      return size;
     }
 
     /** Inserts `value` at `index`. */
     public function insertAt(index:int, value:T):void {
       checkFixed();
       var at:int = index;
-      if (at < 0) { at += length; }
+      if (at < 0) { at += size; }
       if (at < 0) { at = 0; }
-      if (at > length) { at = length; }
-      if (length >= cap) { grow(length + 1); }
-      var i:int = length - 1;
+      if (at > size) { at = size; }
+      if (size >= cap) { grow(size + 1); }
+      var i:int = size - 1;
       while (i >= at) { __cell_store(data + (i + 1) * 8, __cell_load(data + i * 8)); i -= 1; }
       __cell_store(data + at * 8, __retain_t(value));
-      length += 1;
+      size += 1;
     }
 
     /** Removes and returns the element at `index`. */
     public function removeAt(index:int):T {
       checkFixed();
       var at:int = index;
-      if (at < 0) { at += length; }
+      if (at < 0) { at += size; }
       check(at);
       var v:T = __cell_load(data + at * 8);
       var i:int = at + 1;
-      while (i < length) { __cell_store(data + (i - 1) * 8, __cell_load(data + i * 8)); i += 1; }
-      length -= 1;
+      while (i < size) { __cell_store(data + (i - 1) * 8, __cell_load(data + i * 8)); i += 1; }
+      size -= 1;
       return v;
     }
 
     /** Reverses the order in place and returns this vector. */
     public function reverse():Vector.<T> {
       var i:int = 0;
-      var j:int = length - 1;
+      var j:int = size - 1;
       while (i < j) {
         var t:T = __cell_load(data + i * 8);
         __cell_store(data + i * 8, __cell_load(data + j * 8));
@@ -200,7 +206,7 @@ package {
     public function join(sep:String = ","):String {
       var s:String = "";
       var i:int = 0;
-      while (i < length) {
+      while (i < size) {
         if (i > 0) { s = s + sep; }
         var v:T = __cell_load(data + i * 8);
         s = s + __str(v);
@@ -214,9 +220,9 @@ package {
     /** Index of the first element equal to `item`, or -1. */
     public function indexOf(item:T, from:int = 0):int {
       var i:int = from;
-      if (i < 0) { i += length; }
+      if (i < 0) { i += size; }
       if (i < 0) { i = 0; }
-      while (i < length) {
+      while (i < size) {
         var v:T = __cell_load(data + i * 8);
         if (v == item) { return i; }
         i += 1;
@@ -227,7 +233,7 @@ package {
     /** Index of the last element equal to `item`, or -1. */
     public function lastIndexOf(item:T, from:int = 2147483647):int {
       var i:int = from;
-      if (i >= length) { i = length - 1; }
+      if (i >= size) { i = size - 1; }
       while (i >= 0) {
         var v:T = __cell_load(data + i * 8);
         if (v == item) { return i; }
@@ -240,10 +246,10 @@ package {
     public function slice(startIndex:int = 0, endIndex:int = 16777215):Vector.<T> {
       var s:int = startIndex;
       var e:int = endIndex;
-      if (s < 0) { s += length; }
-      if (e < 0) { e += length; }
+      if (s < 0) { s += size; }
+      if (e < 0) { e += size; }
       if (s < 0) { s = 0; }
-      if (e > length) { e = length; }
+      if (e > size) { e = size; }
       var out:Vector.<T> = new Vector.<T>();
       while (s < e) { out.__push(__cell_load(data + s * 8)); s += 1; }
       return out;
@@ -271,14 +277,14 @@ package {
     /** Calls `callback(element, index, vector)` for each element. */
     public function forEach(callback:Function, thisObject:* = null):void {
       var i:int = 0;
-      while (i < length) { callback(__cell_load(data + i * 8), i, this); i += 1; }
+      while (i < size) { callback(__cell_load(data + i * 8), i, this); i += 1; }
     }
 
     /** New vector with the results of `callback(element, index, vector)`. */
     public function map(callback:Function, thisObject:* = null):Vector.<T> {
       var out:Vector.<T> = new Vector.<T>();
       var i:int = 0;
-      while (i < length) {
+      while (i < size) {
         var r:T = callback(__cell_load(data + i * 8), i, this);
         out.__push(r);
         i += 1;
@@ -290,7 +296,7 @@ package {
     public function filter(callback:Function, thisObject:* = null):Vector.<T> {
       var out:Vector.<T> = new Vector.<T>();
       var i:int = 0;
-      while (i < length) {
+      while (i < size) {
         var v:T = __cell_load(data + i * 8);
         if (callback(v, i, this)) { out.__push(v); }
         i += 1;
@@ -301,7 +307,7 @@ package {
     /** True when `callback` is true for at least one element. */
     public function some(callback:Function, thisObject:* = null):Boolean {
       var i:int = 0;
-      while (i < length) {
+      while (i < size) {
         if (callback(__cell_load(data + i * 8), i, this)) { return true; }
         i += 1;
       }
@@ -311,7 +317,7 @@ package {
     /** True when `callback` is true for every element. */
     public function every(callback:Function, thisObject:* = null):Boolean {
       var i:int = 0;
-      while (i < length) {
+      while (i < size) {
         if (!callback(__cell_load(data + i * 8), i, this)) { return false; }
         i += 1;
       }
@@ -321,7 +327,7 @@ package {
     /** Sorts in place with `compare(a, b):Number` and returns this vector. */
     public function sort(compare:Function):Vector.<T> {
       var i:int = 1;
-      while (i < length) {
+      while (i < size) {
         var v:T = __cell_load(data + i * 8);
         var j:int = i - 1;
         while (j >= 0 && compare(__cell_load(data + j * 8), v) > 0) {
@@ -336,12 +342,12 @@ package {
 
     public function dispose():void {
       var i:int = 0;
-      while (i < length) {
+      while (i < size) {
         __release_t(__cell_load(data + i * 8));
         i += 1;
       }
       mem_free(data);
-      length = 0;
+      size = 0;
       data = 0;
       cap = 0;
     }

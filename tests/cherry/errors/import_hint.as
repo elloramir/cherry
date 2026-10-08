@@ -1,7 +1,7 @@
 package {
   public class Main {
     public function Main():void {
-      GPU.clear();
+      FrameBuffer.clear();
       var w:Window;
     }
   }

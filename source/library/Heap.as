@@ -28,7 +28,8 @@ package {
    * Everything here works on plain ints and Numbers (addresses), never on references, because the
    * compiler would otherwise wrap each use in the very retain/release calls defined here.
    *
-   * Memory map: 0..8 null, 8..152 allocator state (heap top, the address of the big free list table, 33 small free lists),
+   * Memory map: 0..8 null, 8..152 allocator state (heap top, the address of the big free list table, the number of blocks allocated so far at 16 and of blocks freed at 148,
+   * and the small free lists from 20),
    * 152 scratch buffer for number formatting, 0x200.. string literals, 0x10000.. the heap.
    *
    * Block layout: [size:u32][refs:u32] then the payload, 8-aligned. The refs word doubles as the free-list
@@ -62,6 +63,7 @@ package {
 
   /** Allocates `size` bytes; returns the payload address or 0. */
   internal function heapAlloc(size:int):int {
+    mem_store_i32(16, mem_load_i32(16) + 1);
     var need:int = (size + 15) & -8;
     var b:int;
     if (need <= 256) {
@@ -107,6 +109,7 @@ package {
   /** Returns a block to its free list. */
   internal function heapFree(p:int):void {
     if (p < mem_load_i32(4)) { return; }
+    mem_store_i32(148, mem_load_i32(148) + 1);
     var ptr:int = p - 8;
     var bsize:int = mem_load_i32(ptr);
     if (bsize <= 256) {

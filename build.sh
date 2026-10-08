@@ -10,7 +10,7 @@ SRC=source/cherry_cli.c
 LIB_INC=source/cherry_lib.inc
 
 INCS="-Isource/runtime/desktop -Isource/runtime/desktop/sokol"
-LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lGL"
+LIBS="-lm -lpthread -ldl -lX11 -lXi -lXcursor -lEGL -lGLESv2"
 
 gen_lib() {
   tmp=$(mktemp)

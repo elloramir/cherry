@@ -1,5 +1,5 @@
 package {
-  import cherry.geom.Vec2;
+  import cherry.math.Vec2;
 
   class P { public var x:Number = 0; public var y:Number = 0; public var n:int = 0;
     public function step(d:Number):void { x += d; y += d * 0.5; n++; }

@@ -16,7 +16,7 @@ Cherry is a single C99 program (the compiler, the WebAssembly interpreter and th
 On Linux you need `cc`, `xxd` and the X11/OpenGL development headers:
 
 ```console
-$ sudo apt-get install build-essential xxd libx11-dev libxi-dev libxcursor-dev libgl1-mesa-dev
+$ sudo apt-get install build-essential xxd libx11-dev libxi-dev libxcursor-dev libegl1-mesa-dev libgles2-mesa-dev
 $ ./build.sh
 ```
 
@@ -58,44 +58,45 @@ ends the program with a failure status.
 
 ## A window
 
-Extend `cherry.system.Window`, open it in the constructor, create the graphics objects in `onInit` and draw in `onFrame`; `Main` only has to create it:
+`cherry.system.Window`, `Keyboard` and `Mouse` have nothing but static members: open the window in the constructor of `Main` and give it the methods to call (a method keeps its object, no `bind` is needed). The init event comes once the window exists, which is when the graphics can be used; the frame event comes for every frame:
 
 ```as
 package {
   import cherry.graphics.Color;
-  import cherry.graphics.Renderer2D;
-  import cherry.graphics.gpu.GPU;
+  import cherry.graphics.Batcher;
+  import cherry.graphics.OpenGL;
+  import cherry.system.Keyboard;
   import cherry.system.Window;
 
-  public class Demo extends Window {
+  public class Main {
     private var x:Number = 0;
-    private var gfx:Renderer2D;
+    private var gfx:Batcher;
 
-    public function Demo() {
-      open("demo", 960, 540);
+    public function Main() {
+      Window.open("demo", 960, 540);
+      Window.setInitEvent(init);
+      Window.setFrameEvent(frame);
     }
 
-    override public function onInit():void {
-      gfx = new Renderer2D(new GPU(this));
+    private function init():void {
+      gfx = new Batcher();
     }
 
-    override public function onFrame():void {
-      x += 120 * deltaTime();
-      gfx.begin();
-      gfx.clear(new Color(0.1, 0.1, 0.12));
+    private function frame():void {
+      if (Keyboard.isPressed(Keyboard.ESCAPE)) { Window.close(); }
+      x += 120 * Window.deltaTime();
+      gfx.clear();
       gfx.setColor(new Color(1, 0.3, 0.4));
       gfx.rect(x % 900, 200, 60, 60);
-    }
-  }
-
-  public class Main {
-    public function Main() {
-      new Demo();
+      OpenGL.clear(new Color(0.1, 0.1, 0.12));
+      gfx.render();
     }
   }
 }
 ```
 
-`deltaTime()` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
+The graphics are layers you can use from the bottom. `OpenGL` is OpenGL ES 3 as the program gets it: its constants and its functions, one for one (`OpenGL.clear(OpenGL.COLOR_BUFFER_BIT)`), and nothing else. `Texture`, `FrameBuffer` and `Shader` make and keep what takes many calls: an image in video memory, a place to draw that is not the window, and a program with its uniforms. `Batcher` does the 2D drawing on top of them, into the window or into a `FrameBuffer` (`setFrameBuffer`), with its own `Shader` or one you give it (`pushShader`). The `examples/cube.as` draws in 3D with `OpenGL` and `Shader` alone.
 
-The `examples/` folder has complete games.
+`Window.deltaTime()` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
+
+The `examples/` folder has complete programs: a 3D cube, an Asteroids clone, a GUI demo and `tinylink`, a platformer with sprites, tilesets, rooms and a boss.

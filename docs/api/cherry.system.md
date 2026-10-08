@@ -1,16 +1,17 @@
 ---
 title: cherry.system
 parent: API Reference
-nav_order: 10
+nav_order: 11
 ---
 
 # package `cherry.system`
 
 | Name | Kind | Summary |
 |---|---|---|
-| [Keyboard](#keyboard) | class | The keyboard of a window (`Window.keyboard`), and the key codes (same values as AS3). |
-| [Mouse](#mouse) | class | The mouse over a window (`Window.mouse`). |
-| [Window](#window) | class | Base class of a game: extend it, open a window in the constructor and override the callbacks. |
+| [Keyboard](#keyboard) | class | The keyboard of the window: its state, and the key codes (same values as AS3). |
+| [Mouse](#mouse) | class | The mouse over the window. |
+| [Perf](#perf) | class | What the program costs, read from the runtime: how many blocks of memory it asks for and gives back, and how big its memory is. |
+| [Window](#window) | class | The window of the program, and there is one: everything here is static. |
 
 ## Keyboard
 
@@ -18,7 +19,7 @@ nav_order: 10
 public class Keyboard
 ```
 
-The keyboard of a window (`Window.keyboard`), and the key codes (same values as AS3).
+The keyboard of the window: its state, and the key codes (same values as AS3). Nothing to construct, it is all static.
 
 ### Properties
 
@@ -114,21 +115,35 @@ The keyboard of a window (`Window.keyboard`), and the key codes (same values as 
 
 ### Methods
 
-#### constructor Keyboard
-
-```as
-public function Keyboard(window:int)
-```
-
-The keyboard of the window with this handle; a program gets it from `Window.keyboard`.
-
 #### Keyboard.isDown
 
 ```as
-public function isDown(code:int):Boolean
+public static function isDown(code:int):Boolean
 ```
 
 True while the key with this code is held.
+
+#### Keyboard.isPressed
+
+```as
+public static function isPressed(code:int):Boolean
+```
+
+True during the frame in which the key went down (not for a key repeat).
+
+#### Keyboard.isReleased
+
+```as
+public static function isReleased(code:int):Boolean
+```
+
+True during the frame in which the key was let go.
+
+#### constructor Keyboard
+
+```as
+public function Keyboard()
+```
 
 ## Mouse
 
@@ -136,22 +151,14 @@ True while the key with this code is held.
 public class Mouse
 ```
 
-The mouse over a window (`Window.mouse`).
+The mouse over the window. Nothing to construct, it is all static.
 
 ### Methods
-
-#### constructor Mouse
-
-```as
-public function Mouse(window:int)
-```
-
-The mouse of the window with this handle; a program gets it from `Window.mouse`.
 
 #### Mouse.x
 
 ```as
-public function get x():Number
+public static function get x():Number
 ```
 
 Cursor x in window pixels.
@@ -159,7 +166,7 @@ Cursor x in window pixels.
 #### Mouse.y
 
 ```as
-public function get y():Number
+public static function get y():Number
 ```
 
 Cursor y in window pixels.
@@ -167,15 +174,31 @@ Cursor y in window pixels.
 #### Mouse.isDown
 
 ```as
-public function isDown(button:int):Boolean
+public static function isDown(button:int):Boolean
 ```
 
 True while the button (0 left, 1 right, 2 middle) is held.
 
+#### Mouse.isPressed
+
+```as
+public static function isPressed(button:int):Boolean
+```
+
+True during the frame in which the button went down.
+
+#### Mouse.isReleased
+
+```as
+public static function isReleased(button:int):Boolean
+```
+
+True during the frame in which the button was let go.
+
 #### Mouse.wheelX
 
 ```as
-public function get wheelX():Number
+public static function get wheelX():Number
 ```
 
 Wheel turned sideways since the previous frame (positive to the right).
@@ -183,10 +206,82 @@ Wheel turned sideways since the previous frame (positive to the right).
 #### Mouse.wheelY
 
 ```as
-public function get wheelY():Number
+public static function get wheelY():Number
 ```
 
 Wheel turned since the previous frame (positive away from the user, up).
+
+#### constructor Mouse
+
+```as
+public function Mouse()
+```
+
+## Perf
+
+```as
+public class Perf
+```
+
+What the program costs, read from the runtime: how many blocks of memory it asks for and gives back, and how big its memory is.
+Every `new` of an object, a string or a box is a block, so the allocations of a frame say how much garbage it makes. Use a
+`Profiler` to record them frame after frame.
+
+### Methods
+
+#### Perf.allocations
+
+```as
+public static function get allocations():Number
+```
+
+Blocks allocated since the program started (the count wraps at 4 billion).
+
+#### Perf.frees
+
+```as
+public static function get frees():Number
+```
+
+Blocks freed since the program started.
+
+#### Perf.liveBlocks
+
+```as
+public static function get liveBlocks():Number
+```
+
+Blocks in use now.
+
+#### Perf.heapBytes
+
+```as
+public static function get heapBytes():Number
+```
+
+Bytes the heap has handed out from its first byte to its highest one: what was ever in use at once, rounded up to the blocks.
+
+#### Perf.memoryBytes
+
+```as
+public static function get memoryBytes():Number
+```
+
+Bytes of memory the program owns (the heap and the rest). It only grows.
+
+#### Perf.now
+
+```as
+public static function now():Number
+```
+
+Milliseconds since the program started, with fractions.
+
+#### constructor Perf
+
+```as
+public function Perf()
+```
 
 ## Window
 
@@ -194,56 +289,76 @@ Wheel turned since the previous frame (positive away from the user, up).
 public class Window
 ```
 
-Base class of a game: extend it, open a window in the constructor and override the callbacks. A window is a handle the runtime gives
-it; the `keyboard` and the `mouse` belong to that window, and so does the `GPU` that is made from it. A runtime that cannot open
-another window makes `open` throw.
+The window of the program, and there is one: everything here is static. Open it in the constructor of the main class and give
+it the methods to call, which the runtime calls once the window exists (a method keeps its object, no `bind` is needed).
+What is drawn is up to `OpenGL` and `Batcher`, from the init event on.
+
+<pre>
+public class Main {
+  public function Main() {
+    Window.open("hello", 640, 360);
+    Window.setFrameEvent(frame);
+  }
+  private function frame():void {
+    if (Keyboard.isPressed(Keyboard.ESCAPE)) { Window.close(); }
+  }
+}
+</pre>
 
 ### Methods
 
 #### Window.open
 
 ```as
-public function open(title:String = "cherry", width:int = 960, height:int = 540):void
+public static function open(title:String = "cherry", width:int = 960, height:int = 540):void
 ```
 
-Opens the window. Throws an Error when the runtime has no room for another one.
-
-#### Window.handle
-
-```as
-public function get handle():int
-```
-
-The number the runtime gave the window, for what is made from it; -1 until it is open.
+Opens the window, which shows once the constructor of the main class returns. Throws an Error when it is already open.
 
 #### Window.isOpen
 
 ```as
-public function get isOpen():Boolean
+public static function get isOpen():Boolean
 ```
 
-True once the window exists, from `onInit` on; graphics objects need it.
+True once the window exists, from the init event on.
 
-#### Window.keyboard
+#### Window.setInitEvent
 
 ```as
-public function get keyboard():Keyboard
+public static function setInitEvent(callback:Function):void
 ```
 
-The keyboard of the window.
+Sets what is called once, after the window is created: the place to load what needs the graphics.
 
-#### Window.mouse
+#### Window.setFrameEvent
 
 ```as
-public function get mouse():Mouse
+public static function setFrameEvent(callback:Function):void
 ```
 
-The mouse over the window.
+Sets what is called every frame; draw there.
+
+#### Window.setInputEvent
+
+```as
+public static function setInputEvent(callback:Function):void
+```
+
+Sets what is called for each input event, after the keyboard and the mouse took it in.
+
+#### Window.setCloseEvent
+
+```as
+public static function setCloseEvent(callback:Function):void
+```
+
+Sets what is called when the window is closing.
 
 #### Window.close
 
 ```as
-public function close():void
+public static function close():void
 ```
 
 Closes the window and ends the program.
@@ -251,7 +366,7 @@ Closes the window and ends the program.
 #### Window.width
 
 ```as
-public function width():int
+public static function width():int
 ```
 
 Client width in pixels.
@@ -259,7 +374,7 @@ Client width in pixels.
 #### Window.height
 
 ```as
-public function height():int
+public static function height():int
 ```
 
 Client height in pixels.
@@ -267,42 +382,74 @@ Client height in pixels.
 #### Window.deltaTime
 
 ```as
-public function deltaTime():Number
+public static function deltaTime():Number
 ```
 
-Seconds the last frame took; scale movement by it so speed does not depend on the refresh rate.
+Seconds between the start of the last frame and the start of this one, as measured (not smoothed); scale movement by it so speed does not depend on the refresh rate.
 
-#### Window.onInit
+#### Window.frameMs
 
 ```as
-public function onInit():void
+public static function get frameMs():Number
 ```
 
-Called once after the window is created.
+Milliseconds the previous frame's event took, with the drawing it started: the part of the frame that is the program's.
 
-#### Window.onFrame
+#### Window.idleMs
 
 ```as
-public function onFrame():void
+public static function get idleMs():Number
 ```
 
-Called every frame; draw here.
+Milliseconds between the previous frame's end and its next start: showing the frame, waiting for the display, handling events.
 
-#### Window.onEvent
+#### Window.eventCount
 
 ```as
-public function onEvent():void
+public static function get eventCount():int
 ```
 
-Called for input events.
+Input events handled between the two previous frames.
 
-#### Window.onClose
+#### Window.frameCount
 
 ```as
-public function onClose():void
+public static function get frameCount():int
 ```
 
-Called when the window is closing.
+Frames shown so far.
+
+#### Window.driverVendor
+
+```as
+public static function get driverVendor():String
+```
+
+Who made the graphics driver. Needs the graphics: from the init event on.
+
+#### Window.driverName
+
+```as
+public static function get driverName():String
+```
+
+The graphics driver and the hardware it drives (a name with "llvmpipe" or "software" in it is no graphics card).
+
+#### Window.driverVersion
+
+```as
+public static function get driverVersion():String
+```
+
+The version of OpenGL ES the driver gives.
+
+#### Window.shadingLanguage
+
+```as
+public static function get shadingLanguage():String
+```
+
+The version of the shading language.
 
 #### constructor Window
 

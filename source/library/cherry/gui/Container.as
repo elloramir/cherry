@@ -21,7 +21,7 @@
 */
 
 package cherry.gui {
-  import cherry.geom.Rect;
+  import cherry.math.Rect;
 
   /** A window or a panel of a `GUI`: where it is, how far it is scrolled and what it drew (internal state of the GUI). */
   public class Container {

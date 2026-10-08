@@ -1,7 +1,7 @@
 package {
-  import cherry.graphics.Font;
-  import cherry.graphics.Glyph;
-  import cherry.graphics.Text;
+  import cherry.graphics.font.Font;
+  import cherry.graphics.font.Glyph;
+  import cherry.graphics.font.Text;
   import cherry.test.Assert;
 
   public class Main {

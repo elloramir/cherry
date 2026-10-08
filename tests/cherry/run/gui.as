@@ -1,6 +1,6 @@
 package {
-  import cherry.geom.Rect;
-  import cherry.graphics.Font;
+  import cherry.graphics.font.Font;
+  import cherry.math.Rect;
   import cherry.gui.Command;
   import cherry.gui.Container;
   import cherry.gui.GUI;

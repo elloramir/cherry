@@ -1924,7 +1924,6 @@ strict about the element type and throws RangeError for a bad index.
 
 | Member | Description |
 |---|---|
-| `public var length:int` | Number of elements. |
 | `public var fixed:Boolean` | When true the length cannot change. |
 
 ### Methods
@@ -1933,6 +1932,20 @@ strict about the element type and throws RangeError for a bad index.
 
 ```as
 public function Vector(length:int = 0, fixed:Boolean = false)
+```
+
+#### Vector.length
+
+```as
+public function get length():int
+```
+
+Number of elements. Setting it cuts the vector, or adds zeros (or nulls) to it; throws a RangeError when the vector is fixed.
+
+#### Vector.length
+
+```as
+public function set length(n:int):void
 ```
 
 #### Vector.push

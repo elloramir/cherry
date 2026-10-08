@@ -8,7 +8,7 @@ nav_order: 9
 
 | Name | Kind | Summary |
 |---|---|---|
-| [Command](#command) | class | One drawing instruction produced by a `GUI` frame; `Renderer2D.gui` carries them out. |
+| [Command](#command) | class | One drawing instruction produced by a `GUI` frame; `Batcher.gui` carries them out. |
 | [Container](#container) | class | A window or a panel of a `GUI`: where it is, how far it is scrolled and what it drew (internal state of the GUI). |
 | [Dock](#dock) | class | The tree of splits and tabs that a `GUI` docks its windows into (internal state of the GUI). |
 | [DockNode](#docknode) | class | A region of the dockspace of a `GUI`: a split in two (`first` and `second`), or a leaf whose windows are tabs. |
@@ -22,7 +22,7 @@ nav_order: 9
 public class Command
 ```
 
-One drawing instruction produced by a `GUI` frame; `Renderer2D.gui` carries them out.
+One drawing instruction produced by a `GUI` frame; `Batcher.gui` carries them out.
 
 ### Properties
 
@@ -252,7 +252,7 @@ public class GUI
 
 An immediate-mode user interface: every frame the program describes the windows and controls it wants and gets their results back,
 and the GUI keeps only what it must between frames (which window is on top, where it is, what is scrolled, what has focus).
-It draws nothing: a frame produces a list of `Command` that `Renderer2D.gui` carries out.
+It draws nothing: a frame produces a list of `Command` that `Batcher.gui` carries out.
 It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
 
 <pre>
@@ -269,12 +269,12 @@ gui.end();
 gfx.gui(gui);
 </pre>
 
-Windows can be docked. `enableDocking(window)` makes an invisible window the size of the program's window, the dockspace, that the
+Windows can be docked. `enableDocking(true)` makes an invisible window the size of the program's window, the dockspace, that the
 windows dock into: a window dragged by its title can be dropped on it as a tab, beside another window or on any of its edges, and the
 splits between docked windows can be dragged. What no window takes stays free (`dockCenter`) for the program to draw in. A program sets
 up the first layout with `dockRoot`, `dockSplit` and `dockWindow`.
 
-The controls must be inside a window (or a panel inside one). Feed the input with `poll(window)`, or with the `mouse*`, `key*` and
+The controls must be inside a window (or a panel inside one). Feed the input with `poll()`, or with the `mouse*`, `key*` and
 `typed` methods when the program has events of its own.
 
 ### Properties
@@ -388,10 +388,10 @@ Text was typed.
 #### GUI.poll
 
 ```as
-public function poll(window:Window):void
+public function poll():void
 ```
 
-Reads the mouse and the keyboard of a window; call it once per frame, before `begin`.
+Reads the mouse and the keyboard; call it once per frame, before `begin`.
 
 #### GUI.begin
 
@@ -746,7 +746,7 @@ The window named `name` of the current id scope (made if it did not exist).
 #### GUI.enableDocking
 
 ```as
-public function enableDocking(window:Window = null):void
+public function enableDocking(fill:Boolean = false):void
 ```
 
 docking
@@ -777,7 +777,7 @@ True while docking is on.
 public function dockspace(x:Number, y:Number, w:Number, h:Number):void
 ```
 
-The area where windows dock, (x, y, w, h) in the window of the program, for when `enableDocking` was not given a window. Call it every
+The area where windows dock, (x, y, w, h) in the window of the program, for when `enableDocking` was not told to fill the window. Call it every
 frame, after `begin` and before the windows; it draws the tabs and the splitters, and while a window is dragged it shows where the
 window would go.
 

@@ -21,7 +21,7 @@
 */
 
 package cherry.gui {
-  import cherry.geom.Rect;
+  import cherry.math.Rect;
 
   /** The tree of splits and tabs that a `GUI` docks its windows into (internal state of the GUI). */
   public class Dock {

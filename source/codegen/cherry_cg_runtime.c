@@ -133,6 +133,14 @@ static void cg_inline_unretain(Codegen *cg) {
   cg_get(cg, SCR(cg, hk_t, WASM_I32));
 }
 
+/* Counts a block allocated (address 16) or freed (address 148) in the paths that skip the lib; the lib counts the rest. cherry.system.Perf reads them. */
+static void cg_count_block(Codegen *cg, int address) {
+  cg_i32(cg, address);
+  cg_i32(cg, address); cg_load(cg, 0x28, 0, 2);
+  cg_i32(cg, 1); cg_op(cg, 0x6A);
+  cg_store(cg, 0x36, 0, 2);
+}
+
 /* gcAlloc with the small-block free list handled in place; anything else calls the lib. */
 static void cg_hook_plain(Codegen *cg, int id);
 /* An allocation of a size known when compiling (an object, a box, a closure): the free list of that size class is taken at once. */
@@ -153,6 +161,7 @@ static void cg_inline_alloc(Codegen *cg) {
   cg->cur->code.p[cg->cur->code.len - 1] = WASM_I32;
   cg_i32(cg, slot); cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_load(cg, 0x28, 4, 2); cg_store(cg, 0x36, 0, 2);
   cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, (int) 0x80000000u); cg_store(cg, 0x36, 4, 2);
+  cg_count_block(cg, 16);
   cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, 8); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_res, WASM_I32));
   if (size <= 96) {
     for (off = 0; off < size; off += 8) {
@@ -185,6 +194,7 @@ static void cg_inline_alloc_dyn(Codegen *cg) {
   cg_if_begin(cg);
   cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_load(cg, 0x28, 4, 2); cg_store(cg, 0x36, 0, 2);
   cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, (int) 0x80000000u); cg_store(cg, 0x36, 4, 2);
+  cg_count_block(cg, 16);
   cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_i32(cg, 8); cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_res, WASM_I32));
   cg_get(cg, SCR(cg, hk_res, WASM_I32)); cg_i32(cg, 0); cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_op(cg, 0xFC); cg_op(cg, 0x0B); cg_op(cg, 0x00);
@@ -236,6 +246,7 @@ static void cg_inline_free(Codegen *cg) {
   cg_op(cg, 0x6A); cg_set(cg, SCR(cg, hk_b, WASM_I32));
   cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_load(cg, 0x28, 0, 2); cg_store(cg, 0x36, 4, 2);
   cg_get(cg, SCR(cg, hk_b, WASM_I32)); cg_get(cg, SCR(cg, hk_a, WASM_I32)); cg_store(cg, 0x36, 0, 2);
+  cg_count_block(cg, 148);
   cg_op(cg, 0x05);
   cg_get(cg, SCR(cg, hk_t, WASM_I32));
   cg_hook_plain(cg, HOOK_HEAP_FREE);

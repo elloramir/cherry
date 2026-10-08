@@ -312,7 +312,7 @@ static int cg_stmt(Codegen *cg, Node *n) {
           cg_convert(cg, wasm_type_of(lf->type), WASM_F64);
         } else {
           Method *get = class_find_accessor(ct, GetStr("length"), MOD_GET);
-          int fi = get ? cg_func_index(cg, get->owner, get->name) : -1;
+          int fi = !get ? -1 : (get->func_index >= 0 ? get->func_index : cg_func_index(cg, get->owner, get->name));
           if (fi >= 0) {
             cg_get(cg, it);
             cg_call_typed(cg, fi, get->type);

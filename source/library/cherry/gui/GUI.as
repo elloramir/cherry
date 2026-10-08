@@ -24,10 +24,10 @@
 */
 
 package cherry.gui {
+  import cherry.graphics.font.Font;
   import cherry.collections.Dictionary;
-  import cherry.geom.Rect;
+  import cherry.math.Rect;
   import cherry.graphics.Color;
-  import cherry.graphics.Font;
   import cherry.system.Keyboard;
   import cherry.system.Mouse;
   import cherry.system.Window;
@@ -35,7 +35,7 @@ package cherry.gui {
   /**
    * An immediate-mode user interface: every frame the program describes the windows and controls it wants and gets their results back,
    * and the GUI keeps only what it must between frames (which window is on top, where it is, what is scrolled, what has focus).
-   * It draws nothing: a frame produces a list of `Command` that `Renderer2D.gui` carries out.
+   * It draws nothing: a frame produces a list of `Command` that `Batcher.gui` carries out.
    * It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
    *
    * <pre>
@@ -52,12 +52,12 @@ package cherry.gui {
    * gfx.gui(gui);
    * </pre>
    *
-   * Windows can be docked. `enableDocking(window)` makes an invisible window the size of the program's window, the dockspace, that the
+   * Windows can be docked. `enableDocking(true)` makes an invisible window the size of the program's window, the dockspace, that the
    * windows dock into: a window dragged by its title can be dropped on it as a tab, beside another window or on any of its edges, and the
    * splits between docked windows can be dragged. What no window takes stays free (`dockCenter`) for the program to draw in. A program sets
    * up the first layout with `dockRoot`, `dockSplit` and `dockWindow`.
    *
-   * The controls must be inside a window (or a panel inside one). Feed the input with `poll(window)`, or with the `mouse*`, `key*` and
+   * The controls must be inside a window (or a panel inside one). Feed the input with `poll()`, or with the `mouse*`, `key*` and
    * `typed` methods when the program has events of its own.
    */
   public class GUI {
@@ -147,7 +147,7 @@ package cherry.gui {
     private var unclipped:Rect = new Rect(0, 0, 16777216, 16777216);
     private var dock:Dock = new Dock();
     private var dockOn:Boolean;
-    private var host:Window;
+    private var fillWindow:Boolean;
     private var dockActive:Boolean;
     private var dockArea:Rect = new Rect();
     private var dockCnt:Container = new Container();
@@ -210,32 +210,30 @@ package cherry.gui {
       typedText += text;
     }
 
-    /** Reads the mouse and the keyboard of a window; call it once per frame, before `begin`. */
-    public function poll(window:Window):void {
-      var pointer:Mouse = window.mouse;
-      var board:Keyboard = window.keyboard;
-      var x:Number = pointer.x;
-      var y:Number = pointer.y;
+    /** Reads the mouse and the keyboard; call it once per frame, before `begin`. */
+    public function poll():void {
+      var x:Number = Mouse.x;
+      var y:Number = Mouse.y;
       var b:int = 0;
       var i:int = 0;
       while (i < 3) {
         var mask:int = 1 << i;
-        var held:Boolean = pointer.isDown(i);
+        var held:Boolean = Mouse.isDown(i);
         if (held && (buttons & mask) == 0) { mouseDown(x, y, mask); }
         else if (!held && (buttons & mask) != 0) { mouseUp(x, y, mask); }
         i += 1;
       }
       mouseMove(x, y);
-      scroll(-pointer.wheelX * 30, -pointer.wheelY * 30);
-      pollKey(board, Keyboard.SHIFT, KEY_SHIFT);
-      pollKey(board, Keyboard.CONTROL, KEY_CTRL);
-      pollKey(board, Keyboard.ALT, KEY_ALT);
-      pollKey(board, Keyboard.BACKSPACE, KEY_BACKSPACE);
-      pollKey(board, Keyboard.ENTER, KEY_RETURN);
-      var shift:Boolean = board.isDown(Keyboard.SHIFT);
+      scroll(-Mouse.wheelX * 30, -Mouse.wheelY * 30);
+      pollKey(Keyboard.SHIFT, KEY_SHIFT);
+      pollKey(Keyboard.CONTROL, KEY_CTRL);
+      pollKey(Keyboard.ALT, KEY_ALT);
+      pollKey(Keyboard.BACKSPACE, KEY_BACKSPACE);
+      pollKey(Keyboard.ENTER, KEY_RETURN);
+      var shift:Boolean = Keyboard.isDown(Keyboard.SHIFT);
       var code:int = 32;
       while (code < 127) {
-        var now:Boolean = board.isDown(code);
+        var now:Boolean = Keyboard.isDown(code);
         var was:Boolean = down[code] == true;
         if (now && !was) {
           var ch:String = printable(code, shift);
@@ -257,9 +255,9 @@ package cherry.gui {
       nextHoverRoot = null;
       deltaX = mouseX - lastMouseX;
       deltaY = mouseY - lastMouseY;
-      if (dockOn && host != null) {
+      if (dockOn && fillWindow) {
         var m:Number = dockMargin;
-        dockspace(m, m, host.width() - m * 2, host.height() - m * 2);
+        dockspace(m, m, Window.width() - m * 2, Window.height() - m * 2);
       }
     }
 
@@ -816,23 +814,23 @@ package cherry.gui {
      * Turns docking on. With a `window`, the dockspace is that window's whole area (less `dockMargin`) and follows its size, and nothing
      * else has to be called; without one, call `dockspace` every frame.
      */
-    public function enableDocking(window:Window = null):void {
+    public function enableDocking(fill:Boolean = false):void {
       dockOn = true;
-      host = window;
+      fillWindow = fill;
       dockRoot();
     }
 
     /** Turns docking off: windows are free, and docked ones keep the place they have. */
     public function disableDocking():void {
       dockOn = false;
-      host = null;
+      fillWindow = false;
     }
 
     /** True while docking is on. */
     public function get docking():Boolean { return dockOn; }
 
     /**
-     * The area where windows dock, (x, y, w, h) in the window of the program, for when `enableDocking` was not given a window. Call it every
+     * The area where windows dock, (x, y, w, h) in the window of the program, for when `enableDocking` was not told to fill the window. Call it every
      * frame, after `begin` and before the windows; it draws the tabs and the splitters, and while a window is dragged it shows where the
      * window would go.
      */
@@ -923,8 +921,8 @@ package cherry.gui {
       return new Rect(r.x, r.y, r.width, r.height);
     }
 
-    private function pollKey(board:Keyboard, code:int, flag:int):void {
-      var now:Boolean = board.isDown(code);
+    private function pollKey(code:int, flag:int):void {
+      var now:Boolean = Keyboard.isDown(code);
       var was:Boolean = (keys & flag) != 0;
       if (now && !was) { keyDown(flag); }
       else if (!now && was) { keyUp(flag); }
