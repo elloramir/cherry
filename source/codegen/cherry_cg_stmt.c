@@ -493,14 +493,20 @@ static int cg_stmt(Codegen *cg, Node *n) {
       return 0;
     }
     case NODE_BREAK: {
-      int t = cg_find_jump(cg->brk, cg->brk_name, cg->nbrk, n->as.jump.label);
-      if (t >= 0) { cg_br(cg, t); }
+      int t = cg_find_jump(cg->brk_name, cg->nbrk, n->as.jump.label);
+      if (t >= 0) {
+        cg_emit_finally_from(cg, cg->brk_finally[t]);
+        cg_br(cg, cg->brk[t]);
+      }
       else { cg_error(cg, n, n->as.jump.label.size ? "unknown label in break" : "break outside loop"); }
       return 0;
     }
     case NODE_CONTINUE: {
-      int t = cg_find_jump(cg->cont, cg->cont_name, cg->ncont, n->as.jump.label);
-      if (t >= 0) { cg_br(cg, t); }
+      int t = cg_find_jump(cg->cont_name, cg->ncont, n->as.jump.label);
+      if (t >= 0) {
+        cg_emit_finally_from(cg, cg->cont_finally[t]);
+        cg_br(cg, cg->cont[t]);
+      }
       else { cg_error(cg, n, n->as.jump.label.size ? "unknown label in continue" : "continue outside loop"); }
       return 0;
     }

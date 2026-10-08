@@ -38,7 +38,7 @@ static int cg_overridden(Codegen *cg, Method *m) {
 }
 
 static void cg_accessor_vcall(Codegen *cg, Method *m, int recv_local) {
-  unsigned char params[16];
+  unsigned char params[WASM_PARAMS_MAX];
   int np = 1, i, ti;
   int has_result = 0;
   unsigned char result = 0;
@@ -613,19 +613,43 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
           int nfi = cg_func_index(cg, ot, GetStr("__setNum"));
           if (nm && nfi >= 0) { sm = nm; fi = nfi; }
         }
-        if (ot && (ot->kind == TYPE_ANY || (fi < 0 && ot->kind == TYPE_CLASS && ot->info && ot->info->dynamic)) && !compound) {
+        if (ot && (ot->kind == TYPE_ANY || (fi < 0 && ot->kind == TYPE_CLASS && ot->info && ot->info->dynamic))) {
           int di = cg_func_index(cg, NULL, GetStr("__dynSet"));
           Type *it = (Type*) target->as.index.index->stype;
           Type *vt = (Type*) n->as.assign.value->stype;
           int vl = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          /* a compound write reads the value first, as a property by name does, and works it out as a Number or as text */
+          Type *eff = (vt && vt->kind == TYPE_STRING && bop == TOK_ADD) ? &t_string : &t_number;
+          unsigned char rw = compound ? wasm_type_of(eff) : WASM_I32;
+          int res = wasm_add_local(cg->cur, rw) + cg->nparams;
+          int recv = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
+          int key = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
           cg_expr(cg, target->as.index.obj);
+          cg_set(cg, recv);
           cg_expr(cg, target->as.index.index);
           if (it && it->kind != TYPE_ANY) { cg_coerce_to(cg, it, &t_any); }
-          cg_expr(cg, n->as.assign.value);
-          if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
+          cg_set(cg, key);
+          cg_get(cg, recv);
+          cg_get(cg, key);
+          if (compound) {
+            cg_get(cg, recv);
+            cg_get(cg, key);
+            cg_call(cg, cg_func_index(cg, NULL, GetStr("__dynGet")));
+            cg_note(cg, &t_any);
+            cg_exc_check(cg);
+            cg_coerce_to(cg, &t_any, eff);
+            wt = cg_expr(cg, n->as.assign.value);
+            cg_combine(cg, eff, vt, bop, wt, 1);
+            cg_tee(cg, res);
+            cg_coerce_to(cg, eff, &t_any);
+          } else {
+            cg_expr(cg, n->as.assign.value);
+            if (vt && vt->kind != TYPE_ANY) { cg_coerce_to(cg, vt, &t_any); }
+          }
           cg_tee(cg, vl);
           cg_call(cg, di);
           cg_exc_check(cg);
+          if (compound) { cg_get(cg, res); return rw; }
           cg_get(cg, vl);
           return WASM_I32;
         }
@@ -977,7 +1001,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       cg->no_wrap = cg->safe_upd == n;
       wt = cg_expr(cg, &asg);
       cg->no_wrap = 0;
-      if (n->as.unary.operand->stype && ((Type*) n->as.unary.operand->stype)->kind == TYPE_ANY) {
+      if (n->as.unary.operand->stype && ((Type*) n->as.unary.operand->stype)->kind == TYPE_ANY && wt == WASM_I32) {
         cg_call(cg, cg->import_unbox_f64);
         wt = WASM_F64;
       }
@@ -999,7 +1023,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       tw = wasm_type_of(rt);
       bw = cg_expr(cg, n->as.cond.cond);
       cg_coerce_cond(cg, bw, n->as.cond.cond);
-      cg->labels[cg->nlabels++] = 0;
+      cg->nlabels++;
       cg_op(cg, 0x04);
       cg_op(cg, tw);
       bw = cg_expr(cg, n->as.cond.then_);
@@ -1025,7 +1049,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
       cg_tee(cg, tmp);
       if (res->kind == TYPE_ANY) { cg_call(cg, cg->import_truthy); }
       else if (rw == WASM_F64) { cg_f64(cg, 0.0); cg_op(cg, 0x62); }
-      cg->labels[cg->nlabels++] = 0;
+      cg->nlabels++;
       cg_op(cg, 0x04);
       cg_op(cg, rw);
       if (n->as.binary.op == TOK_LAND) {
@@ -1160,7 +1184,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
             /* String(s) of a null string is "null" */
             cg_tee(cg, SCR(cg, vtmp, WASM_I32));
             cg_op(cg, 0x45);
-            cg->labels[cg->nlabels++] = 0;
+            cg->nlabels++;
             cg_op(cg, 0x04);
             cg_op(cg, WASM_I32);
             cg_i32(cg, cg_string(cg, GetStr("null")));

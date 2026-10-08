@@ -29,7 +29,16 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
     case NODE_NULL:   return &t_null;
     case NODE_ARRAY: {
       Type *at = n->as.array.vtype.size ? type_ref(s, n->as.array.vtype) : type_ref(s, GetStr("Array"));
-      for (i = 0; i < n->as.array.items.count; i++) { sema_expr(s, n->as.array.items.items[i]); }
+      {
+        /* the elements of a typed vector are held to its type, as the write of one is */
+        Method *get = n->as.array.vtype.size ? class_find_method(at, GetStr("__get")) : NULL;
+        for (i = 0; i < n->as.array.items.count; i++) {
+          Type *it = sema_expr(s, n->as.array.items.items[i]);
+          if (get && get->type && !types_compat(get->type, it)) {
+            sema_error(s, n->as.array.items.items[i], "cannot assign '%s' to '%s'", it->name.c_str, get->type->name.c_str);
+          }
+        }
+      }
       return at;
     }
     case NODE_OBJECT: {

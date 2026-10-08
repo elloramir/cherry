@@ -326,7 +326,7 @@ static void cg_arg_value(Codegen *cg, Node *p, int i) {
     cg_get(cg, 1);
     cg_i32(cg, i);
     cg_op(cg, 0x4A);
-    cg->labels[cg->nlabels++] = 0;
+    cg->nlabels++;
     cg_op(cg, 0x04);
     cg_op(cg, wt);
     cg_get(cg, 2 + i);

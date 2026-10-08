@@ -321,7 +321,7 @@ static int cg_try_inline_stack(Codegen *cg, int fi) {
 }
 
 static unsigned char cg_dyn_call(Codegen *cg, Node *obj, NodeList *args, Method *m) {
-  unsigned char params[16];
+  unsigned char params[WASM_PARAMS_MAX];
   int np;
   int ti;
   int has_result = 0;

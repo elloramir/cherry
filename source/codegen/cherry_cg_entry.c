@@ -44,7 +44,7 @@ static void cg_release_value(Codegen *cg, Type *t) {
 }
 
 static int cg_declare(Codegen *cg, Node *fn, Type *owner, const char *export_name) {
-  unsigned char params[16];
+  unsigned char params[WASM_PARAMS_MAX];
   int nparams;
   int has_result = 0;
   unsigned char result = 0;
@@ -136,7 +136,7 @@ static void cg_begin_function(Codegen *cg, int wasm_index, int nparams) {
 }
 
 static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
-  unsigned char params[16];
+  unsigned char params[WASM_PARAMS_MAX];
   int nparams;
   int has_result = 0;
   unsigned char result = 0;
@@ -241,13 +241,13 @@ static const char* cg_export_name(Codegen *cg, String name) {
 }
 
 static int cg_native(Codegen *cg, Node *fn, Type *owner) {
-  unsigned char params[16];
+  unsigned char params[WASM_PARAMS_MAX];
   int nparams = 0;
   int has_result = 0;
   unsigned char result = 0;
   int i, ti;
   if (owner && !(fn->as.function.flags & MOD_STATIC)) { params[nparams++] = cg_this_wtype(owner); }
-  for (i = 0; i < fn->as.function.params.count && nparams < 16; i++) {
+  for (i = 0; i < fn->as.function.params.count && nparams < WASM_PARAMS_MAX; i++) {
     params[nparams++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
   }
   if (fn->as.function.rettype.size &&

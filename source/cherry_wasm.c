@@ -96,8 +96,11 @@ static void wasm_buf_free(WasmBuf *b) {
   b->cap = 0;
 }
 
+/* A function takes at most this many wasm parameters, the receiver included; the semantic analysis refuses more. */
+#define WASM_PARAMS_MAX 64
+
 typedef struct WasmType {
-  unsigned char params[16];
+  unsigned char params[WASM_PARAMS_MAX];
   int nparams;
   unsigned char result;
   int has_result;
@@ -113,8 +116,9 @@ typedef struct WasmFunc {
   int type_idx;
   const char *export_name;
   const char *dbg_name;
-  unsigned char locals[2048];
+  unsigned char *locals;
   int nlocals;
+  int clocals;
   WasmBuf code;
 } WasmFunc;
 
@@ -158,7 +162,7 @@ static int wasm_add_type(Wasm *w, const unsigned char *params, int nparams,
   Grow(w->types, w->ntypes, w->ctypes, 8);
   t = &w->types[w->ntypes];
   memset(t, 0, sizeof(*t));
-  if (nparams > 16) { nparams = 16; }
+  if (nparams > WASM_PARAMS_MAX) { nparams = WASM_PARAMS_MAX; }
   if (nparams) { memcpy(t->params, params, (size_t) nparams); }
   t->nparams = nparams;
   t->result = result;
@@ -187,6 +191,11 @@ static int wasm_add_func(Wasm *w, int type_idx, const char *export_name) {
 }
 
 static int wasm_add_local(WasmFunc *f, unsigned char type) {
+  if (f->nlocals == f->clocals) {
+    f->clocals = f->clocals ? f->clocals * 2 : 64;
+    f->locals = realloc(f->locals, (size_t) f->clocals);
+    if (!f->locals) { fprintf(stderr, "out of memory\n"); exit(1); }
+  }
   f->locals[f->nlocals++] = type;
   return f->nlocals - 1;
 }

@@ -191,13 +191,14 @@ typedef struct Codegen {
   int cur_is_main;
   int cur_is_closure;
   unsigned char cur_ret_wtype;
-  int labels[256];
   int nlabels;
   int brk[64];
   String brk_name[64];
+  int brk_finally[64];
   int nbrk;
   int cont[64];
   String cont_name[64];
+  int cont_finally[64];
   int ncont;
   String pending_label;
   int data_next;

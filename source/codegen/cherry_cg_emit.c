@@ -79,7 +79,7 @@ static int cg_fn_sig(Node *fn, unsigned char recv, unsigned char *params, int *h
   int np = 0;
   int i;
   if (recv) { params[np++] = recv; }
-  for (i = 0; i < fn->as.function.params.count && np < 16; i++) {
+  for (i = 0; i < fn->as.function.params.count && np < WASM_PARAMS_MAX; i++) {
     params[np++] = wasm_type_from_name(fn->as.function.params.items[i]->as.param.type);
   }
   *has_result = 0;
@@ -380,29 +380,33 @@ static void cg_op(Codegen *cg, unsigned char op) {
   wasm_buf_u8(&cg->cur->code, op);
 }
 
+/* A target remembers how many finally blocks were open where it was made: a jump to it runs the ones opened since. */
 static void cg_push_brk(Codegen *cg, int idx) {
   cg->brk_name[cg->nbrk] = cg->pending_label;
+  cg->brk_finally[cg->nbrk] = cg->nfinally;
   cg->brk[cg->nbrk++] = idx;
 }
 
 static void cg_push_cont(Codegen *cg, int idx) {
   cg->cont_name[cg->ncont] = cg->pending_label;
+  cg->cont_finally[cg->ncont] = cg->nfinally;
   cg->cont[cg->ncont++] = idx;
   cg->pending_label.size = 0;
   cg->pending_label.c_str = NULL;
 }
 
-static int cg_find_jump(int *targets, String *names, int n, String label) {
+/* The place of the target in its stack (the innermost one without a label), or -1. */
+static int cg_find_jump(String *names, int n, String label) {
   int i;
-  if (label.size == 0) { return n > 0 ? targets[n - 1] : -1; }
+  if (label.size == 0) { return n - 1; }
   for (i = n - 1; i >= 0; i--) {
-    if (string_equal(names[i], label)) { return targets[i]; }
+    if (string_equal(names[i], label)) { return i; }
   }
   return -1;
 }
 
 static void cg_block_begin(Codegen *cg, int is_loop) {
-  cg->labels[cg->nlabels++] = is_loop ? 1 : 0;
+  cg->nlabels++;
   cg_op(cg, is_loop ? 0x03 : 0x02);
   cg_op(cg, 0x40);
 }
@@ -413,7 +417,7 @@ static void cg_block_end(Codegen *cg) {
 }
 
 static void cg_if_begin(Codegen *cg) {
-  cg->labels[cg->nlabels++] = 0;
+  cg->nlabels++;
   cg_op(cg, 0x04);
   cg_op(cg, 0x40);
 }
@@ -600,7 +604,7 @@ static void cg_coerce_cond(Codegen *cg, unsigned char wt, Node *e) {
     /* a string is true when it is not null and not empty */
     cg_tee(cg, SCR(cg, vtmp, WASM_I32));
     cg_op(cg, 0x45);
-    cg->labels[cg->nlabels++] = 0;
+    cg->nlabels++;
     cg_op(cg, 0x04);
     cg_op(cg, WASM_I32);
     cg_i32(cg, 0);

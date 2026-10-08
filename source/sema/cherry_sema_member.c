@@ -141,6 +141,9 @@ static void sema_function_run(Sema *s, Node *n) {
   }
   scope_push(s, 1);
   hoist_vars(s, n->as.function.body);
+  if (!n->is_closure && n->as.function.params.count > 60) {
+    sema_error(s, n, "a function takes at most 60 parameters");
+  }
   for (i = 0; i < n->as.function.params.count; i++) {
     Node *p = n->as.function.params.items[i];
     int j;
