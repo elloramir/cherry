@@ -79,21 +79,37 @@ static void format_number(char *buf, size_t size, double v) {
   if (v < -1.7976931348623157e308) { snprintf(buf, size, "-Infinity"); return; }
   if (v == 0) { snprintf(buf, size, "0"); return; }
   if (v == floor(v) && fabs(v) < 1e15) { snprintf(buf, size, "%lld", (long long) v); return; }
-  for (prec = 15; prec <= 17; prec++) {
-    snprintf(buf, size, "%.*g", prec, v);
+  for (prec = 1; prec <= 17; prec++) {
+    snprintf(buf, size, "%.*e", prec - 1, v);
     if (strtod(buf, NULL) == v) { break; }
   }
   {
-    /* 1e-07 -> 1e-7, as ActionScript prints it */
-    char *e = strchr(buf, 'e');
-    if (e && e[1] == '-' && e[2] == '0') { memmove(e + 2, e + 3, strlen(e + 3) + 1); }
-  }
-  if (strchr(buf, 'e') && fabs(v) < 1e21 && fabs(v) >= 1e-6) {
-    snprintf(buf, size, "%.*f", fabs(v) >= 1 ? 0 : 20, v);
-    if (fabs(v) < 1) {
-      char *end = buf + strlen(buf);
-      while (end > buf + 1 && end[-1] == '0') { *--end = '\0'; }
+    /* the digits and the exponent of the shortest form, laid out as ActionScript does: positional from 1e-6 up to 1e21 */
+    char digits[24], *src = buf, *e = strchr(buf, 'e');
+    int count = 0, exponent = atoi(e + 1), n, i, negative = v < 0;
+    for (; src < e; src++) { if (*src >= '0' && *src <= '9') { digits[count++] = *src; } }
+    while (count > 1 && digits[count - 1] == '0') { count--; }
+    digits[count] = '\0';
+    n = exponent + 1;
+    i = 0;
+    if (negative) { buf[i++] = '-'; }
+    if (n > 21 || n < -5) {
+      buf[i++] = digits[0];
+      if (count > 1) { buf[i++] = '.'; memcpy(buf + i, digits + 1, (size_t) count - 1); i += count - 1; }
+      i += snprintf(buf + i, size - (size_t) i, "e%c%d", exponent < 0 ? '-' : '+', exponent < 0 ? -exponent : exponent);
+    } else if (n <= 0) {
+      buf[i++] = '0'; buf[i++] = '.';
+      while (n++ < 0) { buf[i++] = '0'; }
+      memcpy(buf + i, digits, (size_t) count); i += count;
+    } else if (n >= count) {
+      memcpy(buf + i, digits, (size_t) count); i += count;
+      while (count++ < n) { buf[i++] = '0'; }
+    } else {
+      memcpy(buf + i, digits, (size_t) n); i += n;
+      buf[i++] = '.';
+      memcpy(buf + i, digits + n, (size_t) count - (size_t) n); i += count - n;
     }
+    buf[i] = '\0';
   }
 }
 

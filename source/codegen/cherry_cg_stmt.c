@@ -141,12 +141,14 @@ static int cg_stmt(Codegen *cg, Node *n) {
     }
     case NODE_DO: {
       unsigned char ct;
-      int bidx, lidx, base;
+      int bidx, lidx, cidx, base;
       cg_block_begin(cg, 0); bidx = cg->nlabels - 1;
       cg_block_begin(cg, 1); lidx = cg->nlabels - 1;
+      cg_block_begin(cg, 0); cidx = cg->nlabels - 1;
       cg_push_brk(cg, bidx);
-      cg_push_cont(cg, lidx);
+      cg_push_cont(cg, cidx);
       cg_stmt(cg, n->as.do_.body);
+      cg_block_end(cg);
       base = cg->ntmp;
       ct = cg_expr(cg, n->as.do_.cond);
       cg_coerce_cond(cg, ct, n->as.do_.cond);

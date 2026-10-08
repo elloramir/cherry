@@ -29,7 +29,7 @@ typedef struct { const char *native; const char *fn; const char *args; char ret;
 enum {
   HOOK_ALLOC, HOOK_RETAIN, HOOK_RELEASE, HOOK_FREE, HOOK_BOX_F64, HOOK_BOX_REF, HOOK_UNBOX_F64,
   HOOK_UNBOX_REF, HOOK_BOX_TAG, HOOK_TRUTHY, HOOK_VALUE_EQUAL, HOOK_VALUE_HASH, HOOK_STR_OF_BOX,
-  HOOK_NUMSTR, HOOK_HEAP_FREE, HOOK_ANY_TO_NUMBER, HOOK_LOOSE_EQ, HOOK_STRICT_EQ, HOOK_COUNT
+  HOOK_NUMSTR, HOOK_HEAP_FREE, HOOK_ANY_TO_NUMBER, HOOK_LOOSE_EQ, HOOK_STRICT_EQ, HOOK_FMOD, HOOK_COUNT
 };
 static const HookDef hook_defs[HOOK_COUNT] = {
   { NULL, "__gcAlloc", "i", 'i', 0 },
@@ -49,7 +49,8 @@ static const HookDef hook_defs[HOOK_COUNT] = {
   { NULL, "__heapFree", "i", 'v' },
   { NULL, "__anyToNumber", "i", 'F' },
   { NULL, "__looseEquals", "ii", 'b' },
-  { NULL, "__strictEquals", "ii", 'b' }
+  { NULL, "__strictEquals", "ii", 'b' },
+  { NULL, "__numMod", "FF", 'F' }
 };
 
 static int cg_hook_id(String name) {
@@ -307,6 +308,7 @@ static void cg_hook_plain(Codegen *cg, int id) {
   const HookDef *h = &hook_defs[id];
   if (id == HOOK_RETAIN) { cg_inline_retain(cg); return; }
   if (id == HOOK_RELEASE) { cg_inline_release(cg); return; }
+  if (id == HOOK_FMOD) { cg_call(cg, cg_func_index(cg, NULL, string_from_cstr(h->fn))); return; }
   if (h->args[1]) {
     int tb = wasm_add_local(cg->cur, WASM_I32) + cg->nparams;
     cg_set(cg, tb);
@@ -330,6 +332,11 @@ static void cg_hook_plain(Codegen *cg, int id) {
     cg_call(cg, cg_func_index(cg, NULL, string_from_cstr(h->fn)));
   }
   if (h->ret == 'i') { cg_toint32(cg); }
+}
+
+/* Number % Number, exact like the C fmod (Heap.as); stack: a b -> result. */
+static void cg_fmod(Codegen *cg) {
+  cg_hook_plain(cg, HOOK_FMOD);
 }
 
 static void cg_call(Codegen *cg, int func_index) {

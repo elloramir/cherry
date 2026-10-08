@@ -349,6 +349,23 @@ package {
     return 0 / 0;
   }
 
+  /** a % b for Numbers with the sign of a: exact, because every subtraction takes away a power-of-two multiple of b that is no larger than what is left. */
+  internal function __numMod(a:Number, b:Number):Number {
+    if (a != a || b != b || a == 1 / 0 || a == -1 / 0 || b == 0) { return 0 / 0; }
+    if (b == 1 / 0 || b == -1 / 0) { return a; }
+    var r:Number = a < 0 ? -a : a;
+    var m:Number = b < 0 ? -b : b;
+    if (r < m) { return a; }
+    var s:Number = m;
+    while (s + s <= r) { s += s; }
+    while (true) {
+      if (r >= s) { r -= s; }
+      if (s == m) { break; }
+      s /= 2;
+    }
+    return a < 0 ? -r : r;
+  }
+
   /** a == b for two untyped values: same kinds compare by value, text and numbers compare as numbers. */
   internal function __looseEquals(a:int, b:int):Boolean {
     if (a == b) { return true; }

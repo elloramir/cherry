@@ -631,6 +631,23 @@ static void cg_convert(Codegen *cg, unsigned char from, unsigned char to) {
 /* f64 -> i32 with ToInt32 semantics: truncate, wrap modulo 2^32, NaN -> 0. */
 static void cg_toint32(Codegen *cg) {
   if (cg_drop_cvt(cg)) { return; }
+  /* the saturating i64 truncation is exact up to 2^63: past that, take the remainder by 2^32 first (infinity becomes NaN, then 0) */
+  cg_tee(cg, SCR(cg, fmod_a, WASM_F64));
+  cg_op(cg, 0x99);
+  cg_f64(cg, 9223372036854775808.0);
+  cg_op(cg, 0x66);
+  cg_if_begin(cg);
+  cg_get(cg, SCR(cg, fmod_a, WASM_F64));
+  cg_get(cg, SCR(cg, fmod_a, WASM_F64));
+  cg_f64(cg, 4294967296.0);
+  cg_op(cg, 0xA3);
+  cg_op(cg, 0x9D);
+  cg_f64(cg, 4294967296.0);
+  cg_op(cg, 0xA2);
+  cg_op(cg, 0xA1);
+  cg_set(cg, SCR(cg, fmod_a, WASM_F64));
+  cg_block_end(cg);
+  cg_get(cg, SCR(cg, fmod_a, WASM_F64));
   cg_op(cg, 0xFC);
   cg_op(cg, 0x06);
   cg_op(cg, 0xA7);
@@ -654,19 +671,7 @@ static void cg_wrap_int(Codegen *cg, int is_uint) {
   cg_cvt_i32(cg, is_uint);
 }
 
-/* Number % Number as a - b * trunc(a / b); stack: a b -> result. */
-static void cg_fmod(Codegen *cg) {
-  cg_set(cg, SCR(cg, fmod_b, WASM_F64));
-  cg_set(cg, SCR(cg, fmod_a, WASM_F64));
-  cg_get(cg, SCR(cg, fmod_a, WASM_F64));
-  cg_get(cg, SCR(cg, fmod_a, WASM_F64));
-  cg_get(cg, SCR(cg, fmod_b, WASM_F64));
-  cg_op(cg, 0xA3);
-  cg_op(cg, 0x9D);
-  cg_get(cg, SCR(cg, fmod_b, WASM_F64));
-  cg_op(cg, 0xA2);
-  cg_op(cg, 0xA1);
-}
+static void cg_fmod(Codegen *cg);
 
 static int cg_is_bitop(TokenType op) {
   return op == TOK_AND || op == TOK_OR || op == TOK_XOR ||

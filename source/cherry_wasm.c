@@ -53,6 +53,7 @@ static void wasm_buf_u8(WasmBuf *b, unsigned char v) {
 }
 
 static void wasm_buf_bytes(WasmBuf *b, const void *data, size_t n) {
+  if (!n) { return; }
   wasm_buf_grow(b, n);
   memcpy(b->p + b->len, data, n);
   b->len += n;
