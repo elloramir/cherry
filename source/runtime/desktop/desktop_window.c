@@ -57,22 +57,25 @@ typedef struct {
 } Win;
 
 static Win W;
-static IM3Function window_callback;
+static IM3Function dispatch_function;
 
 /* From desktop_opengl.c, which comes after this file because its natives look at the window. */
-static const char* gl_load(void);
+static const char* load_gl(void);
 
 /* The natives that need the window to be open say so, in the program's terms. */
 #define REQUIRE_WINDOW() do { if (!W.used) { m3ApiTrap("the window is not open yet"); } } while (0)
 
+/* What asks sokol_app for something needs its window, which exists from the init event on. */
+#define REQUIRE_READY() do { if (!W.ready) { m3ApiTrap("the window is not ready: use it from the init event on"); } } while (0)
+
 /* Calls the callback of the program. The program says it ended with an exception (which it printed) by returning 1; the window
 ** closes then, and the program ends with a failure. */
-static void window_call(int callback) {
+static void call_callback(int callback) {
   M3Result result;
   uint32_t status = 0;
-  if (!window_callback || !W.used || W.failed) { return; }
-  result = m3_CallV(window_callback, (uint32_t) callback);
-  if (!result) { result = m3_GetResultsV(window_callback, &status); }
+  if (!dispatch_function || !W.used || W.failed) { return; }
+  result = m3_CallV(dispatch_function, (uint32_t) callback);
+  if (!result) { result = m3_GetResultsV(dispatch_function, &status); }
   if (result || status) {
     if (result) { fprintf(stderr, "window callback: %s\n", result); }
     W.failed = 1;
@@ -81,7 +84,7 @@ static void window_call(int callback) {
 }
 
 /* sokol key codes (GLFW layout) -> AS3 Keyboard codes. */
-static int window_key(int k) {
+static int map_key(int k) {
   if (k >= 32 && k <= 96) { return k; }
   if (k >= 290 && k <= 301) { return 112 + (k - 290); }
   if (k >= 320 && k <= 329) { return 96 + (k - 320); }
@@ -102,15 +105,15 @@ static int window_key(int k) {
   }
 }
 
-static void window_event(const sapp_event *e) {
+static void handle_event(const sapp_event *e) {
   switch (e->type) {
     case SAPP_EVENTTYPE_KEY_DOWN:
-      W.keys[window_key(e->key_code) & 511] = 1;
-      if (!e->key_repeat) { W.keys_pressed[window_key(e->key_code) & 511] = 1; }
+      W.keys[map_key(e->key_code) & 511] = 1;
+      if (!e->key_repeat) { W.keys_pressed[map_key(e->key_code) & 511] = 1; }
       break;
     case SAPP_EVENTTYPE_KEY_UP:
-      W.keys[window_key(e->key_code) & 511] = 0;
-      W.keys_released[window_key(e->key_code) & 511] = 1;
+      W.keys[map_key(e->key_code) & 511] = 0;
+      W.keys_released[map_key(e->key_code) & 511] = 1;
       break;
     case SAPP_EVENTTYPE_MOUSE_DOWN:
       W.mouse[e->mouse_button & 7] = 1;
@@ -139,10 +142,10 @@ static void window_event(const sapp_event *e) {
       break;
   }
   W.events++;
-  window_call(CALLBACK_EVENT);
+  call_callback(CALLBACK_EVENT);
   switch (e->type) {
     case SAPP_EVENTTYPE_RESIZED:
-      window_call(CALLBACK_RESIZE);
+      call_callback(CALLBACK_RESIZE);
       break;
     case SAPP_EVENTTYPE_FOCUSED:
     case SAPP_EVENTTYPE_UNFOCUSED:
@@ -150,15 +153,15 @@ static void window_event(const sapp_event *e) {
     case SAPP_EVENTTYPE_RESTORED:
       W.focused = e->type == SAPP_EVENTTYPE_FOCUSED ? 1 : e->type == SAPP_EVENTTYPE_UNFOCUSED ? 0 : W.focused;
       W.minimized = e->type == SAPP_EVENTTYPE_ICONIFIED ? 1 : e->type == SAPP_EVENTTYPE_RESTORED ? 0 : W.minimized;
-      window_call(CALLBACK_FOCUS);
+      call_callback(CALLBACK_FOCUS);
       break;
     case SAPP_EVENTTYPE_QUIT_REQUESTED:
       W.cancel_close = 0;
-      window_call(CALLBACK_CLOSE_REQUEST);
+      call_callback(CALLBACK_CLOSE_REQUEST);
       if (W.cancel_close && !W.failed) { sapp_cancel_quit(); }
       break;
     case SAPP_EVENTTYPE_FILES_DROPPED:
-      window_call(CALLBACK_DROP);
+      call_callback(CALLBACK_DROP);
       break;
     default:
       break;
@@ -167,7 +170,7 @@ static void window_event(const sapp_event *e) {
 
 /* With a target of frames a second, what is left of the time of a frame is slept: the sleep stops a little short and the rest is waited
 ** for, because the sleep of the system can run long. */
-static void window_pace(double start) {
+static void pace_frame(double start) {
   double period, left;
   if (W.target_fps <= 0) { return; }
   period = 1000.0 / W.target_fps;
@@ -183,12 +186,12 @@ static void window_pace(double start) {
   }
 }
 
-static void window_frame(void) {
+static void run_frame(void) {
   double start = perf_now();
   if (!W.ready || W.failed) { return; }
   W.delta = W.frame_start > 0 ? (start - W.frame_start) / 1000.0 : 0.0;
   W.frame_start = start;
-  window_call(CALLBACK_FRAME);
+  call_callback(CALLBACK_FRAME);
   W.wx = 0;
   W.wy = 0;
   W.mdx = 0;
@@ -208,12 +211,12 @@ static void window_frame(void) {
     W.fps_since = start;
     W.fps_frames = 0;
   }
-  window_pace(start);
+  pace_frame(start);
   W.frame_end = perf_now();
 }
 
-static void window_init(void) {
-  const char *missing = gl_load();
+static void init_window(void) {
+  const char *missing = load_gl();
   if (missing) {
     fprintf(stderr, "the graphics driver does not have %s\n", missing);
     W.failed = 1;
@@ -221,23 +224,25 @@ static void window_init(void) {
     return;
   }
   W.ready = 1;
+  eglSwapInterval((EGLDisplay) sapp_egl_get_display(), W.vsync);
   W.started = perf_now();
   W.fps_since = W.started;
   W.focused = 1;
-  window_call(CALLBACK_INIT);
+  call_callback(CALLBACK_INIT);
 }
 
-static void window_cleanup(void) {
-  window_call(CALLBACK_CLOSE);
+static void cleanup_window(void) {
+  call_callback(CALLBACK_CLOSE);
 }
 
-NATIVE(win_open) {
+NATIVE(window_open) {
   m3ApiGetArg(uint32_t, title);
   m3ApiGetArg(double, w);
   m3ApiGetArg(double, h);
   ENTER();
   memset(&W, 0, sizeof W);
   W.used = 1;
+  W.vsync = 1;
   W.width = w > 0 ? (int) w : 960;
   W.height = h > 0 ? (int) h : 540;
   snprintf(W.title, sizeof W.title, "cherry");
@@ -245,34 +250,34 @@ NATIVE(win_open) {
   m3ApiSuccess();
 }
 
-NATIVE(win_ready) {
+NATIVE(window_ready) {
   m3ApiReturnType(uint32_t);
   ENTER();
   m3ApiReturn(W.ready ? 1u : 0u);
 }
 
-NATIVE(win_close) {
+NATIVE(window_close) {
   ENTER();
   REQUIRE_WINDOW();
   sapp_request_quit();
   m3ApiSuccess();
 }
 
-NATIVE(win_width) {
+NATIVE(window_width) {
   m3ApiReturnType(double);
   ENTER();
   REQUIRE_WINDOW();
   m3ApiReturn(sapp_isvalid() ? (double) sapp_width() : (double) W.width);
 }
 
-NATIVE(win_height) {
+NATIVE(window_height) {
   m3ApiReturnType(double);
   ENTER();
   REQUIRE_WINDOW();
   m3ApiReturn(sapp_isvalid() ? (double) sapp_height() : (double) W.height);
 }
 
-NATIVE(win_delta_time) {
+NATIVE(window_deltaTime) {
   m3ApiReturnType(double);
   ENTER();
   REQUIRE_WINDOW();
@@ -280,7 +285,7 @@ NATIVE(win_delta_time) {
 }
 
 /* What the last frame cost: 0 the callback in ms (the program and the drawing), 1 the ms before it began (the swap, the wait for the display and the events), 2 events handled, 3 frames so far. */
-NATIVE(win_stat) {
+NATIVE(window_stat) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, which);
   ENTER();
@@ -294,7 +299,7 @@ NATIVE(win_stat) {
 
 /* Windows and the system around them. A text is copied to `buf` (room for `cap` bytes, NUL included) and its length returned; with no
 ** room (`cap` 0) the length alone is returned, to know how much room to make. */
-static double win_text(const char *text, uint32_t buf, double cap) {
+static double copy_text(const char *text, uint32_t buf, double cap) {
   size_t n = text ? strlen(text) : 0;
   if (cap < 1 || !buf) { return (double) n; }
   if (buf >= rt.mem_size) { return 0.0; }
@@ -305,82 +310,82 @@ static double win_text(const char *text, uint32_t buf, double cap) {
   return (double) n;
 }
 
-NATIVE(win_title) {
+NATIVE(window_setTitle) {
   m3ApiGetArg(uint32_t, text);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   if (text && text < rt.mem_size && memchr(rt.mem + text, 0, rt.mem_size - text)) { sapp_set_window_title((const char*) (rt.mem + text)); }
   m3ApiSuccess();
 }
 
-NATIVE(win_fullscreen) {
+NATIVE(window_isFullscreen) {
   m3ApiReturnType(uint32_t);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   m3ApiReturn(sapp_is_fullscreen() ? 1u : 0u);
 }
 
-NATIVE(win_toggle_fullscreen) {
+NATIVE(window_toggleFullscreen) {
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   sapp_toggle_fullscreen();
   m3ApiSuccess();
 }
 
-NATIVE(win_focused) {
+NATIVE(window_isFocused) {
   m3ApiReturnType(uint32_t);
   ENTER();
   REQUIRE_WINDOW();
   m3ApiReturn(W.focused ? 1u : 0u);
 }
 
-NATIVE(win_minimized) {
+NATIVE(window_isMinimized) {
   m3ApiReturnType(uint32_t);
   ENTER();
   REQUIRE_WINDOW();
   m3ApiReturn(W.minimized ? 1u : 0u);
 }
 
-NATIVE(win_dpi) {
+NATIVE(window_dpiScale) {
   m3ApiReturnType(double);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   m3ApiReturn((double) sapp_dpi_scale());
 }
 
-NATIVE(win_time) {
+NATIVE(window_time) {
   m3ApiReturnType(double);
   ENTER();
   REQUIRE_WINDOW();
   m3ApiReturn(W.ready ? (perf_now() - W.started) / 1000.0 : 0.0);
 }
 
-NATIVE(win_fps) {
+NATIVE(window_fps) {
   m3ApiReturnType(double);
   ENTER();
   REQUIRE_WINDOW();
   m3ApiReturn(W.fps);
 }
 
-NATIVE(win_clipboard_get) {
+NATIVE(window_getClipboard) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, buf);
   m3ApiGetArg(double, cap);
   ENTER();
-  REQUIRE_WINDOW();
-  m3ApiReturn(win_text(sapp_get_clipboard_string(), (uint32_t) buf, cap));
+  REQUIRE_READY();
+  m3ApiReturn(copy_text(sapp_get_clipboard_string(), (uint32_t) buf, cap));
 }
 
-NATIVE(win_clipboard_set) {
+NATIVE(window_setClipboard) {
   m3ApiGetArg(uint32_t, text);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   if (text && text < rt.mem_size && memchr(rt.mem + text, 0, rt.mem_size - text)) { sapp_set_clipboard_string((const char*) (rt.mem + text)); }
   m3ApiSuccess();
 }
 
 /* The display shows a frame when it is ready for it (on), or as soon as the program is done with it (off). */
-NATIVE(win_vsync_set) {
+NATIVE(window_setVsync) {
   m3ApiGetArg(uint32_t, on);
   ENTER();
   REQUIRE_WINDOW();
@@ -389,14 +394,14 @@ NATIVE(win_vsync_set) {
   m3ApiSuccess();
 }
 
-NATIVE(win_vsync_get) {
+NATIVE(window_isVsync) {
   m3ApiReturnType(uint32_t);
   ENTER();
   REQUIRE_WINDOW();
   m3ApiReturn(W.vsync ? 1u : 0u);
 }
 
-NATIVE(win_target_fps) {
+NATIVE(window_setTargetFps) {
   m3ApiGetArg(double, fps);
   ENTER();
   REQUIRE_WINDOW();
@@ -404,71 +409,71 @@ NATIVE(win_target_fps) {
   m3ApiSuccess();
 }
 
-NATIVE(win_cancel_close) {
+NATIVE(window_cancelClose) {
   ENTER();
   REQUIRE_WINDOW();
   W.cancel_close = 1;
   m3ApiSuccess();
 }
 
-NATIVE(win_dropped_count) {
+NATIVE(window_droppedCount) {
   m3ApiReturnType(double);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   m3ApiReturn((double) sapp_get_num_dropped_files());
 }
 
-NATIVE(win_dropped) {
+NATIVE(window_droppedPath) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, index);
   m3ApiGetArg(double, buf);
   m3ApiGetArg(double, cap);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   if (index < 0 || (int) index >= sapp_get_num_dropped_files()) { m3ApiReturn(0.0); }
-  m3ApiReturn(win_text(sapp_get_dropped_file_path((int) index), (uint32_t) buf, cap));
+  m3ApiReturn(copy_text(sapp_get_dropped_file_path((int) index), (uint32_t) buf, cap));
 }
 
 NATIVE(mouse_show) {
   m3ApiGetArg(uint32_t, on);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   sapp_show_mouse(on ? true : false);
   m3ApiSuccess();
 }
 
-NATIVE(mouse_hidden) {
+NATIVE(mouse_isHidden) {
   m3ApiReturnType(uint32_t);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   m3ApiReturn(sapp_mouse_shown() ? 0u : 1u);
 }
 
 NATIVE(mouse_lock) {
   m3ApiGetArg(uint32_t, on);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   sapp_lock_mouse(on ? true : false);
   m3ApiSuccess();
 }
 
-NATIVE(mouse_locked) {
+NATIVE(mouse_isLocked) {
   m3ApiReturnType(uint32_t);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   m3ApiReturn(sapp_mouse_locked() ? 1u : 0u);
 }
 
-NATIVE(mouse_cursor_set) {
+NATIVE(mouse_setCursor) {
   m3ApiGetArg(double, shape);
   ENTER();
-  REQUIRE_WINDOW();
+  REQUIRE_READY();
   if (shape >= 0 && shape <= SAPP_MOUSECURSOR_NOT_ALLOWED) { sapp_set_mouse_cursor((sapp_mouse_cursor) (int) shape); }
   m3ApiSuccess();
 }
 
 /* The next character typed, as a code point, or 0 when there is none. */
-NATIVE(key_char) {
+NATIVE(keyboard_nextChar) {
   m3ApiReturnType(double);
   uint32_t c = 0;
   ENTER();
@@ -496,83 +501,82 @@ NATIVE(key_char) {
     m3ApiReturn((double) W.FIELD); \
   }
 
-INPUT_FLAG(key_down,       keys,           511)
-INPUT_FLAG(key_pressed,    keys_pressed,   511)
-INPUT_FLAG(key_released,   keys_released,  511)
-INPUT_FLAG(mouse_down,     mouse,          7)
-INPUT_FLAG(mouse_pressed,  mouse_pressed,  7)
-INPUT_FLAG(mouse_released, mouse_released, 7)
+INPUT_FLAG(keyboard_isDown,       keys,           511)
+INPUT_FLAG(keyboard_isPressed,    keys_pressed,   511)
+INPUT_FLAG(keyboard_isReleased,   keys_released,  511)
+INPUT_FLAG(mouse_isDown,     mouse,          7)
+INPUT_FLAG(mouse_isPressed,  mouse_pressed,  7)
+INPUT_FLAG(mouse_isReleased, mouse_released, 7)
 INPUT_VALUE(mouse_x,       mx)
 INPUT_VALUE(mouse_y,       my)
-INPUT_VALUE(wheel_x,       wx)
-INPUT_VALUE(wheel_y,       wy)
-INPUT_VALUE(mouse_dx,      mdx)
-INPUT_VALUE(mouse_dy,      mdy)
+INPUT_VALUE(mouse_wheelX,       wx)
+INPUT_VALUE(mouse_wheelY,       wy)
+INPUT_VALUE(mouse_deltaX,      mdx)
+INPUT_VALUE(mouse_deltaY,      mdy)
 
 static const Native window_natives[] = {
-  { "window_open",             "v(iFF)", win_open              },
-  { "window_ready",            "i()",    win_ready             },
-  { "window_close",            "v()",    win_close             },
-  { "window_width",            "F()",    win_width             },
-  { "window_height",           "F()",    win_height            },
-  { "window_delta",            "F()",    win_delta_time        },
-  { "window_stat",             "F(F)",   win_stat              },
-  { "key_down",                "i(F)",   key_down              },
-  { "key_pressed",             "i(F)",   key_pressed           },
-  { "key_released",            "i(F)",   key_released          },
-  { "mouse_x",                 "F()",    mouse_x               },
-  { "mouse_y",                 "F()",    mouse_y               },
-  { "mouse_down",              "i(F)",   mouse_down            },
-  { "mouse_pressed",           "i(F)",   mouse_pressed         },
-  { "mouse_released",          "i(F)",   mouse_released        },
-  { "wheel_x",                 "F()",    wheel_x               },
-  { "wheel_y",                 "F()",    wheel_y               },
-  { "mouse_dx",                "F()",    mouse_dx              },
-  { "mouse_dy",                "F()",    mouse_dy              },
-  { "key_char",                "F()",    key_char              },
+  { "window_open",             "v(iFF)", window_open             },
+  { "window_ready",            "i()",    window_ready            },
+  { "window_close",            "v()",    window_close            },
+  { "window_width",            "F()",    window_width            },
+  { "window_height",           "F()",    window_height           },
+  { "window_deltaTime",        "F()",    window_deltaTime        },
+  { "window_stat",             "F(F)",   window_stat             },
+  { "keyboard_isDown",         "i(F)",   keyboard_isDown         },
+  { "keyboard_isPressed",      "i(F)",   keyboard_isPressed      },
+  { "keyboard_isReleased",     "i(F)",   keyboard_isReleased     },
+  { "mouse_x",                 "F()",    mouse_x                 },
+  { "mouse_y",                 "F()",    mouse_y                 },
+  { "mouse_isDown",            "i(F)",   mouse_isDown            },
+  { "mouse_isPressed",         "i(F)",   mouse_isPressed         },
+  { "mouse_isReleased",        "i(F)",   mouse_isReleased        },
+  { "mouse_wheelX",            "F()",    mouse_wheelX            },
+  { "mouse_wheelY",            "F()",    mouse_wheelY            },
+  { "mouse_deltaX",            "F()",    mouse_deltaX            },
+  { "mouse_deltaY",            "F()",    mouse_deltaY            },
+  { "keyboard_nextChar",       "F()",    keyboard_nextChar       },
 
-  { "window_title",            "v(i)",   win_title             },
-  { "window_fullscreen",       "i()",    win_fullscreen        },
-  { "window_toggleFullscreen", "v()",    win_toggle_fullscreen },
-  { "window_focused",          "i()",    win_focused           },
-  { "window_minimized",        "i()",    win_minimized         },
-  { "window_dpi",              "F()",    win_dpi               },
-  { "window_time",             "F()",    win_time              },
-  { "window_fps",              "F()",    win_fps               },
-  { "window_clipboardGet",     "F(FF)",  win_clipboard_get     },
-  { "window_clipboardSet",     "v(i)",   win_clipboard_set     },
-  { "window_vsyncSet",         "v(i)",   win_vsync_set         },
-  { "window_vsyncGet",         "i()",    win_vsync_get         },
-  { "window_targetFps",        "v(F)",   win_target_fps        },
-  { "window_cancelClose",      "v()",    win_cancel_close      },
-  { "window_droppedCount",     "F()",    win_dropped_count     },
-  { "window_dropped",          "F(FFF)", win_dropped           },
+  { "window_setTitle",         "v(i)",   window_setTitle         },
+  { "window_isFullscreen",     "i()",    window_isFullscreen     },
+  { "window_toggleFullscreen", "v()",    window_toggleFullscreen },
+  { "window_isFocused",        "i()",    window_isFocused        },
+  { "window_isMinimized",      "i()",    window_isMinimized      },
+  { "window_dpiScale",         "F()",    window_dpiScale         },
+  { "window_time",             "F()",    window_time             },
+  { "window_fps",              "F()",    window_fps              },
+  { "window_getClipboard",     "F(FF)",  window_getClipboard     },
+  { "window_setClipboard",     "v(i)",   window_setClipboard     },
+  { "window_setVsync",         "v(i)",   window_setVsync         },
+  { "window_isVsync",          "i()",    window_isVsync          },
+  { "window_setTargetFps",     "v(F)",   window_setTargetFps     },
+  { "window_cancelClose",      "v()",    window_cancelClose      },
+  { "window_droppedCount",     "F()",    window_droppedCount     },
+  { "window_droppedPath",      "F(FFF)", window_droppedPath      },
 
-  { "mouse_show",              "v(i)",   mouse_show            },
-  { "mouse_hidden",            "i()",    mouse_hidden          },
-  { "mouse_lock",              "v(i)",   mouse_lock            },
-  { "mouse_locked",            "i()",    mouse_locked          },
-  { "mouse_cursorSet",         "v(F)",   mouse_cursor_set      },
+  { "mouse_show",              "v(i)",   mouse_show              },
+  { "mouse_isHidden",          "i()",    mouse_isHidden          },
+  { "mouse_lock",              "v(i)",   mouse_lock              },
+  { "mouse_isLocked",          "i()",    mouse_isLocked          },
+  { "mouse_setCursor",         "v(F)",   mouse_setCursor         },
 };
 
 static void desktop_window_link(IM3Module mod) {
   native_link(mod, window_natives, sizeof window_natives / sizeof *window_natives);
-  m3_FindFunction(&window_callback, rt.runtime, "__cherry_dispatch_callback");
+  m3_FindFunction(&dispatch_function, rt.runtime, "__cherry_dispatch_callback");
 }
 
 static void desktop_window_run(void) {
   sapp_desc d = {0};
   if (!W.used) { return; }
-  d.init_cb = window_init;
-  d.frame_cb = window_frame;
-  d.event_cb = window_event;
-  d.cleanup_cb = window_cleanup;
+  d.init_cb = init_window;
+  d.frame_cb = run_frame;
+  d.event_cb = handle_event;
+  d.cleanup_cb = cleanup_window;
   d.width = W.width;
   d.height = W.height;
   d.window_title = W.title;
   d.logger.func = slog_func;
   /* CHERRY_VSYNC=0 shows frames as soon as they are drawn instead of with the display, to see how fast a program really is */
-  W.vsync = 1;
   if (getenv("CHERRY_VSYNC") && getenv("CHERRY_VSYNC")[0] == '0') { d.disable_vsync = true; W.vsync = 0; }
   d.enable_clipboard = true;
   d.clipboard_size = 1 << 16;

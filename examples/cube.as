@@ -92,13 +92,13 @@ package {
     }
 
     private function onFrame():void {
-      var dt:Number = Window.deltaTime();
+      var dt:Number = Window.deltaTime;
       if (dt > 0.05) { dt = 0.05; }
       if (Keyboard.isDown(Keyboard.LEFT)) { angle -= 120 * dt; }
       else if (Keyboard.isDown(Keyboard.RIGHT)) { angle += 120 * dt; }
       else { angle += 40 * dt; }
 
-      mvp.perspective(1.0, Window.width() / Window.height(), 0.1, 100);
+      mvp.perspective(1.0, Window.width / Window.height, 0.1, 100);
       mvp.translate(0, 0, -3);
       mvp.rotate(angle * 0.7 * Math.PI / 180, 1, 0, 0);
       mvp.rotate(angle * Math.PI / 180, 0, 1, 0);

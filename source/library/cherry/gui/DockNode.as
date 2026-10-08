@@ -42,6 +42,6 @@ package cherry.gui {
     public var active:int;
 
     /** True when the node holds windows instead of a split. */
-    public function get leaf():Boolean { return first == null; }
+    public function get isLeaf():Boolean { return first == null; }
   }
 }

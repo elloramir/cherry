@@ -76,7 +76,7 @@ package cherry.graphics.image {
       if (dy + h > height) { h = height - dy; }
       if (w <= 0 || h <= 0) { return; }
       for (var row:int = 0; row < h; row++) {
-        mem_copy(data.pointer + ((dy + row) * width + dx) * 4, src.data.pointer + ((sy + row) * src.width + sx) * 4, w * 4);
+        __memCopy(data.pointer + ((dy + row) * width + dx) * 4, src.data.pointer + ((sy + row) * src.width + sx) * 4, w * 4);
       }
     }
 
@@ -89,7 +89,7 @@ package cherry.graphics.image {
       var p:int = data.pointer;
       for (var y:int = 0; y < height; y++) {
         for (var x:int = 0; x < width; x++) {
-          if (mem_load_u8(p + (y * width + x) * 4 + 3) != 0) {
+          if (__memLoadU8(p + (y * width + x) * 4 + 3) != 0) {
             if (x < left) { left = x; }
             if (x > right) { right = x; }
             if (y < top) { top = y; }
@@ -111,10 +111,10 @@ package cherry.graphics.image {
      */
     public static function decode(src:ByteArray):Image {
       var at:int = src.pointer;
-      if (src.length >= 4 && mem_load_u8(at) == 137 && mem_load_u8(at + 1) == 80) { return Png.decode(src); }
-      if (src.length >= 4 && mem_load_u8(at) == 255 && mem_load_u8(at + 1) == 216) { return Jpeg.decode(src); }
-      if (src.length >= 4 && mem_load_u8(at) == 113 && mem_load_u8(at + 1) == 111 && mem_load_u8(at + 2) == 105 && mem_load_u8(at + 3) == 102) { return Qoi.decode(src); }
-      if (src.length >= 2 && mem_load_u8(at) == 66 && mem_load_u8(at + 1) == 77) { return Bmp.decode(src); }
+      if (src.length >= 4 && __memLoadU8(at) == 137 && __memLoadU8(at + 1) == 80) { return Png.decode(src); }
+      if (src.length >= 4 && __memLoadU8(at) == 255 && __memLoadU8(at + 1) == 216) { return Jpeg.decode(src); }
+      if (src.length >= 4 && __memLoadU8(at) == 113 && __memLoadU8(at + 1) == 111 && __memLoadU8(at + 2) == 105 && __memLoadU8(at + 3) == 102) { return Qoi.decode(src); }
+      if (src.length >= 2 && __memLoadU8(at) == 66 && __memLoadU8(at + 1) == 77) { return Bmp.decode(src); }
       return Tga.decode(src);
     }
 

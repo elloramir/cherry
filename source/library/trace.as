@@ -23,7 +23,7 @@
 package {
   /** Text used by trace() and string concatenation for any value. */
   public function __str(v:*):String {
-    if (box_tag(v) == 5) { return "undefined"; }
+    if (__tag(v) == 5) { return "undefined"; }
     if (v == null) { return "null"; }
     if (v is String) { var s:String = v; return s; }
     if (v is Number) { var n:Number = v; return "" + n; }
@@ -40,7 +40,7 @@ package {
       s = s + __str(args[i]);
       i += 1;
     }
-    cherry_print(s);
+    trace_print(s);
   }
 
   /** Same as trace(). */
@@ -52,11 +52,11 @@ package {
       s = s + __str(args[i]);
       i += 1;
     }
-    cherry_print(s);
+    trace_print(s);
   }
 
   /** Called when an exception escapes main(): prints it to the error output. */
   public function __reportUncaught(v:*):void {
-    cherry_eprint("Uncaught " + __str(v));
+    trace_error("Uncaught " + __str(v));
   }
 }

@@ -97,15 +97,7 @@ static void format_number(char *buf, size_t size, double v) {
   }
 }
 
-NATIVE(host_trace) {
-  m3ApiGetArg(uint32_t, ptr);
-  ENTER();
-  if (ptr && ptr < rt.mem_size) { printf("%s\n", (char*) (rt.mem + ptr)); }
-  else { printf("null\n"); }
-  m3ApiSuccess();
-}
-
-NATIVE(host_eprint) {
+NATIVE(trace_error) {
   m3ApiGetArg(uint32_t, ptr);
   ENTER();
   if (ptr && box_is(ptr)) {
@@ -113,13 +105,6 @@ NATIVE(host_eprint) {
     double v = *(double*) (rt.mem + ptr + 8);
     if (tag == 2 && (uint32_t) v) { fprintf(stderr, "%s\n", (char*) (rt.mem + (uint32_t) v)); }
   }
-  m3ApiSuccess();
-}
-
-NATIVE(host_trace_num) {
-  m3ApiGetArg(double, value);
-  ENTER();
-  { char nb[40]; format_number(nb, sizeof nb, value); printf("%s\n", nb); }
   m3ApiSuccess();
 }
 
@@ -176,7 +161,7 @@ NATIVE(host_getTimer) {
 
 /* Formats a number into the buffer at `buf` (mode 0: default, 1: toFixed, 2: toPrecision, 3: toExponential);
 ** returns the length. The buffer has room for 512 bytes. */
-NATIVE(host_num_format) {
+NATIVE(number_format) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, mode);
   m3ApiGetArg(double, v);
@@ -207,7 +192,7 @@ NATIVE(host_num_format) {
   m3ApiReturn((double) strlen(tmp));
 }
 
-NATIVE(host_date_now) {
+NATIVE(date_now) {
   m3ApiReturnType(double);
   struct timespec ts;
   ENTER();
@@ -216,7 +201,7 @@ NATIVE(host_date_now) {
 }
 
 /* Minutes the local time zone is ahead of UTC at the given instant. */
-NATIVE(host_date_tzEast) {
+NATIVE(date_tzEast) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, ms);
   time_t t = (time_t) (ms / 1000.0);
@@ -301,7 +286,7 @@ NATIVE(host_parse_int) {
   m3ApiReturn(neg ? -v : v);
 }
 
-NATIVE(host_print_box) {
+NATIVE(trace_print) {
   m3ApiGetArg(uint32_t, ptr);
   ENTER();
   if (!ptr) { printf("null\n"); m3ApiSuccess(); }
@@ -325,28 +310,26 @@ NATIVE(host_print_box) {
 }
 
 static const Native core_natives[] = {
-  { "trace",         "v(i)",    host_trace },
-  { "trace_num",     "v(F)",    host_trace_num },
   { "parseFloat",    "F(i)",    host_parse_float },
-  { "__toNumber",    "F(i)",    host_to_number },
-  { "parseInt",      "F(iF)",   host_parse_int },
-  { "date_now",      "F()",     host_date_now },
-  { "date_tzEast",   "F(F)",    host_date_tzEast },
-  { "sin",           "F(F)",    host_math_sin },
-  { "cos",           "F(F)",    host_math_cos },
-  { "tan",           "F(F)",    host_math_tan },
-  { "asin",          "F(F)",    host_math_asin },
-  { "acos",          "F(F)",    host_math_acos },
-  { "atan",          "F(F)",    host_math_atan },
-  { "exp",           "F(F)",    host_math_exp },
-  { "log",           "F(F)",    host_math_log },
-  { "pow",           "F(FF)",   host_math_pow },
-  { "atan2",         "F(FF)",   host_math_atan2 },
+  { "__toNumber",    "F(i)",    host_to_number   },
+  { "parseInt",      "F(iF)",   host_parse_int   },
+  { "date_now",      "F()",     date_now         },
+  { "date_tzEast",   "F(F)",    date_tzEast      },
+  { "sin",           "F(F)",    host_math_sin    },
+  { "cos",           "F(F)",    host_math_cos    },
+  { "tan",           "F(F)",    host_math_tan    },
+  { "asin",          "F(F)",    host_math_asin   },
+  { "acos",          "F(F)",    host_math_acos   },
+  { "atan",          "F(F)",    host_math_atan   },
+  { "exp",           "F(F)",    host_math_exp    },
+  { "log",           "F(F)",    host_math_log    },
+  { "pow",           "F(FF)",   host_math_pow    },
+  { "atan2",         "F(FF)",   host_math_atan2  },
   { "random",        "F()",     host_math_random },
-  { "cherry_print",  "v(i)",    host_print_box },
-  { "cherry_eprint", "v(i)",    host_eprint },
-  { "getTimer",      "F()",     host_getTimer },
-  { "num_format",    "F(FFFF)", host_num_format },
+  { "trace_print",   "v(i)",    trace_print      },
+  { "trace_error",   "v(i)",    trace_error      },
+  { "getTimer",      "F()",     host_getTimer    },
+  { "number_format", "F(FFFF)", number_format    },
 };
 
 static void desktop_core_link(IM3Module mod) {

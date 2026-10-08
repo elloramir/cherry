@@ -40,12 +40,12 @@ package cherry.math {
     }
 
     /** The x of the right edge. */
-    public function getRight():Number {
+    public function get right():Number {
       return x + width;
     }
 
     /** The y of the bottom edge. */
-    public function getBottom():Number {
+    public function get bottom():Number {
       return y + height;
     }
 

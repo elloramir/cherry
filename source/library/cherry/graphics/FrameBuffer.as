@@ -23,13 +23,13 @@
 package cherry.graphics {
   /**
    * A place to draw to that is not the window: a texture with a framebuffer behind it, and a depth buffer when asked. Select it with
-   * `Batcher.setFrameBuffer` (for what is drawn with `OpenGL` itself, bind `id` to `OpenGL.FRAMEBUFFER`), draw, and draw its `texture` like any other.
+   * `Batcher.frameBuffer` (for what is drawn with `OpenGL` itself, bind `id` to `OpenGL.FRAMEBUFFER`), draw, and draw its `texture` like any other.
    *
    * <pre>
    * var picture:FrameBuffer = new FrameBuffer(240, 135);
-   * batcher.setFrameBuffer(picture);
+   * batcher.frameBuffer = picture;
    * batcher.render();
-   * batcher.setFrameBuffer(null);
+   * batcher.frameBuffer = null;
    * batcher.texture(picture.texture, 0, 0, 4);
    * </pre>
    */

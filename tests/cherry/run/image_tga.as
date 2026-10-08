@@ -173,10 +173,10 @@ package {
         var x:int = 0;
         while (x < 31) {
           var idx:int = (y * 31 + x) * 4;
-          mem_store_u8(ptr + idx, (x * 8) & 255);
-          mem_store_u8(ptr + idx + 1, (y * 15) & 255);
-          mem_store_u8(ptr + idx + 2, ((x + y) * 4) & 255);
-          mem_store_u8(ptr + idx + 3, ((x * y) >> 1) & 255);
+          __memStoreU8(ptr + idx, (x * 8) & 255);
+          __memStoreU8(ptr + idx + 1, (y * 15) & 255);
+          __memStoreU8(ptr + idx + 2, ((x + y) * 4) & 255);
+          __memStoreU8(ptr + idx + 3, ((x * y) >> 1) & 255);
           x += 1;
         }
         y += 1;
@@ -193,7 +193,7 @@ package {
       var equal:Boolean = true;
       var i:int = 0;
       while (i < img.data.length) {
-        if (mem_load_u8(ptr + i) != mem_load_u8(decoded_ptr + i)) {
+        if (__memLoadU8(ptr + i) != __memLoadU8(decoded_ptr + i)) {
           equal = false;
           break;
         }
@@ -232,24 +232,24 @@ package {
       data.length = 18;
       var at:int = data.pointer;
 
-      mem_store_u8(at, 0);
-      mem_store_u8(at + 1, 0);
-      mem_store_u8(at + 2, 32);
-      mem_store_u8(at + 3, 0);
-      mem_store_u8(at + 4, 0);
-      mem_store_u8(at + 5, 0);
-      mem_store_u8(at + 6, 0);
-      mem_store_u8(at + 7, 0);
-      mem_store_u8(at + 8, 0);
-      mem_store_u8(at + 9, 0);
-      mem_store_u8(at + 10, 1);
-      mem_store_u8(at + 11, 0);
-      mem_store_u8(at + 12, 1);
-      mem_store_u8(at + 13, 0);
-      mem_store_u8(at + 14, 1);
-      mem_store_u8(at + 15, 0);
-      mem_store_u8(at + 16, 32);
-      mem_store_u8(at + 17, 0);
+      __memStoreU8(at, 0);
+      __memStoreU8(at + 1, 0);
+      __memStoreU8(at + 2, 32);
+      __memStoreU8(at + 3, 0);
+      __memStoreU8(at + 4, 0);
+      __memStoreU8(at + 5, 0);
+      __memStoreU8(at + 6, 0);
+      __memStoreU8(at + 7, 0);
+      __memStoreU8(at + 8, 0);
+      __memStoreU8(at + 9, 0);
+      __memStoreU8(at + 10, 1);
+      __memStoreU8(at + 11, 0);
+      __memStoreU8(at + 12, 1);
+      __memStoreU8(at + 13, 0);
+      __memStoreU8(at + 14, 1);
+      __memStoreU8(at + 15, 0);
+      __memStoreU8(at + 16, 32);
+      __memStoreU8(at + 17, 0);
 
       var ok:Boolean = false;
       try {
@@ -269,10 +269,10 @@ package {
 
     private function checkPixel(ptr:int, idx:int, r:int, g:int, b:int, a:int):void {
       var offset:int = idx * 4;
-      var r_actual:int = mem_load_u8(ptr + offset);
-      var g_actual:int = mem_load_u8(ptr + offset + 1);
-      var b_actual:int = mem_load_u8(ptr + offset + 2);
-      var a_actual:int = mem_load_u8(ptr + offset + 3);
+      var r_actual:int = __memLoadU8(ptr + offset);
+      var g_actual:int = __memLoadU8(ptr + offset + 1);
+      var b_actual:int = __memLoadU8(ptr + offset + 2);
+      var a_actual:int = __memLoadU8(ptr + offset + 3);
 
       if (r_actual != r || g_actual != g || b_actual != b || a_actual != a) {
         throw new Error("Pixel " + idx + " mismatch: expected " + r + "," + g + "," + b + "," + a +

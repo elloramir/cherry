@@ -28,7 +28,7 @@ package {
   public class Main {
     private function px(image:Image, x:int, y:int):int {
       var p:int = image.data.pointer + (y * image.width + x) * 4;
-      return mem_load_u8(p) * 16777216 + mem_load_u8(p + 1) * 65536 + mem_load_u8(p + 2) * 256 + mem_load_u8(p + 3);
+      return __memLoadU8(p) * 16777216 + __memLoadU8(p + 1) * 65536 + __memLoadU8(p + 2) * 256 + __memLoadU8(p + 3);
     }
 
     private function rgba(r:int, g:int, b:int, a:int):int {
@@ -210,10 +210,10 @@ package {
         var x:int = 0;
         while (x < w) {
           var p:int = original.data.pointer + (y * w + x) * 4;
-          mem_store_u8(p, (x * 6 + y * 7) % 256);
-          mem_store_u8(p + 1, (x * 11 + y * 13) % 256);
-          mem_store_u8(p + 2, (x * 17 + y * 19) % 256);
-          mem_store_u8(p + 3, (x * 23 + y * 29) % 256);
+          __memStoreU8(p, (x * 6 + y * 7) % 256);
+          __memStoreU8(p + 1, (x * 11 + y * 13) % 256);
+          __memStoreU8(p + 2, (x * 17 + y * 19) % 256);
+          __memStoreU8(p + 3, (x * 23 + y * 29) % 256);
           x += 1;
         }
         y += 1;
@@ -227,8 +227,8 @@ package {
         while (x < w) {
           var oP:int = original.data.pointer + (y * w + x) * 4;
           var dP:int = decoded.data.pointer + (y * w + x) * 4;
-          var oVal:int = mem_load_u8(oP) * 16777216 + mem_load_u8(oP + 1) * 65536 + mem_load_u8(oP + 2) * 256 + mem_load_u8(oP + 3);
-          var dVal:int = mem_load_u8(dP) * 16777216 + mem_load_u8(dP + 1) * 65536 + mem_load_u8(dP + 2) * 256 + mem_load_u8(dP + 3);
+          var oVal:int = __memLoadU8(oP) * 16777216 + __memLoadU8(oP + 1) * 65536 + __memLoadU8(oP + 2) * 256 + __memLoadU8(oP + 3);
+          var dVal:int = __memLoadU8(dP) * 16777216 + __memLoadU8(dP + 1) * 65536 + __memLoadU8(dP + 2) * 256 + __memLoadU8(dP + 3);
           if (oVal != dVal) { throw new Error("round-trip pixel mismatch at " + x + "," + y); }
           x += 1;
         }
@@ -248,7 +248,7 @@ package {
       }
       var bad:ByteArray = new ByteArray();
       bad.length = 8;
-      mem_store_u8(bad.pointer, 1);
+      __memStoreU8(bad.pointer, 1);
       try {
         Png.decode(bad);
         throw new Error("should have thrown for bad sig");

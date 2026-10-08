@@ -174,7 +174,7 @@ The mouse over the window. Nothing to construct, it is all static.
 
 | Member | Description |
 |---|---|
-| `public static const DEFAULT:int = 0` | Cursor shapes for `setCursor`. |
+| `public static const DEFAULT:int = 0` | Cursor shapes for `cursor`. |
 | `public static const ARROW:int = 1` |  |
 | `public static const IBEAM:int = 2` |  |
 | `public static const CROSSHAIR:int = 3` |  |
@@ -300,13 +300,19 @@ public static function get isLocked():Boolean
 
 True while the cursor is held in the window.
 
-#### Mouse.setCursor
+#### Mouse.cursor
 
 ```as
-public static function setCursor(shape:int):void
+public static function get cursor():int
 ```
 
-Sets the shape of the cursor over the window to one of the constants above.
+The shape of the cursor over the window: one of the constants above.
+
+#### Mouse.cursor
+
+```as
+public static function set cursor(value:int):void
+```
 
 #### Mouse.wheelX
 
@@ -474,7 +480,7 @@ Sets what is called when the window is closing.
 public static function setResizeEvent(callback:Function):void
 ```
 
-Sets what is called when the size of the window changed: `width()` and `height()` have the new one.
+Sets what is called when the size of the window changed: `width` and `height` have the new one.
 
 #### Window.setFocusEvent
 
@@ -508,13 +514,19 @@ public static function cancelClose():void
 
 Keeps the window open when it was asked to close; only in the close request event.
 
-#### Window.setTitle
+#### Window.title
 
 ```as
-public static function setTitle(text:String):void
+public static function get title():String
 ```
 
-Sets the title of the window.
+The title of the window.
+
+#### Window.title
+
+```as
+public static function set title(text:String):void
+```
 
 #### Window.isFullscreen
 
@@ -578,23 +590,27 @@ Frames shown each second, averaged over the last half second.
 public static function get vsync():Boolean
 ```
 
-True while frames wait for the display (the default); false shows each one as soon as it is drawn.
+True while frames wait for the display (the default); false shows each one as soon as it is drawn. Without it a program runs as fast as it can: `targetFps` holds it.
 
-#### Window.setVsync
+#### Window.vsync
 
 ```as
-public static function setVsync(on:Boolean):void
+public static function set vsync(on:Boolean):void
 ```
 
-Sets whether frames wait for the display. Without it a program runs as fast as it can: `setTargetFps` holds it.
-
-#### Window.setTargetFps
+#### Window.targetFps
 
 ```as
-public static function setTargetFps(fps:int):void
+public static function get targetFps():int
 ```
 
 Holds the program to this many frames a second by waiting at the end of each; 0 lets it go. It matters without vsync.
+
+#### Window.targetFps
+
+```as
+public static function set targetFps(fps:int):void
+```
 
 #### Window.clipboard
 
@@ -629,7 +645,7 @@ Closes the window and ends the program.
 #### Window.width
 
 ```as
-public static function width():int
+public static function get width():int
 ```
 
 Client width in pixels.
@@ -637,7 +653,7 @@ Client width in pixels.
 #### Window.height
 
 ```as
-public static function height():int
+public static function get height():int
 ```
 
 Client height in pixels.
@@ -645,7 +661,7 @@ Client height in pixels.
 #### Window.deltaTime
 
 ```as
-public static function deltaTime():Number
+public static function get deltaTime():Number
 ```
 
 Seconds between the start of the last frame and the start of this one, as measured (not smoothed); scale movement by it so speed does not depend on the refresh rate.

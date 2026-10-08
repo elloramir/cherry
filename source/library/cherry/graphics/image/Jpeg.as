@@ -75,20 +75,20 @@ package cherry.graphics.image {
     }
 
     private function run():Image {
-      if (end - at < 4 || mem_load_u8(at) != 255 || mem_load_u8(at + 1) != 216) { throw new Error("not a JPEG file"); }
+      if (end - at < 4 || __memLoadU8(at) != 255 || __memLoadU8(at + 1) != 216) { throw new Error("not a JPEG file"); }
       initCosines();
       pos = at + 2;
       var scans:int = 0;
       while (true) {
         if (pos + 2 > end) { throw new Error("JPEG data is truncated"); }
-        if (mem_load_u8(pos) != 255) { throw new Error("JPEG marker expected"); }
-        var marker:int = mem_load_u8(pos + 1);
+        if (__memLoadU8(pos) != 255) { throw new Error("JPEG marker expected"); }
+        var marker:int = __memLoadU8(pos + 1);
         pos += 2;
         if (marker == 255) { pos -= 1; continue; }
         if (marker == 216 || marker == 1 || marker == 0 || (marker >= 208 && marker <= 215)) { continue; }
         if (marker == 217) { break; }
         if (pos + 2 > end) { throw new Error("JPEG data is truncated"); }
-        var len:int = (mem_load_u8(pos) << 8) | mem_load_u8(pos + 1);
+        var len:int = (__memLoadU8(pos) << 8) | __memLoadU8(pos + 1);
         if (len < 2 || pos + len > end) { throw new Error("JPEG data is truncated"); }
         var body:int = pos + 2;
         var stop:int = pos + len;
@@ -98,8 +98,8 @@ package cherry.graphics.image {
         else if (marker == 192 || marker == 193) { readFrame(body, stop); }
         else if (marker == 194) { throw new Error("progressive JPEG is not supported"); }
         else if (marker >= 195 && marker <= 207 && marker != 200 && marker != 204) { throw new Error("unsupported JPEG type"); }
-        else if (marker == 221 && len >= 4) { restart = (mem_load_u8(body) << 8) | mem_load_u8(body + 1); }
-        else if (marker == 238 && len >= 14 && mem_load_u8(body) == 65 && mem_load_u8(body + 1) == 100) { transform = mem_load_u8(body + 11); }
+        else if (marker == 221 && len >= 4) { restart = (__memLoadU8(body) << 8) | __memLoadU8(body + 1); }
+        else if (marker == 238 && len >= 14 && __memLoadU8(body) == 65 && __memLoadU8(body + 1) == 100) { transform = __memLoadU8(body + 11); }
         else if (marker == 218) {
           if (count == 0) { throw new Error("JPEG scan before frame"); }
           readScan(body, stop);
@@ -127,14 +127,14 @@ package cherry.graphics.image {
 
     private function readQuant(p:int, stop:int):void {
       while (p < stop) {
-        var info:int = mem_load_u8(p);
+        var info:int = __memLoadU8(p);
         var id:int = info & 15;
         var wide:Boolean = (info >> 4) != 0;
         p += 1;
         if (id > 3 || p + (wide ? 128 : 64) > stop) { throw new Error("JPEG quantization table is invalid"); }
         var i:int = 0;
         while (i < 64) {
-          quant[id * 64 + zigzag[i]] = wide ? (mem_load_u8(p + i * 2) << 8) | mem_load_u8(p + i * 2 + 1) : mem_load_u8(p + i);
+          quant[id * 64 + zigzag[i]] = wide ? (__memLoadU8(p + i * 2) << 8) | __memLoadU8(p + i * 2 + 1) : __memLoadU8(p + i);
           i += 1;
         }
         p += wide ? 128 : 64;
@@ -143,19 +143,19 @@ package cherry.graphics.image {
 
     private function readHuffman(p:int, stop:int):void {
       while (p < stop) {
-        var info:int = mem_load_u8(p);
+        var info:int = __memLoadU8(p);
         var t:int = ((info >> 4) << 1) | (info & 15);
         if ((info & 15) > 1 || (info >> 4) > 1 || p + 17 > stop) { throw new Error("JPEG Huffman table is invalid"); }
         var total:int = 0;
         var len:int = 1;
         while (len <= 16) {
-          total += mem_load_u8(p + len);
+          total += __memLoadU8(p + len);
           len += 1;
         }
         if (total > 256 || p + 17 + total > stop) { throw new Error("JPEG Huffman table is invalid"); }
         var i:int = 0;
         while (i < total) {
-          symbols[t * 256 + i] = mem_load_u8(p + 17 + i);
+          symbols[t * 256 + i] = __memLoadU8(p + 17 + i);
           i += 1;
         }
         i = 0;
@@ -167,7 +167,7 @@ package cherry.graphics.image {
         var k:int = 0;
         len = 1;
         while (len <= 16) {
-          var n:int = mem_load_u8(p + len);
+          var n:int = __memLoadU8(p + len);
           if (code + n > (1 << len)) { throw new Error("JPEG Huffman table is invalid"); }
           firstVal[t * 18 + len] = k;
           minCode[t * 18 + len] = code;
@@ -194,10 +194,10 @@ package cherry.graphics.image {
     private function readFrame(p:int, stop:int):void {
       if (count != 0) { throw new Error("JPEG has more than one frame"); }
       if (stop - p < 6) { throw new Error("JPEG frame header is truncated"); }
-      if (mem_load_u8(p) != 8) { throw new Error("unsupported JPEG sample precision " + mem_load_u8(p)); }
-      height = (mem_load_u8(p + 1) << 8) | mem_load_u8(p + 2);
-      width = (mem_load_u8(p + 3) << 8) | mem_load_u8(p + 4);
-      var n:int = mem_load_u8(p + 5);
+      if (__memLoadU8(p) != 8) { throw new Error("unsupported JPEG sample precision " + __memLoadU8(p)); }
+      height = (__memLoadU8(p + 1) << 8) | __memLoadU8(p + 2);
+      width = (__memLoadU8(p + 3) << 8) | __memLoadU8(p + 4);
+      var n:int = __memLoadU8(p + 5);
       if (width < 1 || height < 1 || width > 20000 || height > 20000) { throw new Error("JPEG image size is invalid"); }
       if (n != 1 && n != 3) { throw new Error("unsupported JPEG component count " + n); }
       if (stop - p < 6 + n * 3) { throw new Error("JPEG frame header is truncated"); }
@@ -205,10 +205,10 @@ package cherry.graphics.image {
       maxY = 1;
       var i:int = 0;
       while (i < n) {
-        ids[i] = mem_load_u8(p + 6 + i * 3);
-        sampleX[i] = mem_load_u8(p + 7 + i * 3) >> 4;
-        sampleY[i] = mem_load_u8(p + 7 + i * 3) & 15;
-        quantOf[i] = mem_load_u8(p + 8 + i * 3);
+        ids[i] = __memLoadU8(p + 6 + i * 3);
+        sampleX[i] = __memLoadU8(p + 7 + i * 3) >> 4;
+        sampleY[i] = __memLoadU8(p + 7 + i * 3) & 15;
+        quantOf[i] = __memLoadU8(p + 8 + i * 3);
         if (sampleX[i] < 1 || sampleX[i] > 4 || sampleY[i] < 1 || sampleY[i] > 4 || quantOf[i] > 3) { throw new Error("JPEG frame header is invalid"); }
         maxX = Math.max(maxX, sampleX[i]);
         maxY = Math.max(maxY, sampleY[i]);
@@ -227,22 +227,22 @@ package cherry.graphics.image {
     }
 
     private function readScan(p:int, stop:int):void {
-      var n:int = mem_load_u8(p);
+      var n:int = __memLoadU8(p);
       if (n < 1 || n > count || stop - p < 4 + n * 2) { throw new Error("JPEG scan header is invalid"); }
       var scanComp:Vector.<int> = new Vector.<int>(n);
       var i:int = 0;
       while (i < n) {
-        var id:int = mem_load_u8(p + 1 + i * 2);
+        var id:int = __memLoadU8(p + 1 + i * 2);
         var c:int = 0;
         while (c < count && ids[c] != id) { c += 1; }
         if (c == count) { throw new Error("JPEG scan names an unknown component"); }
         scanComp[i] = c;
-        dcTable[c] = mem_load_u8(p + 2 + i * 2) >> 4;
-        acTable[c] = 2 + (mem_load_u8(p + 2 + i * 2) & 15);
+        dcTable[c] = __memLoadU8(p + 2 + i * 2) >> 4;
+        acTable[c] = 2 + (__memLoadU8(p + 2 + i * 2) & 15);
         if (dcTable[c] > 1 || acTable[c] > 3) { throw new Error("JPEG scan table is invalid"); }
         i += 1;
       }
-      if (mem_load_u8(p + 1 + n * 2) != 0 || mem_load_u8(p + 2 + n * 2) != 63) { throw new Error("progressive JPEG is not supported"); }
+      if (__memLoadU8(p + 1 + n * 2) != 0 || __memLoadU8(p + 2 + n * 2) != 63) { throw new Error("progressive JPEG is not supported"); }
       bits = 0;
       bitCount = 0;
       var preds:Vector.<int> = new Vector.<int>(4);
@@ -289,19 +289,19 @@ package cherry.graphics.image {
         }
         row += 1;
       }
-      while (pos + 1 < end && !(mem_load_u8(pos) == 255 && mem_load_u8(pos + 1) != 0 && mem_load_u8(pos + 1) != 255 && (mem_load_u8(pos + 1) < 208 || mem_load_u8(pos + 1) > 215))) { pos += 1; }
+      while (pos + 1 < end && !(__memLoadU8(pos) == 255 && __memLoadU8(pos + 1) != 0 && __memLoadU8(pos + 1) != 255 && (__memLoadU8(pos + 1) < 208 || __memLoadU8(pos + 1) > 215))) { pos += 1; }
     }
 
     private function skipRestart():void {
       bits = 0;
       bitCount = 0;
       while (pos + 1 < end) {
-        var m:int = mem_load_u8(pos + 1);
-        if (mem_load_u8(pos) == 255 && m >= 208 && m <= 215) {
+        var m:int = __memLoadU8(pos + 1);
+        if (__memLoadU8(pos) == 255 && m >= 208 && m <= 215) {
           pos += 2;
           return;
         }
-        if (mem_load_u8(pos) == 255 && m != 0 && m != 255) { return; }
+        if (__memLoadU8(pos) == 255 && m != 0 && m != 255) { return; }
         pos += 1;
       }
     }
@@ -310,9 +310,9 @@ package cherry.graphics.image {
       while (bitCount <= 24) {
         var b:int = 0;
         if (pos < end) {
-          b = mem_load_u8(pos);
+          b = __memLoadU8(pos);
           if (b == 255) {
-            var next:int = pos + 1 < end ? mem_load_u8(pos + 1) : 217;
+            var next:int = pos + 1 < end ? __memLoadU8(pos + 1) : 217;
             if (next == 0) { pos += 2; }
             else { b = 0; }
           } else {
@@ -398,7 +398,7 @@ package cherry.graphics.image {
         while (y < 8) {
           x = 0;
           while (x < 8) {
-            mem_store_u8(dst + y * stride + x, flat);
+            __memStoreU8(dst + y * stride + x, flat);
             x += 1;
           }
           y += 1;
@@ -431,7 +431,7 @@ package cherry.graphics.image {
             v += 1;
           }
           var value:int = ((acc + 32768) >> 16) + 128;
-          mem_store_u8(dst + y * stride + x, value < 0 ? 0 : value > 255 ? 255 : value);
+          __memStoreU8(dst + y * stride + x, value < 0 ? 0 : value > 255 ? 255 : value);
           y += 1;
         }
         x += 1;
@@ -457,7 +457,7 @@ package cherry.graphics.image {
         var far:int = (oy & 1) == 0 ? Math.max(near - 1, 0) : Math.min(near + 1, ch - 1);
         var i:int = 0;
         while (i < cw) {
-          col[i] = ry == 2 ? 3 * mem_load_u8(src + near * stride + i) + mem_load_u8(src + far * stride + i) : 4 * mem_load_u8(src + near * stride + i);
+          col[i] = ry == 2 ? 3 * __memLoadU8(src + near * stride + i) + __memLoadU8(src + far * stride + i) : 4 * __memLoadU8(src + near * stride + i);
           i += 1;
         }
         var row:int = dst + oy * wide;
@@ -465,12 +465,12 @@ package cherry.graphics.image {
         i = 0;
         while (i < cw) {
           if (rx == 1) {
-            mem_store_u8(row + i, (col[i] + (ry == 2 ? 1 + odd : 0)) >> 2);
+            __memStoreU8(row + i, (col[i] + (ry == 2 ? 1 + odd : 0)) >> 2);
           } else {
             var left:int = i > 0 ? col[i - 1] : col[i];
             var right:int = i < cw - 1 ? col[i + 1] : col[i];
-            mem_store_u8(row + i * 2, (3 * col[i] + left + (ry == 2 ? 8 : 4)) >> 4);
-            mem_store_u8(row + i * 2 + 1, (3 * col[i] + right + (ry == 2 ? 7 : 8)) >> 4);
+            __memStoreU8(row + i * 2, (3 * col[i] + left + (ry == 2 ? 8 : 4)) >> 4);
+            __memStoreU8(row + i * 2 + 1, (3 * col[i] + right + (ry == 2 ? 7 : 8)) >> 4);
           }
           i += 1;
         }
@@ -510,14 +510,14 @@ package cherry.graphics.image {
         x = 0;
         while (x < width) {
           var d:int = out + (y * width + x) * 4;
-          var l:int = mem_load_u8(row0 + xs[x]);
+          var l:int = __memLoadU8(row0 + xs[x]);
           if (count == 1) {
-            mem_store_u8(d, l);
-            mem_store_u8(d + 1, l);
-            mem_store_u8(d + 2, l);
+            __memStoreU8(d, l);
+            __memStoreU8(d + 1, l);
+            __memStoreU8(d + 2, l);
           } else {
-            var cb:int = mem_load_u8(row1 + xs[width + x]);
-            var cr:int = mem_load_u8(row2 + xs[width * 2 + x]);
+            var cb:int = __memLoadU8(row1 + xs[width + x]);
+            var cr:int = __memLoadU8(row2 + xs[width * 2 + x]);
             var r:int = l;
             var g:int = cb;
             var b:int = cr;
@@ -531,11 +531,11 @@ package cherry.graphics.image {
               g = g < 0 ? 0 : g > 255 ? 255 : g;
               b = b < 0 ? 0 : b > 255 ? 255 : b;
             }
-            mem_store_u8(d, r);
-            mem_store_u8(d + 1, g);
-            mem_store_u8(d + 2, b);
+            __memStoreU8(d, r);
+            __memStoreU8(d + 1, g);
+            __memStoreU8(d + 2, b);
           }
-          mem_store_u8(d + 3, 255);
+          __memStoreU8(d + 3, 255);
           x += 1;
         }
         y += 1;

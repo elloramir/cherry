@@ -51,13 +51,13 @@ package {
     private function grow():void {
       var nc:int = cap * 2;
       if (nc == 0) { nc = 4; }
-      var nd:int = mem_alloc(nc * 8);
+      var nd:int = memAlloc(nc * 8);
       var i:int = 0;
       while (i < length) {
-        mem_store_ptr(nd + i * 8, mem_load_ptr(data + i * 8));
+        __memStorePtr(nd + i * 8, __memLoadPtr(data + i * 8));
         i += 1;
       }
-      mem_free(data);
+      memFree(data);
       data = nd;
       cap = nc;
     }
@@ -67,25 +67,25 @@ package {
     }
 
     // Raw slot access: moves ownership, no reference counting.
-    private function rawGet(i:int):* { return mem_load_ptr(data + i * 8); }
-    private function rawSet(i:int, v:*):void { mem_store_ptr(data + i * 8, v); }
+    private function rawGet(i:int):* { return __memLoadPtr(data + i * 8); }
+    private function rawSet(i:int, v:*):void { __memStorePtr(data + i * 8, v); }
 
     private function pushOwned(value:*):void {
       if (length >= cap) { grow(); }
-      mem_store_ptr(data + length * 8, value);
+      __memStorePtr(data + length * 8, value);
       length += 1;
     }
 
     private function pushHole():void {
       if (length >= cap) { grow(); }
-      mem_store_i32(data + length * 8, 0);
+      __memStoreI32(data + length * 8, 0);
       length += 1;
     }
 
     /** Appends one value and returns the new length (fast path of push). */
     public function __push(value:*):int {
       if (length >= cap) { grow(); }
-      mem_store_ptr(data + length * 8, gc_retain_ref(value));
+      __memStorePtr(data + length * 8, __retain(value));
       length += 1;
       return length;
     }
@@ -94,12 +94,12 @@ package {
     public function __set_length(n:int):void {
       if (n < 0) { throw new RangeError("invalid array length " + n); }
       while (length < n) { pushHole(); }
-      while (length > n) { length -= 1; var old:* = rawGet(length); if (__release(old)) { ref_free(old); } }
+      while (length > n) { length -= 1; var old:* = rawGet(length); if (__release(old)) { __free(old); } }
     }
 
     public function __get(index:int):* {
       if (uint(index) >= uint(length)) { return getOut(index); }
-      return mem_load_ptr(data + index * 8);
+      return __memLoadPtr(data + index * 8);
     }
 
     private function getOut(index:int):* {
@@ -113,7 +113,7 @@ package {
       return undefined;
     }
 
-    public function __hasNegative(index:int):Boolean {
+    internal function hasNegative(index:int):Boolean {
       var bag:PropertyBag = bagOf(this, false);
       return bag != null && index < 0 && bag.has(String(index));
     }
@@ -121,9 +121,9 @@ package {
     /** a[index] = value: a slot that exists is replaced in place, the rest goes through setSlow. */
     public function __set(index:int, value:*):void {
       if (uint(index) < uint(length)) {
-        var old:* = mem_load_ptr(data + index * 8);
-        mem_store_ptr(data + index * 8, gc_retain_ref(value));
-        if (__release(old)) { ref_free(old); }
+        var old:* = __memLoadPtr(data + index * 8);
+        __memStorePtr(data + index * 8, __retain(value));
+        if (__release(old)) { __free(old); }
         return;
       }
       setSlow(index, value);
@@ -132,9 +132,9 @@ package {
     /** a[index] = number: the box of the slot is rewritten when nothing else holds it, so no new box is made. */
     public function __setNum(index:int, value:Number):void {
       if (uint(index) < uint(length)) {
-        var old:int = mem_load_i32(data + index * 8);
-        if (old != 0 && mem_load_i32(old) == 1112496177 && mem_load_i32(old + 4) == 0 && (mem_load_i32(old - 4) & -1610612737) == -2147483647) {
-          mem_store_f64(old + 8, value);
+        var old:int = __memLoadI32(data + index * 8);
+        if (old != 0 && __memLoadI32(old) == 1112496177 && __memLoadI32(old + 4) == 0 && (__memLoadI32(old - 4) & -1610612737) == -2147483647) {
+          __memStoreF64(old + 8, value);
           return;
         }
       }
@@ -145,22 +145,22 @@ package {
     public function __getNum(index:int):Number {
       var p:int = 0;
       if (uint(index) < uint(length)) {
-        p = mem_load_i32(data + index * 8);
-        if (p != 0 && mem_load_i32(p) == 1112496177 && mem_load_i32(p + 4) <= 1) { return mem_load_f64(p + 8); }
+        p = __memLoadI32(data + index * 8);
+        if (p != 0 && __memLoadI32(p) == 1112496177 && __memLoadI32(p + 4) <= 1) { return __memLoadF64(p + 8); }
       } else {
         var v:* = getOut(index);
         var n:Number = v;
         return n;
       }
-      return anyToNumber(p);
+      return __anyToNumber(p);
     }
 
     private function setSlow(index:int, value:*):void {
       if (index < 0) { bagOf(this, true).set(String(index), value); return; }
       while (length <= index) { pushHole(); }
-      var old:* = mem_load_ptr(data + index * 8);
-      mem_store_ptr(data + index * 8, gc_retain_ref(value));
-      if (__release(old)) { ref_free(old); }
+      var old:* = __memLoadPtr(data + index * 8);
+      __memStorePtr(data + index * 8, __retain(value));
+      if (__release(old)) { __free(old); }
     }
 
     /** Appends the values and returns the new length. */
@@ -174,7 +174,7 @@ package {
     public function pop():* {
       if (length == 0) { return null; }
       length -= 1;
-      return mem_load_ptr(data + length * 8);
+      return __memLoadPtr(data + length * 8);
     }
 
     /** Removes and returns the first element (null when empty). */
@@ -195,7 +195,7 @@ package {
       var i:int = length - 1;
       while (i >= 0) { rawSet(i + k, rawGet(i)); i -= 1; }
       i = 0;
-      while (i < k) { rawSet(i, gc_retain_ref(args[i])); i += 1; }
+      while (i < k) { rawSet(i, __retain(args[i])); i += 1; }
       length += k;
       return length;
     }
@@ -283,7 +283,7 @@ package {
         while (i >= s + dc) { rawSet(i - dc + k, rawGet(i)); i -= 1; }
       }
       i = 0;
-      while (i < k) { rawSet(s + i, gc_retain_ref(items[i])); i += 1; }
+      while (i < k) { rawSet(s + i, __retain(items[i])); i += 1; }
       length = newLen;
       return removed;
     }
@@ -294,7 +294,7 @@ package {
       if (i < 0) { i += length; }
       if (i < 0) { i = 0; }
       while (i < length) {
-        if (value_equal(__get(i), item)) { return i; }
+        if (__equal(__get(i), item)) { return i; }
         i += 1;
       }
       return -1;
@@ -305,7 +305,7 @@ package {
       var i:int = from;
       if (i >= length) { i = length - 1; }
       while (i >= 0) {
-        if (value_equal(__get(i), item)) { return i; }
+        if (__equal(__get(i), item)) { return i; }
         i -= 1;
       }
       return -1;
@@ -503,11 +503,11 @@ package {
     public function dispose():void {
       var i:int = 0;
       while (i < length) {
-        var b:* = mem_load_ptr(data + i * 8);
-        if (__release(b)) { ref_free(b); }
+        var b:* = __memLoadPtr(data + i * 8);
+        if (__release(b)) { __free(b); }
         i += 1;
       }
-      mem_free(data);
+      memFree(data);
       length = 0;
       data = 0;
       cap = 0;

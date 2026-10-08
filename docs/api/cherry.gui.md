@@ -230,10 +230,10 @@ A region of the dockspace of a `GUI`: a split in two (`first` and `second`), or 
 
 ### Methods
 
-#### DockNode.leaf
+#### DockNode.isLeaf
 
 ```as
-public function get leaf():Boolean
+public function get isLeaf():Boolean
 ```
 
 True when the node holds windows instead of a split.
@@ -256,7 +256,7 @@ It draws nothing: a frame produces a list of `Command` that `Batcher.gui` carrie
 It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
 
 <pre>
-gui.poll(window);
+gui.poll();
 gui.begin();
 if (gui.beginWindow("Settings", 20, 20, 240, 180)) {
   gui.row([120, -1]);
@@ -763,10 +763,10 @@ public function disableDocking():void
 
 Turns docking off: windows are free, and docked ones keep the place they have.
 
-#### GUI.docking
+#### GUI.isDocking
 
 ```as
-public function get docking():Boolean
+public function get isDocking():Boolean
 ```
 
 True while docking is on.

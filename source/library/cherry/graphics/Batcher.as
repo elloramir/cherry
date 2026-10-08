@@ -175,14 +175,12 @@ package cherry.graphics {
     /** Recording needs nothing but memory; the window is only needed to draw textures and text, and to `render`. */
     public function Batcher() {}
 
-    /** Makes a frame buffer the one that this batcher clears and draws into; null is the window. It is active at once. Needs the window. */
-    public function setFrameBuffer(fb:FrameBuffer):void {
+    /** The frame buffer this batcher clears and draws into, or null for the window. Setting it makes it the active one at once, and needs the window. */
+    public function get frameBuffer():FrameBuffer { return target; }
+    public function set frameBuffer(fb:FrameBuffer):void {
       target = fb;
       select();
     }
-
-    /** The frame buffer this batcher clears and draws into, or null for the window. */
-    public function get frameBuffer():FrameBuffer { return target; }
 
     /** Clears the frame buffer, and its depth, with a color, discarding what was drawn before. The scissor does not apply. */
     public function clear(c:Color):void {
@@ -228,8 +226,8 @@ package cherry.graphics {
     /** Frees the memory the batcher holds, and the textures it made for fonts. */
     public function dispose():void {
       while (fonts.length > 0) { unload(Font(fonts[0])); }
-      mem_free(verts);
-      mem_free(indices);
+      memFree(verts);
+      memFree(indices);
       if (vao != 0) {
         OpenGL.deleteVertexArray(vao);
         OpenGL.deleteBuffer(vbo);
@@ -848,8 +846,8 @@ package cherry.graphics {
       OpenGL.disable(OpenGL.SCISSOR_TEST);
     }
 
-    private function targetWidth():int { return target == null ? Window.width() : target.width; }
-    private function targetHeight():int { return target == null ? Window.height() : target.height; }
+    private function targetWidth():int { return target == null ? Window.width : target.width; }
+    private function targetHeight():int { return target == null ? Window.height : target.height; }
 
     // the viewport and the scissor in pixels, the origin at the top-left corner of what is drawn into
     private function viewportAt(x:int, y:int, w:int, h:int):void { OpenGL.viewport(x, targetHeight() - y - h, w, h); }
@@ -878,10 +876,10 @@ package cherry.graphics {
     // makes what drawing needs, the first time: the standard shader, a white pixel for the shapes, the buffers and how a vertex is laid out
     private function setup():void {
       if (white == null) {
-        var pixel:int = mem_alloc(4);
-        mem_store_i32(pixel, -1);
+        var pixel:int = memAlloc(4);
+        __memStoreI32(pixel, -1);
         white = new Texture(pixel, 1, 1);
-        mem_free(pixel);
+        memFree(pixel);
       }
       if (standard == null) { standard = new Shader(VERTEX_SHADER, FRAGMENT_SHADER); }
       if (vao != 0) { return; }
@@ -907,18 +905,18 @@ package cherry.graphics {
       if (vertexTotal + vertexCount > vertsCapacity) {
         var vc:int = vertsCapacity == 0 ? 1024 : vertsCapacity * 2;
         while (vc < vertexTotal + vertexCount) { vc *= 2; }
-        var nv:int = mem_alloc(vc * VERTEX_SIZE);
-        if (vertexTotal > 0) { mem_copy(nv, verts, vertexTotal * VERTEX_SIZE); }
-        mem_free(verts);
+        var nv:int = memAlloc(vc * VERTEX_SIZE);
+        if (vertexTotal > 0) { __memCopy(nv, verts, vertexTotal * VERTEX_SIZE); }
+        memFree(verts);
         verts = nv;
         vertsCapacity = vc;
       }
       if (indexTotal + indexCount > indicesCapacity) {
         var ic:int = indicesCapacity == 0 ? 2048 : indicesCapacity * 2;
         while (ic < indexTotal + indexCount) { ic *= 2; }
-        var ni:int = mem_alloc(ic * 4);
-        if (indexTotal > 0) { mem_copy(ni, indices, indexTotal * 4); }
-        mem_free(indices);
+        var ni:int = memAlloc(ic * 4);
+        if (indexTotal > 0) { __memCopy(ni, indices, indexTotal * 4); }
+        memFree(indices);
         indices = ni;
         indicesCapacity = ic;
       }
@@ -928,30 +926,30 @@ package cherry.graphics {
     // adds a vertex, moved by the transform
     private function put(x:Number, y:Number, u:Number, v:Number, rgba:int):void {
       var at:int = verts + vertexTotal * VERTEX_SIZE;
-      mem_store_f32(at, matrix.a * x + matrix.c * y + matrix.tx);
-      mem_store_f32(at + 4, matrix.b * x + matrix.d * y + matrix.ty);
-      mem_store_f32(at + 8, u);
-      mem_store_f32(at + 12, v);
-      mem_store_i32(at + 16, rgba);
-      mem_store_i32(at + 20, bits);
+      __memStoreF32(at, matrix.a * x + matrix.c * y + matrix.tx);
+      __memStoreF32(at + 4, matrix.b * x + matrix.d * y + matrix.ty);
+      __memStoreF32(at + 8, u);
+      __memStoreF32(at + 12, v);
+      __memStoreI32(at + 16, rgba);
+      __memStoreI32(at + 20, bits);
       vertexTotal += 1;
     }
 
     // adds an index of the group being built: its number among the group's vertices
     private function index(k:int):void {
-      mem_store_i32(indices + indexTotal * 4, base + k);
+      __memStoreI32(indices + indexTotal * 4, base + k);
       indexTotal += 1;
       open.count += 1;
     }
 
     private function quadIndices():void {
       var at:int = indices + indexTotal * 4;
-      mem_store_i32(at, base);
-      mem_store_i32(at + 4, base + 1);
-      mem_store_i32(at + 8, base + 2);
-      mem_store_i32(at + 12, base);
-      mem_store_i32(at + 16, base + 2);
-      mem_store_i32(at + 20, base + 3);
+      __memStoreI32(at, base);
+      __memStoreI32(at + 4, base + 1);
+      __memStoreI32(at + 8, base + 2);
+      __memStoreI32(at + 12, base);
+      __memStoreI32(at + 16, base + 2);
+      __memStoreI32(at + 20, base + 3);
       indexTotal += 6;
       open.count += 6;
     }
@@ -995,8 +993,8 @@ package cherry.graphics {
     private function intersection(a:Rect, b:Rect):Rect {
       var x0:Number = Math.max(a.x, b.x);
       var y0:Number = Math.max(a.y, b.y);
-      var x1:Number = Math.min(a.getRight(), b.getRight());
-      var y1:Number = Math.min(a.getBottom(), b.getBottom());
+      var x1:Number = Math.min(a.right, b.right);
+      var y1:Number = Math.min(a.bottom, b.bottom);
       return new Rect(x0, y0, Math.max(0, x1 - x0), Math.max(0, y1 - y0));
     }
 

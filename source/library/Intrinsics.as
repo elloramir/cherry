@@ -21,38 +21,38 @@
 */
 
 package {
-  native function cherry_print(value:*):void;
+  native function trace_print(value:*):void;
 
-  native function mem_load_f64(ptr:int):Number;
-  native function mem_store_f64(ptr:int, value:Number):void;
-  native function mem_load_i32(ptr:int):int;
-  native function mem_store_i32(ptr:int, value:int):void;
-  native function mem_load_ptr(ptr:int):*;
-  native function mem_store_ptr(ptr:int, value:*):void;
-  native function mem_load_f32(ptr:int):Number;
-  native function mem_store_f32(ptr:int, value:Number):void;
-  native function mem_load_u8(ptr:int):int;
-  native function mem_store_u8(ptr:int, value:int):void;
-  native function mem_copy(dst:int, src:int, n:int):void;
-  native function mem_fill(dst:int, value:int, n:int):void;
-  native function mem_pages():int;
-  native function mem_grow(pages:int):int;
-  native function num_format(mode:int, v:Number, digits:Number, buf:int):int;
-  native function __str_addr(s:String):int;
-  native function __addr_str(addr:int):String;
+  native function __memLoadF64(ptr:int):Number;
+  native function __memStoreF64(ptr:int, value:Number):void;
+  native function __memLoadI32(ptr:int):int;
+  native function __memStoreI32(ptr:int, value:int):void;
+  native function __memLoadPtr(ptr:int):*;
+  native function __memStorePtr(ptr:int, value:*):void;
+  native function __memLoadF32(ptr:int):Number;
+  native function __memStoreF32(ptr:int, value:Number):void;
+  native function __memLoadU8(ptr:int):int;
+  native function __memStoreU8(ptr:int, value:int):void;
+  native function __memCopy(dst:int, src:int, n:int):void;
+  native function __memFill(dst:int, value:int, n:int):void;
+  native function __memPages():int;
+  native function __memGrow(pages:int):int;
+  native function number_format(mode:int, v:Number, digits:Number, buf:int):int;
+  native function __strAddr(s:String):int;
+  native function __addrStr(addr:int):String;
   native function __destroy(addr:int):void;
-  native function __obj_addr(o:Object):int;
-  native function __addr_obj(addr:int):Object;
-  native function __any_addr(v:*):int;
-  native function __addr_any(addr:int):*;
-  native function box_tag(v:*):Number;
-  native function value_equal(a:*, b:*):Boolean;
-  native function value_hash(v:*):int;
-  native function gc_retain_ref(v:*):*;
+  native function __objAddr(o:Object):int;
+  native function __addrObj(addr:int):Object;
+  native function __anyAddr(v:*):int;
+  native function __addrAny(addr:int):*;
+  native function __tag(v:*):Number;
+  native function __equal(a:*, b:*):Boolean;
+  native function __hash(v:*):int;
+  native function __retain(v:*):*;
 
-  native function cherry_eprint(value:*):void;
+  native function trace_error(value:*):void;
   native function date_now():Number;
   native function date_tzEast(utcMs:Number):Number;
   native function __release(v:*):Boolean;
-  native function ref_free(v:*):void;
+  native function __free(v:*):void;
 }

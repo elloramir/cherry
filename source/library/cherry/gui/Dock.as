@@ -89,7 +89,7 @@ package cherry.gui {
 
     /** Adds the window `id` to the leaf `n` as a tab (taking it from the leaf it was in). The first tab of a leaf is the open one. */
     public function add(n:DockNode, id:int):void {
-      if (!has(n) || !n.leaf) { throw new Error("a window goes in a leaf of the dock"); }
+      if (!has(n) || !n.isLeaf) { throw new Error("a window goes in a leaf of the dock"); }
       if (n.windows.indexOf(id) >= 0) { return; }
       remove(id);
       n.windows.push(id);
@@ -121,7 +121,7 @@ package cherry.gui {
 
     private function empty(n:DockNode):DockNode {
       if (n == null) { return null; }
-      if (n.leaf) { return n.windows.length == 0 ? n : null; }
+      if (n.isLeaf) { return n.windows.length == 0 ? n : null; }
       var f:DockNode = empty(n.first);
       return f != null ? f : empty(n.second);
     }
@@ -134,13 +134,13 @@ package cherry.gui {
 
     private function search(n:DockNode, id:int):DockNode {
       if (n == null) { return null; }
-      if (n.leaf) { return n.windows.indexOf(id) >= 0 ? n : null; }
+      if (n.isLeaf) { return n.windows.indexOf(id) >= 0 ? n : null; }
       var f:DockNode = search(n.first, id);
       return f != null ? f : search(n.second, id);
     }
 
     private function parent(n:DockNode, of:DockNode):DockNode {
-      if (n == null || n.leaf) { return null; }
+      if (n == null || n.isLeaf) { return null; }
       if (n.first == of || n.second == of) { return n; }
       var p:DockNode = parent(n.first, of);
       return p != null ? p : parent(n.second, of);
@@ -148,7 +148,7 @@ package cherry.gui {
 
     private function collect(n:DockNode, out:Array):void {
       if (n == null) { return; }
-      if (!n.leaf) {
+      if (!n.isLeaf) {
         collect(n.first, out);
         collect(n.second, out);
         return;
@@ -162,7 +162,7 @@ package cherry.gui {
 
     private function pick(n:DockNode, x:Number, y:Number):DockNode {
       if (n == null || !n.rect.contains(x, y)) { return null; }
-      if (n.leaf) { return n; }
+      if (n.isLeaf) { return n; }
       var f:DockNode = pick(n.first, x, y);
       return f != null ? f : pick(n.second, x, y);
     }
@@ -170,7 +170,7 @@ package cherry.gui {
     private function place(n:DockNode, r:Rect, gap:Number, min:Number):void {
       if (n == null) { return; }
       n.rect = r;
-      if (n.leaf) {
+      if (n.isLeaf) {
         if (n.windows.length > 0 && n.windows.indexOf(n.active) < 0) { n.active = int(n.windows[0]); }
         return;
       }

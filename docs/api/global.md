@@ -50,7 +50,6 @@ nav_order: 1
 | [print](#print) | function | Same as trace(). |
 | [trace](#trace) | function | Prints the values separated by spaces, followed by a newline. |
 | [unescape](#unescape) | function | Reverses escape. |
-| [weakClear](#weakclear) | function | Called when `target` is freed: every weak reference to it becomes null. |
 
 ## ArgumentError
 
@@ -1507,6 +1506,14 @@ public function hasOwnProperty(name:*):Boolean
 
 True when the object has its own property called `name`.
 
+#### Object.hasOwn
+
+```as
+public static function hasOwn(o:*, key:*):Boolean
+```
+
+True when `o` has an own property called `key`: a field, a dynamic property, an index of an array or a key of a dictionary.
+
 #### Object.valueOf
 
 ```as
@@ -2285,12 +2292,4 @@ public function unescape(s:String):String
 ```
 
 Reverses escape.
-
-## weakClear()
-
-```as
-public function weakClear(target:int):void
-```
-
-Called when `target` is freed: every weak reference to it becomes null.
 

@@ -20,13 +20,13 @@ package {
     }
 
     private function init():void {
-      Window.setTitle("window test, a title");
+      Window.title = "window test, a title";
       expect("a window is not full screen", false, Window.isFullscreen);
-      Window.setVsync(false);
+      Window.vsync = false;
       expect("vsync off", false, Window.vsync);
-      Window.setVsync(true);
+      Window.vsync = true;
       expect("vsync on", true, Window.vsync);
-      Window.setVsync(false);
+      Window.vsync = false;
       Window.clipboard = "olá, clipboard";
       expect("the clipboard keeps what was set", "olá, clipboard", Window.clipboard);
       Window.clipboard = "";
@@ -37,14 +37,14 @@ package {
       expect("the cursor is hidden", true, Mouse.isHidden);
       Mouse.show();
       expect("and shown", false, Mouse.isHidden);
-      Mouse.setCursor(Mouse.POINTING_HAND);
-      Mouse.setCursor(Mouse.DEFAULT);
+      Mouse.cursor = Mouse.POINTING_HAND;
+      Mouse.cursor = Mouse.DEFAULT;
       expect("no mouse button is held", true, Mouse.isUp(0));
       expect("the mouse did not move", 0, Mouse.deltaX);
       expect("no key is held", true, Keyboard.isUp(Keyboard.A));
       expect("nothing was typed", 0, Keyboard.nextChar());
       expect("no files were dropped", 0, Window.droppedFiles.length);
-      Window.setTargetFps(100);
+      Window.targetFps = 100;
     }
 
     // 30 frames held to 100 a second take a third of a second, and not much longer

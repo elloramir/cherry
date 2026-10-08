@@ -141,10 +141,10 @@ A layer of an Aseprite file (an image layer, a group or a tilemap).
 public function get visible():Boolean
 ```
 
-#### AseLayer.background
+#### AseLayer.isBackground
 
 ```as
-public function get background():Boolean
+public function get isBackground():Boolean
 ```
 
 #### AseLayer.isGroup

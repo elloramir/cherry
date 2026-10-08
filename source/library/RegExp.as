@@ -660,10 +660,10 @@ package {
       return out;
     }
 
-    public function __groups():int { return groupCount; }
-    public function __matchStart():int { return caps[0]; }
-    public function __matchEnd():int { return caps[1]; }
-    public function __group(i:int):* { return capture(i); }
-    public function __find(str:String, from:int):Boolean { return search(str, from); }
+    internal function groupTotal():int { return groupCount; }
+    internal function matchStart():int { return caps[0]; }
+    internal function matchEnd():int { return caps[1]; }
+    internal function groupAt(i:int):* { return capture(i); }
+    internal function findFrom(str:String, from:int):Boolean { return search(str, from); }
   }
 }

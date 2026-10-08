@@ -28,12 +28,12 @@ package cherry.system {
     /** Cursor y in window pixels. */
     public static function get y():Number { return mouse_y(); }
     /** True while the button (0 left, 1 right, 2 middle) is held. */
-    public static function isDown(button:int):Boolean { return mouse_down(button); }
+    public static function isDown(button:int):Boolean { return mouse_isDown(button); }
     /** True during the frame in which the button went down. */
-    public static function isPressed(button:int):Boolean { return mouse_pressed(button); }
+    public static function isPressed(button:int):Boolean { return mouse_isPressed(button); }
     /** True during the frame in which the button was let go. */
-    public static function isReleased(button:int):Boolean { return mouse_released(button); }
-    /** Cursor shapes for `setCursor`. */
+    public static function isReleased(button:int):Boolean { return mouse_isReleased(button); }
+    /** Cursor shapes for `cursor`. */
     public static const DEFAULT:int = 0;
     public static const ARROW:int = 1;
     public static const IBEAM:int = 2;
@@ -46,46 +46,52 @@ package cherry.system {
     public static const RESIZE_ALL:int = 9;
     public static const NOT_ALLOWED:int = 10;
 
+    private static var shape:int = DEFAULT;
+
     /** True while the button is not held. */
-    public static function isUp(button:int):Boolean { return !mouse_down(button); }
+    public static function isUp(button:int):Boolean { return !mouse_isDown(button); }
     /** How far the cursor moved sideways since the previous frame, in window pixels. It keeps counting while the mouse is locked. */
-    public static function get deltaX():Number { return mouse_dx(); }
+    public static function get deltaX():Number { return mouse_deltaX(); }
     /** How far the cursor moved up or down since the previous frame. */
-    public static function get deltaY():Number { return mouse_dy(); }
+    public static function get deltaY():Number { return mouse_deltaY(); }
 
     /** Shows the cursor over the window. */
     public static function show():void { mouse_show(true); }
     /** Hides the cursor over the window. */
     public static function hide():void { mouse_show(false); }
     /** True while the cursor is hidden. */
-    public static function get isHidden():Boolean { return mouse_hidden(); }
+    public static function get isHidden():Boolean { return mouse_isHidden(); }
     /** Holds the cursor in the window and hides it, for a mouse that only moves things (a camera): `deltaX` and `deltaY` still tell how much. */
     public static function lock():void { mouse_lock(true); }
     /** Lets the cursor go. */
     public static function unlock():void { mouse_lock(false); }
     /** True while the cursor is held in the window. */
-    public static function get isLocked():Boolean { return mouse_locked(); }
-    /** Sets the shape of the cursor over the window to one of the constants above. */
-    public static function setCursor(shape:int):void { mouse_cursorSet(shape); }
+    public static function get isLocked():Boolean { return mouse_isLocked(); }
+    /** The shape of the cursor over the window: one of the constants above. */
+    public static function get cursor():int { return shape; }
+    public static function set cursor(value:int):void {
+      shape = value;
+      mouse_setCursor(value);
+    }
 
     /** Wheel turned sideways since the previous frame (positive to the right). */
-    public static function get wheelX():Number { return wheel_x(); }
+    public static function get wheelX():Number { return mouse_wheelX(); }
     /** Wheel turned since the previous frame (positive away from the user, up). */
-    public static function get wheelY():Number { return wheel_y(); }
+    public static function get wheelY():Number { return mouse_wheelY(); }
 
     private static native function mouse_x():Number;
     private static native function mouse_y():Number;
-    private static native function mouse_down(button:int):Boolean;
-    private static native function mouse_pressed(button:int):Boolean;
-    private static native function mouse_released(button:int):Boolean;
-    private static native function mouse_dx():Number;
-    private static native function mouse_dy():Number;
+    private static native function mouse_isDown(button:int):Boolean;
+    private static native function mouse_isPressed(button:int):Boolean;
+    private static native function mouse_isReleased(button:int):Boolean;
+    private static native function mouse_deltaX():Number;
+    private static native function mouse_deltaY():Number;
     private static native function mouse_show(on:Boolean):void;
-    private static native function mouse_hidden():Boolean;
+    private static native function mouse_isHidden():Boolean;
     private static native function mouse_lock(on:Boolean):void;
-    private static native function mouse_locked():Boolean;
-    private static native function mouse_cursorSet(shape:int):void;
-    private static native function wheel_x():Number;
-    private static native function wheel_y():Number;
+    private static native function mouse_isLocked():Boolean;
+    private static native function mouse_setCursor(shape:int):void;
+    private static native function mouse_wheelX():Number;
+    private static native function mouse_wheelY():Number;
   }
 }

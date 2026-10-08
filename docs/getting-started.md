@@ -85,7 +85,7 @@ package {
 
     private function frame():void {
       if (Keyboard.isPressed(Keyboard.ESCAPE)) { Window.close(); }
-      x += 120 * Window.deltaTime();
+      x += 120 * Window.deltaTime;
       gfx.beginFrame();
       gfx.setColor(new Color(1, 0.3, 0.4));
       gfx.rect(x % 900, 200, 60, 60);
@@ -100,15 +100,15 @@ What the window, the keyboard and the mouse can do, beyond the frame event:
 
 | | |
 |---|---|
-| the window | `setTitle`, `isFullscreen` and `toggleFullscreen`, `isFocused`, `isMinimized`, `dpiScale`, `width()` and `height()`, `time` and `fps`, `setVsync` and `setTargetFps`, `clipboard`, `droppedFiles` |
+| the window | `title`, `isFullscreen` and `toggleFullscreen`, `isFocused`, `isMinimized`, `dpiScale`, `width` and `height`, `deltaTime`, `time` and `fps`, `vsync` and `targetFps`, `clipboard`, `droppedFiles` |
 | its events | `setInitEvent`, `setFrameEvent`, `setInputEvent`, `setResizeEvent`, `setFocusEvent`, `setCloseRequestEvent` (with `cancelClose`), `setDropEvent`, `setCloseEvent` |
 | the keyboard | `isDown`, `isPressed`, `isReleased`, `isUp` for the key codes, and `nextChar` for what was typed (Unicode, as the layout makes it) |
-| the mouse | `x`, `y`, `deltaX`, `deltaY`, `wheelX`, `wheelY`, the buttons as for keys, `show`, `hide`, `lock`, `unlock`, `setCursor` |
+| the mouse | `x`, `y`, `deltaX`, `deltaY`, `wheelX`, `wheelY`, the buttons as for keys, `show`, `hide`, `lock`, `unlock`, `cursor` |
 
-Frames wait for the display by default; `Window.setVsync(false)` shows each one as soon as it is drawn, and `Window.setTargetFps(144)` holds a program to a rate then.
+Frames wait for the display by default; `Window.vsync = false` shows each one as soon as it is drawn, and `Window.targetFps = 144` holds a program to a rate then.
 
-The graphics are layers you can use from the bottom. `OpenGL` is OpenGL ES 3 as the program gets it: its constants and its functions, one for one (`OpenGL.clear(OpenGL.COLOR_BUFFER_BIT)`), and nothing else. `Texture`, `FrameBuffer` and `Shader` make and keep what takes many calls: an image in video memory, a place to draw that is not the window, and a program that knows its uniforms and attributes and takes values for the uniforms. `Batcher` does the 2D drawing on top of them, into the window or into a `FrameBuffer` (`setFrameBuffer`), with its own `Shader` or one you give it (`pushShader`). The `examples/cube.as` draws in 3D with `OpenGL` and `Shader` alone.
+The graphics are layers you can use from the bottom. `OpenGL` is OpenGL ES 3 as the program gets it: its constants and its functions, one for one (`OpenGL.clear(OpenGL.COLOR_BUFFER_BIT)`), and nothing else. `Texture`, `FrameBuffer` and `Shader` make and keep what takes many calls: an image in video memory, a place to draw that is not the window, and a program that knows its uniforms and attributes and takes values for the uniforms. `Batcher` does the 2D drawing on top of them, into the window or into a `FrameBuffer` (`frameBuffer`), with its own `Shader` or one you give it (`pushShader`). The `examples/cube.as` draws in 3D with `OpenGL` and `Shader` alone.
 
-`Window.deltaTime()` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
+`Window.deltaTime` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
 
 The `examples/` folder has complete programs: a 3D cube, an Asteroids clone, a GUI demo and `tinylink`, a platformer with sprites, tilesets, rooms and a boss.

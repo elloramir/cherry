@@ -33,10 +33,10 @@ package {
     private function checkPixel(name:String, img:Image, x:int, y:int, r:int, g:int, b:int, a:int):void {
       var idx:int = (y * img.width + x) * 4;
       var ptr:int = img.data.pointer + idx;
-      var pr:int = mem_load_u8(ptr);
-      var pg:int = mem_load_u8(ptr + 1);
-      var pb:int = mem_load_u8(ptr + 2);
-      var pa:int = mem_load_u8(ptr + 3);
+      var pr:int = __memLoadU8(ptr);
+      var pg:int = __memLoadU8(ptr + 1);
+      var pb:int = __memLoadU8(ptr + 2);
+      var pa:int = __memLoadU8(ptr + 3);
       if (pr != r || pg != g || pb != b || pa != a) {
         throw new Error(name + " (" + x + "," + y + "): got (" + pr + "," + pg + "," + pb + "," + pa + "), want (" + r + "," + g + "," + b + "," + a + ")");
       }
@@ -87,25 +87,25 @@ package {
       var img:Image = new Image(2, 2);
       var ptr:int = img.data.pointer;
 
-      mem_store_u8(ptr + 0, 255);  // pixel 0: red
-      mem_store_u8(ptr + 1, 0);
-      mem_store_u8(ptr + 2, 0);
-      mem_store_u8(ptr + 3, 255);
+      __memStoreU8(ptr + 0, 255);  // pixel 0: red
+      __memStoreU8(ptr + 1, 0);
+      __memStoreU8(ptr + 2, 0);
+      __memStoreU8(ptr + 3, 255);
 
-      mem_store_u8(ptr + 4, 255);  // pixel 1: red
-      mem_store_u8(ptr + 5, 0);
-      mem_store_u8(ptr + 6, 0);
-      mem_store_u8(ptr + 7, 255);
+      __memStoreU8(ptr + 4, 255);  // pixel 1: red
+      __memStoreU8(ptr + 5, 0);
+      __memStoreU8(ptr + 6, 0);
+      __memStoreU8(ptr + 7, 255);
 
-      mem_store_u8(ptr + 8, 0);    // pixel 2: green
-      mem_store_u8(ptr + 9, 255);
-      mem_store_u8(ptr + 10, 0);
-      mem_store_u8(ptr + 11, 255);
+      __memStoreU8(ptr + 8, 0);    // pixel 2: green
+      __memStoreU8(ptr + 9, 255);
+      __memStoreU8(ptr + 10, 0);
+      __memStoreU8(ptr + 11, 255);
 
-      mem_store_u8(ptr + 12, 0);   // pixel 3: green
-      mem_store_u8(ptr + 13, 255);
-      mem_store_u8(ptr + 14, 0);
-      mem_store_u8(ptr + 15, 255);
+      __memStoreU8(ptr + 12, 0);   // pixel 3: green
+      __memStoreU8(ptr + 13, 255);
+      __memStoreU8(ptr + 14, 0);
+      __memStoreU8(ptr + 15, 255);
 
       var encoded:ByteArray = Qoi.encode(img);
       check("encoded size", encoded.length > 14, true);
@@ -133,10 +133,10 @@ package {
           var b:int = ((x + y) * 3) & 0xFF;
           var a:int = ((seed >> 8) & 0xFF) | 0x80;
 
-          mem_store_u8(ptr, r);
-          mem_store_u8(ptr + 1, g);
-          mem_store_u8(ptr + 2, b);
-          mem_store_u8(ptr + 3, a);
+          __memStoreU8(ptr, r);
+          __memStoreU8(ptr + 1, g);
+          __memStoreU8(ptr + 2, b);
+          __memStoreU8(ptr + 3, a);
 
           seed = (seed * 75 + 74) % 65537;
         }
@@ -155,15 +155,15 @@ package {
           var decIdx:int = (py * w + px) * 4;
           var decPtr:int = decoded.data.pointer + decIdx;
 
-          var orig_r:int = mem_load_u8(origPtr);
-          var orig_g:int = mem_load_u8(origPtr + 1);
-          var orig_b:int = mem_load_u8(origPtr + 2);
-          var orig_a:int = mem_load_u8(origPtr + 3);
+          var orig_r:int = __memLoadU8(origPtr);
+          var orig_g:int = __memLoadU8(origPtr + 1);
+          var orig_b:int = __memLoadU8(origPtr + 2);
+          var orig_a:int = __memLoadU8(origPtr + 3);
 
-          var dec_r:int = mem_load_u8(decPtr);
-          var dec_g:int = mem_load_u8(decPtr + 1);
-          var dec_b:int = mem_load_u8(decPtr + 2);
-          var dec_a:int = mem_load_u8(decPtr + 3);
+          var dec_r:int = __memLoadU8(decPtr);
+          var dec_g:int = __memLoadU8(decPtr + 1);
+          var dec_b:int = __memLoadU8(decPtr + 2);
+          var dec_a:int = __memLoadU8(decPtr + 3);
 
           if (orig_r != dec_r || orig_g != dec_g || orig_b != dec_b || orig_a != dec_a) {
             throw new Error("roundtrip pixel (" + px + "," + py + "): got (" + dec_r + "," + dec_g + "," + dec_b + "," + dec_a + "), want (" + orig_r + "," + orig_g + "," + orig_b + "," + orig_a + ")");
@@ -180,7 +180,7 @@ package {
       var dataPtr:int = data.pointer;
       var i:int = 0;
       while (i < data.length - 10) {
-        mem_store_u8(cutPtr + i, mem_load_u8(dataPtr + i));
+        __memStoreU8(cutPtr + i, __memLoadU8(dataPtr + i));
         i += 1;
       }
 
@@ -195,12 +195,12 @@ package {
     private function testBadMagic():void {
       var data:ByteArray = new ByteArray();
       data.length = 14;
-      mem_store_u8(data.pointer, 255);
-      mem_store_u8(data.pointer + 1, 255);
-      mem_store_u8(data.pointer + 2, 255);
-      mem_store_u8(data.pointer + 3, 255);
-      mem_store_u8(data.pointer + 12, 4);
-      mem_store_u8(data.pointer + 13, 0);
+      __memStoreU8(data.pointer, 255);
+      __memStoreU8(data.pointer + 1, 255);
+      __memStoreU8(data.pointer + 2, 255);
+      __memStoreU8(data.pointer + 3, 255);
+      __memStoreU8(data.pointer + 12, 4);
+      __memStoreU8(data.pointer + 13, 0);
 
       try {
         Qoi.decode(data);
@@ -213,10 +213,10 @@ package {
     private function test1x1():void {
       var img:Image = new Image(1, 1);
       var ptr:int = img.data.pointer;
-      mem_store_u8(ptr, 123);
-      mem_store_u8(ptr + 1, 45);
-      mem_store_u8(ptr + 2, 67);
-      mem_store_u8(ptr + 3, 89);
+      __memStoreU8(ptr, 123);
+      __memStoreU8(ptr + 1, 45);
+      __memStoreU8(ptr + 2, 67);
+      __memStoreU8(ptr + 3, 89);
 
       var encoded:ByteArray = Qoi.encode(img);
       check("1x1 encoded length", encoded.length > 14, true);
@@ -235,8 +235,8 @@ package {
       var origPtr:int = data.pointer;
       var encPtr:int = encoded.pointer;
       for (var i:int = 0; i < data.length; i++) {
-        var origByte:int = mem_load_u8(origPtr + i);
-        var encByte:int = mem_load_u8(encPtr + i);
+        var origByte:int = __memLoadU8(origPtr + i);
+        var encByte:int = __memLoadU8(encPtr + i);
         if (origByte != encByte) {
           throw new Error("encoder byte mismatch at offset " + i + ": got " + encByte + ", want " + origByte);
         }

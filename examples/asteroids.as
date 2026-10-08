@@ -96,8 +96,8 @@ package {
       while (i < count) {
         var angle:Number = Math.random() * 6.2831853;
         var dist:Number = 200 + Math.random() * 200;
-        var x:Number = Window.width() / 2 + Math.cos(angle) * dist;
-        var y:Number = Window.height() / 2 + Math.sin(angle) * dist;
+        var x:Number = Window.width / 2 + Math.cos(angle) * dist;
+        var y:Number = Window.height / 2 + Math.sin(angle) * dist;
         var speed:Number = 20 + Math.random() * 60;
         var heading:Number = Math.random() * 6.2831853;
         rocks.push(new Rock(x, y, Math.cos(heading) * speed, Math.sin(heading) * speed, 24));
@@ -106,10 +106,10 @@ package {
     }
 
     public function wrap(e:Ship):void {
-      if (e.x < 0) { e.x += Window.width(); }
-      if (e.x > Window.width()) { e.x -= Window.width(); }
-      if (e.y < 0) { e.y += Window.height(); }
-      if (e.y > Window.height()) { e.y -= Window.height(); }
+      if (e.x < 0) { e.x += Window.width; }
+      if (e.x > Window.width) { e.x -= Window.width; }
+      if (e.y < 0) { e.y += Window.height; }
+      if (e.y > Window.height) { e.y -= Window.height; }
     }
 
     public function dist(ax:Number, ay:Number, bx:Number, by:Number):Number {
@@ -152,7 +152,7 @@ package {
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         b.life -= dt;
-        if (b.life <= 0 || b.x < 0 || b.x > Window.width() || b.y < 0 || b.y > Window.height()) {
+        if (b.life <= 0 || b.x < 0 || b.x > Window.width || b.y < 0 || b.y > Window.height) {
           bullets[i] = bullets[bullets.length - 1];
           bullets.pop();
         } else {
@@ -165,10 +165,10 @@ package {
         var r:Rock = rocks[i];
         r.x += r.vx * dt;
         r.y += r.vy * dt;
-        if (r.x < 0) { r.x += Window.width(); }
-        if (r.x > Window.width()) { r.x -= Window.width(); }
-        if (r.y < 0) { r.y += Window.height(); }
-        if (r.y > Window.height()) { r.y -= Window.height(); }
+        if (r.x < 0) { r.x += Window.width; }
+        if (r.x > Window.width) { r.x -= Window.width; }
+        if (r.y < 0) { r.y += Window.height; }
+        if (r.y > Window.height) { r.y -= Window.height; }
 
         var hit:Boolean = false;
         var j:int = 0;
@@ -231,7 +231,7 @@ package {
     }
 
     public function tick():void {
-      var dt:Number = Window.deltaTime();
+      var dt:Number = Window.deltaTime;
       if (dt > 0.05) { dt = 0.05; }
       update(dt);
       render();

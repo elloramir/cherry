@@ -144,8 +144,6 @@ typedef struct Codegen {
   String pkg;
   const char *filename;
   Wasm wasm;
-  int import_trace;
-  int import_trace_num;
   int import_strlen;
   int import_alloc;
   int import_retain;

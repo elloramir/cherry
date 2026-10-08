@@ -31,26 +31,26 @@ package {
 
   /** The property bag of an object (the field `__dyn` of Object is the first field of every class). */
   internal function bagOf(o:*, create:Boolean):PropertyBag {
-    if (box_tag(o) != 3) { return null; }
-    var a:int = __any_addr(o);
-    var b:* = mem_load_ptr(a + 12);
+    if (__tag(o) != 3) { return null; }
+    var a:int = __anyAddr(o);
+    var b:* = __memLoadPtr(a + 12);
     if (b != null) { return PropertyBag(b); }
     if (!create) { return null; }
     var nb:PropertyBag = new PropertyBag();
-    mem_store_ptr(a + 12, gc_retain_ref(nb));
-    mem_store_i32(a, 1);
+    __memStorePtr(a + 12, __retain(nb));
+    __memStoreI32(a, 1);
     return nb;
   }
 
   /** True for an instance of a class that was not declared dynamic: no property can be added to it or taken from it. */
   internal function sealed(o:*):Boolean {
-    return box_tag(o) == 3 && !__isDynamic(o);
+    return __tag(o) == 3 && !__isDynamic(o);
   }
 
   /** What the class of the value says about a property: 1 it exists, 2 it has a getter and no setter, 4 a setter and no getter, 8 it is public. */
   internal function flagsOf(o:*, name:String):int {
     if (name == "__dyn") { return 0; }
-    return __reflect_flags(o, name);
+    return __reflectFlags(o, name);
   }
 
   internal function hasField(o:*, name:String):Boolean {
@@ -121,19 +121,19 @@ package {
 
   /** The property bag of an instance of Object itself (it has no fields, so the bag is all there is), or null for any other value. */
   internal function plainBag(o:*, create:Boolean):PropertyBag {
-    if (box_tag(o) != 3) { return null; }
-    var a:int = __any_addr(o);
+    if (__tag(o) != 3) { return null; }
+    var a:int = __anyAddr(o);
     if (objectId == 0) {
       var probe:Object = new Object();
-      objectId = mem_load_i32(__any_addr(probe) + 4);
+      objectId = __memLoadI32(__anyAddr(probe) + 4);
     }
-    if (mem_load_i32(a + 4) != objectId) { return null; }
-    var b:* = mem_load_ptr(a + 12);
+    if (__memLoadI32(a + 4) != objectId) { return null; }
+    var b:* = __memLoadPtr(a + 12);
     if (b != null) { return PropertyBag(b); }
     if (!create) { return null; }
     var nb:PropertyBag = new PropertyBag();
-    mem_store_ptr(a + 12, gc_retain_ref(nb));
-    mem_store_i32(a, 1);
+    __memStorePtr(a + 12, __retain(nb));
+    __memStoreI32(a, 1);
     return nb;
   }
 
@@ -157,7 +157,7 @@ package {
     var bag:PropertyBag = bagOf(o, false);
     if (bag != null && bag.replace(name, value)) { return; }
     if (accessOnly(o, "-", name)) { throw new ReferenceError("Error #1074: Illegal write to read-only property " + name + " on " + __className(o) + ".", 1074); }
-    if (hasField(o, name)) { __reflect_set(o, name, value); return; }
+    if (hasField(o, name)) { __reflectSet(o, name, value); return; }
     if (sealed(o)) { throw new ReferenceError("Error #1056: Cannot create property " + name + " on " + __className(o) + ".", 1056); }
     bagOf(o, true).set(name, value);
   }
@@ -168,7 +168,7 @@ package {
     var i:int = 0;
     while (i < all.length) {
       var n:String = String(all[i]);
-      if (hasField(o, n) || __reflect_get(o, n) != null) { return n; }
+      if (hasField(o, n) || __reflectGet(o, n) != null) { return n; }
       i += 1;
     }
     return String(all[0]);
@@ -206,12 +206,12 @@ package {
       if (name == "length") { return a.length; }
       if (name == "index") { return a.index; }
       if (name == "input") { return a.input; }
-      return __reflect_get(o, name);
+      return __reflectGet(o, name);
     }
     if (o is String) { return name == "length" ? String(o).length : null; }
     if (o is Dictionary) { var d:Dictionary = o; return name == "count" ? d.count : d.get(name); }
     if (accessOnly(o, "+", name)) { throw new ReferenceError("Error #1077: Illegal read of write-only property " + name + " on " + __className(o) + ".", 1077); }
-    var v:* = __reflect_get(o, name);
+    var v:* = __reflectGet(o, name);
     if (v != null) { return v; }
     if (sealed(o) && !hasField(o, name)) {
       throw new ReferenceError("Error #1069: Property " + name + " not found on " + __className(o) + " and there is no default value.", 1069);
@@ -221,9 +221,9 @@ package {
 
   /** key in x */
   public function __dynIn(o:*, key:*):Boolean {
-    if (o is Array) { var a:Array = o; var i:int = key; return (i >= 0 && i < a.length) || a.__hasNegative(i); }
+    if (o is Array) { var a:Array = o; var i:int = key; return (i >= 0 && i < a.length) || a.hasNegative(i); }
     if (o is Dictionary) { var d:Dictionary = o; return d.has(key); }
-    return __hasOwn(o, key);
+    return Object.hasOwn(o, key);
   }
 
   /** delete x[key] */
@@ -234,17 +234,6 @@ package {
     var bag:PropertyBag = bagOf(o, false);
     if (bag != null) { bag.remove(String(key)); }
     return true;
-  }
-
-  /** x.hasOwnProperty(key) */
-  public function __hasOwn(o:*, key:*):Boolean {
-    if (o == null) { return false; }
-    if (o is Array) { var a:Array = o; var i:int = key; return i >= 0 && i < a.length; }
-    if (o is Dictionary) { var d:Dictionary = o; return d.has(key); }
-    var name:String = String(key);
-    if (hasField(o, name)) { return true; }
-    var bag:PropertyBag = bagOf(o, false);
-    return bag != null && bag.has(name);
   }
 
   /** The keys for a for-in loop (array indices are numbers). */
@@ -259,7 +248,7 @@ package {
       var j:int = 0;
       while (j < d.count) { out.push(d.keyAt(j)); j += 1; }
     } else if (o != null) {
-      var names:Array = __reflect_names(o).split(",");
+      var names:Array = __reflectNames(o).split(",");
       var k:int = 0;
       while (k < names.length) {
         var n:String = String(names[k]);

@@ -144,10 +144,10 @@ package {
           var grad:int = ((x * 255) / w) + ((y * 255) / h);
           seed = (seed * 75 + 74) % 65537;
           var noise:int = seed & 255;
-          mem_store_u8(p, (grad + noise) & 255);
-          mem_store_u8(p + 1, (grad - noise + 256) & 255);
-          mem_store_u8(p + 2, (grad * 2) & 255);
-          mem_store_u8(p + 3, (grad * 3) & 255);
+          __memStoreU8(p, (grad + noise) & 255);
+          __memStoreU8(p + 1, (grad - noise + 256) & 255);
+          __memStoreU8(p + 2, (grad * 2) & 255);
+          __memStoreU8(p + 3, (grad * 3) & 255);
           x += 1;
         }
         y += 1;
@@ -160,8 +160,8 @@ package {
       var dstPtr:int = decoded.data.pointer;
       var i:int = 0;
       while (i < w * h * 4) {
-        var sv:int = mem_load_u8(srcPtr + i);
-        var dv:int = mem_load_u8(dstPtr + i);
+        var sv:int = __memLoadU8(srcPtr + i);
+        var dv:int = __memLoadU8(dstPtr + i);
         if (sv != dv) { throw new Error("round trip mismatch at " + i); }
         i += 1;
       }
@@ -173,7 +173,7 @@ package {
       var data:ByteArray = FS.readBytes("tests/cherry/fixtures/image/bmp_24.bmp");
       var truncated:ByteArray = new ByteArray();
       truncated.length = Math.max(1, data.length - 10);
-      mem_copy(truncated.pointer, data.pointer, truncated.length);
+      __memCopy(truncated.pointer, data.pointer, truncated.length);
       data.dispose();
       var thrown:Boolean = false;
       try {
@@ -188,8 +188,8 @@ package {
     private function testBadMagic():void {
       var data:ByteArray = new ByteArray();
       data.length = 14;
-      mem_store_u8(data.pointer, 66);
-      mem_store_u8(data.pointer + 1, 65);
+      __memStoreU8(data.pointer, 66);
+      __memStoreU8(data.pointer + 1, 65);
       var thrown:Boolean = false;
       try {
         Bmp.decode(data);
@@ -203,7 +203,7 @@ package {
     private function testUnsupportedCompression():void {
       var data:ByteArray = FS.readBytes("tests/cherry/fixtures/image/bmp_24.bmp");
       var p:int = data.pointer;
-      mem_store_u8(p + 14 + 16, 1);
+      __memStoreU8(p + 14 + 16, 1);
       var thrown:Boolean = false;
       try {
         Bmp.decode(data);
@@ -217,10 +217,10 @@ package {
     }
 
     private function checkPixel(p:int, r:int, g:int, b:int, a:int):void {
-      var pr:int = mem_load_u8(p);
-      var pg:int = mem_load_u8(p + 1);
-      var pb:int = mem_load_u8(p + 2);
-      var pa:int = mem_load_u8(p + 3);
+      var pr:int = __memLoadU8(p);
+      var pg:int = __memLoadU8(p + 1);
+      var pb:int = __memLoadU8(p + 2);
+      var pa:int = __memLoadU8(p + 3);
       if (pr != r || pg != g || pb != b || pa != a) {
         throw new Error("pixel mismatch: got (" + pr + "," + pg + "," + pb + "," + pa + ") expected (" + r + "," + g + "," + b + "," + a + ")");
       }

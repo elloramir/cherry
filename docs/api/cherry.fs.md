@@ -197,7 +197,7 @@ Sets the modification time (milliseconds since 1970); creates an empty file when
 #### FS.cwd
 
 ```as
-public static function cwd():String
+public static function get cwd():String
 ```
 
 The current working directory.
@@ -221,7 +221,7 @@ The absolute path of an existing file or directory, with links resolved.
 #### FS.home
 
 ```as
-public static function home():String
+public static function get home():String
 ```
 
 The home directory of the user.
@@ -229,7 +229,7 @@ The home directory of the user.
 #### FS.temp
 
 ```as
-public static function temp():String
+public static function get temp():String
 ```
 
 The directory for temporary files.
@@ -237,7 +237,7 @@ The directory for temporary files.
 #### FS.dataDir
 
 ```as
-public static function dataDir():String
+public static function get dataDir():String
 ```
 
 The directory for the data of applications (saves, caches that matter).
@@ -245,7 +245,7 @@ The directory for the data of applications (saves, caches that matter).
 #### FS.configDir
 
 ```as
-public static function configDir():String
+public static function get configDir():String
 ```
 
 The directory for configuration files.
@@ -253,7 +253,7 @@ The directory for configuration files.
 #### FS.cacheDir
 
 ```as
-public static function cacheDir():String
+public static function get cacheDir():String
 ```
 
 The directory for data that can be recreated.
@@ -261,7 +261,7 @@ The directory for data that can be recreated.
 #### FS.executableDir
 
 ```as
-public static function executableDir():String
+public static function get executableDir():String
 ```
 
 The directory that holds the running program.

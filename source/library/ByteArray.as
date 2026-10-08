@@ -49,7 +49,7 @@ package {
       if (n < 0) { throw new RangeError("invalid length " + n); }
       if (n > size) {
         reserve(n);
-        mem_fill(data + size, 0, n - size);
+        __memFill(data + size, 0, n - size);
       }
       size = n;
       if (position > n) { position = n; }
@@ -73,9 +73,9 @@ package {
       if (n <= cap) { return; }
       var nc:int = cap < 64 ? 64 : cap * 2;
       while (nc < n) { nc = nc * 2; }
-      var nd:int = mem_alloc(nc);
-      if (size > 0) { mem_copy(nd, data, size); }
-      mem_free(data);
+      var nd:int = memAlloc(nc);
+      if (size > 0) { __memCopy(nd, data, size); }
+      memFree(data);
       data = nd;
       cap = nc;
     }
@@ -84,7 +84,7 @@ package {
       var end:int = position + n;
       if (end > size) {
         reserve(end);
-        if (position > size) { mem_fill(data + size, 0, position - size); }
+        if (position > size) { __memFill(data + size, 0, position - size); }
         size = end;
       }
     }
@@ -94,7 +94,7 @@ package {
     }
 
     public function dispose():void {
-      mem_free(data);
+      memFree(data);
       data = 0;
       cap = 0;
       size = 0;
@@ -108,25 +108,25 @@ package {
 
     public function __get(i:int):int {
       if (i < 0 || i >= size) { return 0; }
-      return mem_load_u8(data + i);
+      return __memLoadU8(data + i);
     }
 
     public function __set(i:int, v:int):void {
       if (i < 0) { throw new RangeError("index " + i + " is negative"); }
       if (i >= size) { length = i + 1; }
-      mem_store_u8(data + i, v);
+      __memStoreU8(data + i, v);
     }
 
     public function readByte():int {
       need(1);
-      var v:int = mem_load_u8(data + position);
+      var v:int = __memLoadU8(data + position);
       position += 1;
       return v >= 128 ? v - 256 : v;
     }
 
     public function readUnsignedByte():int {
       need(1);
-      var v:int = mem_load_u8(data + position);
+      var v:int = __memLoadU8(data + position);
       position += 1;
       return v;
     }
@@ -135,8 +135,8 @@ package {
 
     public function readUnsignedShort():int {
       need(2);
-      var a:int = mem_load_u8(data + position);
-      var b:int = mem_load_u8(data + position + 1);
+      var a:int = __memLoadU8(data + position);
+      var b:int = __memLoadU8(data + position + 1);
       position += 2;
       return little ? a | (b << 8) : b | (a << 8);
     }
@@ -149,10 +149,10 @@ package {
     public function readInt():int {
       need(4);
       var p:int = data + position;
-      var a:int = mem_load_u8(p);
-      var b:int = mem_load_u8(p + 1);
-      var c:int = mem_load_u8(p + 2);
-      var d:int = mem_load_u8(p + 3);
+      var a:int = __memLoadU8(p);
+      var b:int = __memLoadU8(p + 1);
+      var c:int = __memLoadU8(p + 2);
+      var d:int = __memLoadU8(p + 3);
       position += 4;
       return little ? a | (b << 8) | (c << 16) | (d << 24) : d | (c << 8) | (b << 16) | (a << 24);
     }
@@ -167,9 +167,9 @@ package {
       var i:int = 0;
       var p:int = data + position;
       if (order) {
-        while (i < 8) { mem_store_u8(s + i, mem_load_u8(p + i)); i += 1; }
+        while (i < 8) { __memStoreU8(s + i, __memLoadU8(p + i)); i += 1; }
       } else {
-        while (i < 8) { mem_store_u8(s + i, mem_load_u8(p + 7 - i)); i += 1; }
+        while (i < 8) { __memStoreU8(s + i, __memLoadU8(p + 7 - i)); i += 1; }
       }
       return s;
     }
@@ -179,16 +179,16 @@ package {
       var s:int = scratch8();
       var p:int = data + position;
       var i:int = 0;
-      while (i < 4) { mem_store_u8(s + i, mem_load_u8(little ? p + i : p + 3 - i)); i += 1; }
+      while (i < 4) { __memStoreU8(s + i, __memLoadU8(little ? p + i : p + 3 - i)); i += 1; }
       position += 4;
-      return mem_load_f32(s);
+      return __memLoadF32(s);
     }
 
     public function readDouble():Number {
       need(8);
       var s:int = load8(little);
       position += 8;
-      return mem_load_f64(s);
+      return __memLoadF64(s);
     }
 
     /** `length` bytes as text (UTF-8). */
@@ -217,13 +217,13 @@ package {
 
     internal function copyIn(src:int, n:int):void {
       room(n);
-      mem_copy(data + position, src, n);
+      __memCopy(data + position, src, n);
       position += n;
     }
 
     public function writeByte(v:int):void {
       room(1);
-      mem_store_u8(data + position, v);
+      __memStoreU8(data + position, v);
       position += 1;
     }
 
@@ -232,8 +232,8 @@ package {
     public function writeShort(v:int):void {
       room(2);
       var p:int = data + position;
-      if (little) { mem_store_u8(p, v); mem_store_u8(p + 1, v >> 8); }
-      else { mem_store_u8(p, v >> 8); mem_store_u8(p + 1, v); }
+      if (little) { __memStoreU8(p, v); __memStoreU8(p + 1, v >> 8); }
+      else { __memStoreU8(p, v >> 8); __memStoreU8(p + 1, v); }
       position += 2;
     }
 
@@ -241,9 +241,9 @@ package {
       room(4);
       var p:int = data + position;
       if (little) {
-        mem_store_u8(p, v); mem_store_u8(p + 1, v >> 8); mem_store_u8(p + 2, v >> 16); mem_store_u8(p + 3, v >> 24);
+        __memStoreU8(p, v); __memStoreU8(p + 1, v >> 8); __memStoreU8(p + 2, v >> 16); __memStoreU8(p + 3, v >> 24);
       } else {
-        mem_store_u8(p, v >> 24); mem_store_u8(p + 1, v >> 16); mem_store_u8(p + 2, v >> 8); mem_store_u8(p + 3, v);
+        __memStoreU8(p, v >> 24); __memStoreU8(p + 1, v >> 16); __memStoreU8(p + 2, v >> 8); __memStoreU8(p + 3, v);
       }
       position += 4;
     }
@@ -252,21 +252,21 @@ package {
 
     public function writeFloat(v:Number):void {
       var s:int = scratch8();
-      mem_store_f32(s, v);
+      __memStoreF32(s, v);
       room(4);
       var p:int = data + position;
       var i:int = 0;
-      while (i < 4) { mem_store_u8(p + i, mem_load_u8(little ? s + i : s + 3 - i)); i += 1; }
+      while (i < 4) { __memStoreU8(p + i, __memLoadU8(little ? s + i : s + 3 - i)); i += 1; }
       position += 4;
     }
 
     public function writeDouble(v:Number):void {
       var s:int = scratch8();
-      mem_store_f64(s, v);
+      __memStoreF64(s, v);
       room(8);
       var p:int = data + position;
       var i:int = 0;
-      while (i < 8) { mem_store_u8(p + i, mem_load_u8(little ? s + i : s + 7 - i)); i += 1; }
+      while (i < 8) { __memStoreU8(p + i, __memLoadU8(little ? s + i : s + 7 - i)); i += 1; }
       position += 8;
     }
 
@@ -274,7 +274,7 @@ package {
     public function writeUTFBytes(s:String):void {
       var n:int = strLen(s);
       room(n);
-      mem_copy(data + position, __str_addr(s), n);
+      __memCopy(data + position, __strAddr(s), n);
       position += n;
     }
 
@@ -291,7 +291,7 @@ package {
       var n:int = length == 0 ? bytes.size - offset : length;
       if (offset < 0 || n < 0 || offset + n > bytes.size) { throw new RangeError("bytes out of range"); }
       room(n);
-      mem_copy(data + position, bytes.data + offset, n);
+      __memCopy(data + position, bytes.data + offset, n);
       position += n;
     }
 
@@ -313,7 +313,7 @@ package {
     public function inflate():void { takeOver(zlibRead(data, size, false)); }
 
     internal function takeOver(other:ByteArray):void {
-      mem_free(data);
+      memFree(data);
       data = other.data;
       cap = other.cap;
       size = other.size;

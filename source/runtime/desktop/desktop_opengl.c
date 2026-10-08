@@ -128,7 +128,7 @@ static struct {
 #endif
 
 /* Loads every function of the list; returns the name of the first one that is missing, or NULL when all are there. */
-static const char* gl_load(void) {
+static const char* load_gl(void) {
 #define X(ret, name, args) \
   gl.name = (ret (*) args) GL_PROC(#name); \
   if (!gl.name) { return "gl" #name; }
@@ -163,7 +163,7 @@ static const char* gl_load(void) {
 static struct { GLint unpack_align, unpack_row, pack_align, pack_row; } gl_store = { 4, 0, 4, 0 };
 
 /* The bytes an image of w x h pixels takes in memory, or 0 when the format or the type is not one this knows. */
-static uint64_t gl_image_bytes(uint64_t w, uint64_t h, GLenum format, GLenum type, int pack) {
+static uint64_t image_bytes(uint64_t w, uint64_t h, GLenum format, GLenum type, int pack) {
   uint64_t components, size, row, align = (uint64_t) (pack ? gl_store.pack_align : gl_store.unpack_align);
   uint64_t length = (uint64_t) (pack ? gl_store.pack_row : gl_store.unpack_row);
   switch (format) {
@@ -373,7 +373,7 @@ NATIVE(gl_TexImage2D) {
   GL_BEGIN();
   if (w < 0 || h < 0) { m3ApiTrap("a negative size"); }
   if (pixels != 0) {
-    uint64_t bytes = gl_image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 0);
+    uint64_t bytes = image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 0);
     if (!bytes && w > 0 && h > 0) { m3ApiTrap("the format or the type of the pixels is not known"); }
     GL_MEM(pixels, bytes, p);
   }
@@ -395,7 +395,7 @@ NATIVE(gl_TexSubImage2D) {
   GL_BEGIN();
   if (w < 0 || h < 0) { m3ApiTrap("a negative size"); }
   {
-    uint64_t bytes = gl_image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 0);
+    uint64_t bytes = image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 0);
     if (!bytes && w > 0 && h > 0) { m3ApiTrap("the format or the type of the pixels is not known"); }
     GL_MEM(pixels, bytes, p);
   }
@@ -431,7 +431,7 @@ NATIVE(gl_ReadPixels) {
   GL_BEGIN();
   if (w < 0 || h < 0) { m3ApiTrap("a negative size"); }
   {
-    uint64_t bytes = gl_image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 1);
+    uint64_t bytes = image_bytes((uint64_t) w, (uint64_t) h, (GLenum) format, (GLenum) type, 1);
     if (!bytes && w > 0 && h > 0) { m3ApiTrap("the format or the type of the pixels is not known"); }
     GL_MEM(pixels, bytes, p);
   }

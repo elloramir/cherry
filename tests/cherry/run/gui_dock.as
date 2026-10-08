@@ -48,7 +48,7 @@ package {
     public function Main() {
       gui = new GUI(Font.standard());
       gui.enableDocking();
-      Assert.isTrue("docking is on", gui.docking);
+      Assert.isTrue("docking is on", gui.isDocking);
       var tab:Number = gui.style.tabHeight;
       var gap:Number = gui.style.splitterSize;
 
@@ -129,14 +129,14 @@ package {
       step(8 + guide / 2, 300, true);
       step(8 + guide / 2, 300, false);
       Assert.isTrue("dropping on an outer guide docks it", gui.isDocked("B"));
-      Assert.isTrue("the dockspace is split", !gui.dockRoot().leaf);
+      Assert.isTrue("the dockspace is split", !gui.dockRoot().isLeaf);
       Assert.eq("the new region is on that side", "B", String(gui.windowNamed("B").title));
       Assert.eq("and holds the window", 1, gui.dockRoot().first.windows.length);
       Assert.eq("it takes a quarter", Math.round((800 - gap) * 0.25), rect("B").width);
 
       gui.undockWindow("B");
       frame();
-      Assert.isTrue("a region left empty goes away", gui.dockRoot().leaf);
+      Assert.isTrue("a region left empty goes away", gui.dockRoot().isLeaf);
       Assert.eq("the other keeps the dockspace", win, gui.dockRoot());
 
       gui.windowNamed("A").open = false;

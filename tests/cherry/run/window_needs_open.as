@@ -3,7 +3,7 @@ package {
 
   public class Main {
     public function Main() {
-      Window.width();
+      Window.width;
     }
   }
 }

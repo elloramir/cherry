@@ -114,9 +114,9 @@ package cherry.graphics {
     public function setMatrix(name:String, matrix:Matrix4):void {
       var where:int = place(name);
       if (where < 0) { return; }
-      if (scratch == 0) { scratch = mem_alloc(64); }
+      if (scratch == 0) { scratch = memAlloc(64); }
       var from:Vector.<Number> = matrix.m;
-      for (var k:int = 0; k < 16; k++) { mem_store_f32(scratch + k * 4, from[k]); }
+      for (var k:int = 0; k < 16; k++) { __memStoreF32(scratch + k * 4, from[k]); }
       OpenGL.uniformMatrix4fv(where, 1, 0, scratch);
     }
 
@@ -135,8 +135,8 @@ package cherry.graphics {
 
     // asks the program for the uniforms and the attributes it has
     private function collect():void {
-      var buffer:int = mem_alloc(128);
-      var info:int = mem_alloc(8);
+      var buffer:int = memAlloc(128);
+      var info:int = memAlloc(8);
       var count:int = OpenGL.getProgramiv(program, OpenGL.ACTIVE_UNIFORMS);
       var i:int;
       var name:String;
@@ -151,8 +151,8 @@ package cherry.graphics {
         attributeNames.push(name);
         attributes.set(name, OpenGL.getAttribLocation(program, name));
       }
-      mem_free(buffer);
-      mem_free(info);
+      memFree(buffer);
+      memFree(info);
     }
 
     private function compile(type:int, source:String):int {
@@ -168,10 +168,10 @@ package cherry.graphics {
     }
 
     private function infoLog(name:int, stage:Boolean):String {
-      var buffer:int = mem_alloc(1024);
+      var buffer:int = memAlloc(1024);
       var length:int = stage ? OpenGL.getShaderInfoLog(name, buffer, 1024) : OpenGL.getProgramInfoLog(name, buffer, 1024);
       var log:String = length > 0 ? strCopy(buffer, length) : "";
-      mem_free(buffer);
+      memFree(buffer);
       return log;
     }
   }

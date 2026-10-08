@@ -31,22 +31,22 @@ package cherry.fs {
     }
 
     /** The home directory of the user. */
-    public static function get userDirectory():File { return new File(FS.home()); }
+    public static function get userDirectory():File { return new File(FS.home); }
 
     /** The directory for temporary files. */
-    public static function get temporaryDirectory():File { return new File(FS.temp()); }
+    public static function get temporaryDirectory():File { return new File(FS.temp); }
 
     /** The directory for the saved data of applications. */
-    public static function get dataDirectory():File { return new File(FS.dataDir()); }
+    public static function get dataDirectory():File { return new File(FS.dataDir); }
 
     /** The directory for configuration files. */
-    public static function get configDirectory():File { return new File(FS.configDir()); }
+    public static function get configDirectory():File { return new File(FS.configDir); }
 
     /** The directory that holds the running program. */
-    public static function get applicationDirectory():File { return new File(FS.executableDir()); }
+    public static function get applicationDirectory():File { return new File(FS.executableDir); }
 
     /** The current working directory. */
-    public static function get workingDirectory():File { return new File(FS.cwd()); }
+    public static function get workingDirectory():File { return new File(FS.cwd); }
 
     /** The last component of the path. */
     public function get name():String { return Path.basename(path); }

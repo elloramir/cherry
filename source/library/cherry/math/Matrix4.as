@@ -200,22 +200,22 @@ package cherry.math {
 
     /** Writes the values as sixteen floats at `pointer` in linear memory, ready for a native. */
     public function store(pointer:int):void {
-      mem_store_f32(pointer + 0, m[0]);
-      mem_store_f32(pointer + 4, m[1]);
-      mem_store_f32(pointer + 8, m[2]);
-      mem_store_f32(pointer + 12, m[3]);
-      mem_store_f32(pointer + 16, m[4]);
-      mem_store_f32(pointer + 20, m[5]);
-      mem_store_f32(pointer + 24, m[6]);
-      mem_store_f32(pointer + 28, m[7]);
-      mem_store_f32(pointer + 32, m[8]);
-      mem_store_f32(pointer + 36, m[9]);
-      mem_store_f32(pointer + 40, m[10]);
-      mem_store_f32(pointer + 44, m[11]);
-      mem_store_f32(pointer + 48, m[12]);
-      mem_store_f32(pointer + 52, m[13]);
-      mem_store_f32(pointer + 56, m[14]);
-      mem_store_f32(pointer + 60, m[15]);
+      __memStoreF32(pointer + 0, m[0]);
+      __memStoreF32(pointer + 4, m[1]);
+      __memStoreF32(pointer + 8, m[2]);
+      __memStoreF32(pointer + 12, m[3]);
+      __memStoreF32(pointer + 16, m[4]);
+      __memStoreF32(pointer + 20, m[5]);
+      __memStoreF32(pointer + 24, m[6]);
+      __memStoreF32(pointer + 28, m[7]);
+      __memStoreF32(pointer + 32, m[8]);
+      __memStoreF32(pointer + 36, m[9]);
+      __memStoreF32(pointer + 40, m[10]);
+      __memStoreF32(pointer + 44, m[11]);
+      __memStoreF32(pointer + 48, m[12]);
+      __memStoreF32(pointer + 52, m[13]);
+      __memStoreF32(pointer + 56, m[14]);
+      __memStoreF32(pointer + 60, m[15]);
     }
   }
 }

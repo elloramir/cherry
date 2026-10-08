@@ -45,11 +45,11 @@ package cherry.fs {
     public static function readText(path:String):String {
       var n:Number = fs_size(path);
       if (n < 0) { throw fsError(path); }
-      var buf:int = mem_alloc(n + 1);
+      var buf:int = memAlloc(n + 1);
       var got:int = fs_read(path, buf, n);
-      if (got < 0) { mem_free(buf); throw fsError(path); }
+      if (got < 0) { memFree(buf); throw fsError(path); }
       var s:String = strCopy(buf, got);
-      mem_free(buf);
+      memFree(buf);
       return s;
     }
 
@@ -77,12 +77,12 @@ package cherry.fs {
 
     /** Creates or replaces the file with `text`. */
     public static function writeText(path:String, text:String):void {
-      if (fs_write(path, __str_addr(text), strLen(text), 0) < 0) { throw fsError(path); }
+      if (fs_write(path, __strAddr(text), strLen(text), 0) < 0) { throw fsError(path); }
     }
 
     /** Adds `text` at the end of the file, creating it when needed. */
     public static function appendText(path:String, text:String):void {
-      if (fs_write(path, __str_addr(text), strLen(text), 1) < 0) { throw fsError(path); }
+      if (fs_write(path, __strAddr(text), strLen(text), 1) < 0) { throw fsError(path); }
     }
 
     /** Creates or replaces the file with the bytes. */
@@ -151,10 +151,10 @@ package cherry.fs {
     public static function list(path:String):Array {
       var total:int = fs_list(path);
       if (total < 0) { throw fsError(path); }
-      var buf:int = mem_alloc(total + 1);
-      fs_list_read(buf, total);
+      var buf:int = memAlloc(total + 1);
+      fs_listRead(buf, total);
       var text:String = strCopy(buf, total);
-      mem_free(buf);
+      memFree(buf);
       var names:Array = text.split("\n");
       if (names.length > 0 && names[names.length - 1] == "") { names.pop(); }
       return names;
@@ -186,9 +186,9 @@ package cherry.fs {
     }
 
     /** The current working directory. */
-    public static function cwd():String {
-      var buf:int = mem_alloc(4096);
-      var s:String = fsString(fs_getcwd(buf, 4096), buf);
+    public static function get cwd():String {
+      var buf:int = memAlloc(4096);
+      var s:String = fsString(fs_getCwd(buf, 4096), buf);
       if (s == null) { throw fsError("."); }
       return s;
     }
@@ -200,42 +200,42 @@ package cherry.fs {
 
     /** The absolute path of an existing file or directory, with links resolved. */
     public static function absolute(path:String):String {
-      var buf:int = mem_alloc(4096);
-      var s:String = fsString(fs_realpath(path, buf, 4096), buf);
+      var buf:int = memAlloc(4096);
+      var s:String = fsString(fs_realPath(path, buf, 4096), buf);
       if (s == null) { throw fsError(path); }
       return s;
     }
 
     private static function special(which:int):String {
-      var buf:int = mem_alloc(4096);
+      var buf:int = memAlloc(4096);
       var s:String = fsString(fs_dir(which, buf, 4096), buf);
       if (s == null) { throw fsError("directory " + which); }
       return s;
     }
 
     /** The home directory of the user. */
-    public static function home():String { return special(0); }
+    public static function get home():String { return special(0); }
 
     /** The directory for temporary files. */
-    public static function temp():String { return special(1); }
+    public static function get temp():String { return special(1); }
 
     /** The directory for the data of applications (saves, caches that matter). */
-    public static function dataDir():String { return special(2); }
+    public static function get dataDir():String { return special(2); }
 
     /** The directory for configuration files. */
-    public static function configDir():String { return special(3); }
+    public static function get configDir():String { return special(3); }
 
     /** The directory for data that can be recreated. */
-    public static function cacheDir():String { return special(4); }
+    public static function get cacheDir():String { return special(4); }
 
     /** The directory that holds the running program. */
-    public static function executableDir():String { return special(5); }
+    public static function get executableDir():String { return special(5); }
 
     private static var tempCount:int;
 
     /** A path in the temporary directory that does not exist yet (the file is not created). */
     public static function tempPath(prefix:String = "cherry", ext:String = ""):String {
-      var base:String = temp();
+      var base:String = temp;
       while (true) {
         tempCount += 1;
         var name:String = prefix + "-" + int(getTimer()) + "-" + int(Math.random() * 1000000) + "-" + tempCount + (ext == "" ? "" : "." + ext);

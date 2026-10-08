@@ -36,10 +36,10 @@ package {
     private var board:FrameBuffer;
 
     private function pixel(x:int, y:int):String {
-      var at:int = mem_alloc(4);
+      var at:int = memAlloc(4);
       OpenGL.readPixels(x, board.height - 1 - y, 1, 1, OpenGL.RGBA, OpenGL.UNSIGNED_BYTE, at);
-      var value:int = mem_load_i32(at);
-      mem_free(at);
+      var value:int = __memLoadI32(at);
+      memFree(at);
       return (value & 255) + "," + ((value >> 8) & 255) + "," + ((value >> 16) & 255);
     }
 
@@ -51,7 +51,7 @@ package {
       var fb:FrameBuffer = new FrameBuffer(32, 32);
       board = fb;
       var b:Batcher = new Batcher();
-      b.setFrameBuffer(fb);
+      b.frameBuffer = fb;
 
       // a shader keeps its uniforms, and one of a type it cannot send does not leave an error behind
       var shader:Shader = new Shader(Batcher.VERTEX_SHADER, FRAGMENT);

@@ -21,6 +21,8 @@
 */
 
 package {
+  import cherry.collections.Dictionary;
+
   /**
    * The root of every class. Instances can also carry properties added at run time
    * (`o.name = value`, `o["name"]`), which is what `{}` literals and `new Object()` use.
@@ -36,7 +38,18 @@ package {
 
     /** True when the object has its own property called `name`. */
     public function hasOwnProperty(name:*):Boolean {
-      return __hasOwn(this, name);
+      return Object.hasOwn(this, name);
+    }
+
+    /** True when `o` has an own property called `key`: a field, a dynamic property, an index of an array or a key of a dictionary. */
+    public static function hasOwn(o:*, key:*):Boolean {
+      if (o == null) { return false; }
+      if (o is Array) { var a:Array = o; var i:int = key; return i >= 0 && i < a.length; }
+      if (o is Dictionary) { var d:Dictionary = o; return d.has(key); }
+      var name:String = String(key);
+      if (hasField(o, name)) { return true; }
+      var bag:PropertyBag = bagOf(o, false);
+      return bag != null && bag.has(name);
     }
 
     /** The object itself. */

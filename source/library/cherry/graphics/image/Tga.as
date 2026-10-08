@@ -33,16 +33,16 @@ package cherry.graphics.image {
       var at:int = src.pointer;
       var n:int = src.length;
       if (n < 18) { throw new Error("TGA data is truncated"); }
-      var idLen:int = mem_load_u8(at);
-      var mapType:int = mem_load_u8(at + 1);
-      var type:int = mem_load_u8(at + 2);
+      var idLen:int = __memLoadU8(at);
+      var mapType:int = __memLoadU8(at + 1);
+      var type:int = __memLoadU8(at + 2);
       var mapFirst:int = u16(at + 3);
       var mapLen:int = u16(at + 5);
-      var mapBits:int = mem_load_u8(at + 7);
+      var mapBits:int = __memLoadU8(at + 7);
       var w:int = u16(at + 12);
       var h:int = u16(at + 14);
-      var depth:int = mem_load_u8(at + 16);
-      var desc:int = mem_load_u8(at + 17);
+      var depth:int = __memLoadU8(at + 16);
+      var desc:int = __memLoadU8(at + 17);
       if (type != 1 && type != 2 && type != 3 && type != 9 && type != 10 && type != 11) { throw new Error("unsupported TGA image type " + type); }
       if (w < 1 || w > 20000 || h < 1 || h > 20000) { throw new Error("TGA image size is invalid"); }
       if (depth == 15) { depth = 16; }
@@ -84,7 +84,7 @@ package cherry.graphics.image {
         if (rle) {
           if (runLeft == 0 && rawLeft == 0) {
             if (pos >= n) { failed = "TGA data is truncated"; break; }
-            var head:int = mem_load_u8(at + pos);
+            var head:int = __memLoadU8(at + pos);
             pos += 1;
             if ((head & 128) != 0) {
               runLeft = (head & 127) + 1;
@@ -113,15 +113,15 @@ package cherry.graphics.image {
         var x:int = done - y * w;
         var dst:int = out + ((top ? y : h - 1 - y) * w + (flipX ? w - 1 - x : x)) * 4;
         if (mapped) {
-          var index:int = mem_load_u8(at + p) - mapFirst;
+          var index:int = __memLoadU8(at + p) - mapFirst;
           if (index < 0 || index >= mapLen) { failed = "TGA palette index out of range"; break; }
-          mem_copy(dst, palette.pointer + index * 4, 4);
+          __memCopy(dst, palette.pointer + index * 4, 4);
         } else if (gray) {
-          var g:int = mem_load_u8(at + p);
-          mem_store_u8(dst, g);
-          mem_store_u8(dst + 1, g);
-          mem_store_u8(dst + 2, g);
-          mem_store_u8(dst + 3, depth == 16 ? mem_load_u8(at + p + 1) : 255);
+          var g:int = __memLoadU8(at + p);
+          __memStoreU8(dst, g);
+          __memStoreU8(dst + 1, g);
+          __memStoreU8(dst + 2, g);
+          __memStoreU8(dst + 3, depth == 16 ? __memLoadU8(at + p + 1) : 255);
         } else {
           color(at + p, depth, alphaBits, dst);
         }
@@ -142,21 +142,21 @@ package cherry.graphics.image {
       var out:ByteArray = new ByteArray();
       out.length = 18 + w * h * 4;
       var p:int = out.pointer;
-      mem_store_u8(p + 2, 2);
-      mem_store_u8(p + 12, w & 255);
-      mem_store_u8(p + 13, (w >> 8) & 255);
-      mem_store_u8(p + 14, h & 255);
-      mem_store_u8(p + 15, (h >> 8) & 255);
-      mem_store_u8(p + 16, 32);
-      mem_store_u8(p + 17, 40);
+      __memStoreU8(p + 2, 2);
+      __memStoreU8(p + 12, w & 255);
+      __memStoreU8(p + 13, (w >> 8) & 255);
+      __memStoreU8(p + 14, h & 255);
+      __memStoreU8(p + 15, (h >> 8) & 255);
+      __memStoreU8(p + 16, 32);
+      __memStoreU8(p + 17, 40);
       var s:int = image.data.pointer;
       var d:int = p + 18;
       var i:int = 0;
       while (i < w * h) {
-        mem_store_u8(d, mem_load_u8(s + 2));
-        mem_store_u8(d + 1, mem_load_u8(s + 1));
-        mem_store_u8(d + 2, mem_load_u8(s));
-        mem_store_u8(d + 3, mem_load_u8(s + 3));
+        __memStoreU8(d, __memLoadU8(s + 2));
+        __memStoreU8(d + 1, __memLoadU8(s + 1));
+        __memStoreU8(d + 2, __memLoadU8(s));
+        __memStoreU8(d + 3, __memLoadU8(s + 3));
         s += 4;
         d += 4;
         i += 1;
@@ -167,20 +167,20 @@ package cherry.graphics.image {
     private static function color(p:int, bits:int, alphaBits:int, dst:int):void {
       if (bits == 16) {
         var v:int = u16(p);
-        mem_store_u8(dst, (((v >> 10) & 31) * 255) / 31);
-        mem_store_u8(dst + 1, (((v >> 5) & 31) * 255) / 31);
-        mem_store_u8(dst + 2, ((v & 31) * 255) / 31);
-        mem_store_u8(dst + 3, alphaBits > 0 && (v & 32768) == 0 ? 0 : 255);
+        __memStoreU8(dst, (((v >> 10) & 31) * 255) / 31);
+        __memStoreU8(dst + 1, (((v >> 5) & 31) * 255) / 31);
+        __memStoreU8(dst + 2, ((v & 31) * 255) / 31);
+        __memStoreU8(dst + 3, alphaBits > 0 && (v & 32768) == 0 ? 0 : 255);
       } else {
-        mem_store_u8(dst, mem_load_u8(p + 2));
-        mem_store_u8(dst + 1, mem_load_u8(p + 1));
-        mem_store_u8(dst + 2, mem_load_u8(p));
-        mem_store_u8(dst + 3, bits == 32 && alphaBits > 0 ? mem_load_u8(p + 3) : 255);
+        __memStoreU8(dst, __memLoadU8(p + 2));
+        __memStoreU8(dst + 1, __memLoadU8(p + 1));
+        __memStoreU8(dst + 2, __memLoadU8(p));
+        __memStoreU8(dst + 3, bits == 32 && alphaBits > 0 ? __memLoadU8(p + 3) : 255);
       }
     }
 
     private static function u16(p:int):int {
-      return mem_load_u8(p) + mem_load_u8(p + 1) * 256;
+      return __memLoadU8(p) + __memLoadU8(p + 1) * 256;
     }
   }
 }

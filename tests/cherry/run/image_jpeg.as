@@ -35,7 +35,7 @@ package {
       var worst:int = 0;
       var i:int = 0;
       while (i < width * height * 4) {
-        var d:int = Math.abs(mem_load_u8(image.data.pointer + i) - mem_load_u8(want.pointer + i));
+        var d:int = Math.abs(__memLoadU8(image.data.pointer + i) - __memLoadU8(want.pointer + i));
         if (d > worst) { worst = d; }
         i += 1;
       }

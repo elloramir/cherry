@@ -56,13 +56,13 @@ package cherry.fs {
     }
 
     /** The cursor, as a byte offset from the start. */
-    public function get position():Number { return fs_htell(live()); }
+    public function get position():Number { return fs_handleTell(live()); }
     public function set position(p:Number):void {
-      if (fs_hseek(live(), p) < 0) { throw fsError(name); }
+      if (fs_handleSeek(live(), p) < 0) { throw fsError(name); }
     }
 
     /** Size of the file in bytes. */
-    public function get length():Number { return fs_hsize(live()); }
+    public function get length():Number { return fs_handleSize(live()); }
 
     /** Bytes between the cursor and the end of the file. */
     public function get bytesAvailable():Number { return length - position; }
@@ -70,7 +70,7 @@ package cherry.fs {
     private function fill(n:int):ByteArray {
       tmp.clear();
       tmp.length = n;
-      var got:int = n == 0 ? 0 : fs_hread(live(), tmp.pointer, n);
+      var got:int = n == 0 ? 0 : fs_handleRead(live(), tmp.pointer, n);
       if (got < 0) { throw fsError(name); }
       if (got < n) { throw new EOFError("Error #2030: End of file was encountered.", 2030); }
       tmp.position = 0;
@@ -78,7 +78,7 @@ package cherry.fs {
     }
 
     private function put():void {
-      if (tmp.length > 0 && fs_hwrite(live(), tmp.pointer, tmp.length) < 0) { throw fsError(name); }
+      if (tmp.length > 0 && fs_handleWrite(live(), tmp.pointer, tmp.length) < 0) { throw fsError(name); }
       tmp.clear();
     }
 
@@ -118,12 +118,12 @@ package cherry.fs {
     public function writeBytes(bytes:ByteArray, offset:int = 0, length:int = 0):void {
       var n:int = length == 0 ? bytes.length - offset : length;
       if (offset < 0 || n < 0 || offset + n > bytes.length) { throw new RangeError("bytes out of range"); }
-      if (n > 0 && fs_hwrite(live(), bytes.pointer + offset, n) < 0) { throw fsError(name); }
+      if (n > 0 && fs_handleWrite(live(), bytes.pointer + offset, n) < 0) { throw fsError(name); }
     }
 
     /** Pushes buffered data to the disk. */
     public function flush():void {
-      if (fs_hflush(live()) < 0) { throw fsError(name); }
+      if (fs_handleFlush(live()) < 0) { throw fsError(name); }
     }
 
     /** Closes the file. */
@@ -131,12 +131,12 @@ package cherry.fs {
       if (handle == 0) { return; }
       var h:int = handle;
       handle = 0;
-      if (fs_hclose(h) < 0) { throw fsError(name); }
+      if (fs_handleClose(h) < 0) { throw fsError(name); }
     }
 
     public function dispose():void {
       if (handle != 0) {
-        fs_hclose(handle);
+        fs_handleClose(handle);
         handle = 0;
       }
     }

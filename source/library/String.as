@@ -115,16 +115,16 @@ package {
         var from:int = 0;
         var last:int = 0;
         while (from <= n && out.length < limit) {
-          if (!re.__find(s, from)) { break; }
-          var ms:int = re.__matchStart();
-          var me:int = re.__matchEnd();
+          if (!re.findFrom(s, from)) { break; }
+          var ms:int = re.matchStart();
+          var me:int = re.matchEnd();
           if (me == ms) {
             if (ms >= n) { break; }
             if (ms == last) { from = ms + 1; continue; }
           }
           out.push(s.substring(last, ms));
           var g:int = 1;
-          while (g <= re.__groups() && out.length < limit) { out.push(re.__group(g)); g += 1; }
+          while (g <= re.groupTotal() && out.length < limit) { out.push(re.groupAt(g)); g += 1; }
           last = me;
           from = me == ms ? me + 1 : me;
         }
@@ -165,13 +165,13 @@ package {
           var nx:String = template.charAt(i + 1);
           var code:int = nx.charCodeAt(0);
           if (nx == "$") { out += "$"; i += 2; continue; }
-          if (nx == "&") { out += s.substring(re.__matchStart(), re.__matchEnd()); i += 2; continue; }
-          if (nx == "`") { out += s.substring(0, re.__matchStart()); i += 2; continue; }
-          if (nx == "'") { out += s.substring(re.__matchEnd(), s.length); i += 2; continue; }
+          if (nx == "&") { out += s.substring(re.matchStart(), re.matchEnd()); i += 2; continue; }
+          if (nx == "`") { out += s.substring(0, re.matchStart()); i += 2; continue; }
+          if (nx == "'") { out += s.substring(re.matchEnd(), s.length); i += 2; continue; }
           if (code >= 48 && code <= 57) {
             var gi:int = code - 48;
-            if (gi >= 1 && gi <= re.__groups()) {
-              var gv:* = re.__group(gi);
+            if (gi >= 1 && gi <= re.groupTotal()) {
+              var gv:* = re.groupAt(gi);
               if (gv != null) { out += String(gv); }
               i += 2;
               continue;
@@ -194,18 +194,18 @@ package {
         var last:int = 0;
         var n:int = s.length;
         while (from <= n) {
-          if (!re.__find(s, from)) { break; }
-          var ms:int = re.__matchStart();
-          var me:int = re.__matchEnd();
+          if (!re.findFrom(s, from)) { break; }
+          var ms:int = re.matchStart();
+          var me:int = re.matchEnd();
           out += s.substring(last, ms);
           if (repl is Function) {
             var fn:Function = repl;
-            var g:int = re.__groups();
+            var g:int = re.groupTotal();
             var matched:String = s.substring(ms, me);
             if (g == 0) { out += String(fn(matched, ms, s)); }
-            else if (g == 1) { out += String(fn(matched, re.__group(1), ms, s)); }
-            else if (g == 2) { out += String(fn(matched, re.__group(1), re.__group(2), ms, s)); }
-            else { out += String(fn(matched, re.__group(1), re.__group(2), re.__group(3), ms, s)); }
+            else if (g == 1) { out += String(fn(matched, re.groupAt(1), ms, s)); }
+            else if (g == 2) { out += String(fn(matched, re.groupAt(1), re.groupAt(2), ms, s)); }
+            else { out += String(fn(matched, re.groupAt(1), re.groupAt(2), re.groupAt(3), ms, s)); }
           } else {
             out += expand(String(repl), re);
           }
@@ -233,8 +233,8 @@ package {
       var s:String = this;
       if (pattern is RegExp) {
         var re:RegExp = pattern;
-        if (!re.__find(s, 0)) { return -1; }
-        return re.__matchStart();
+        if (!re.findFrom(s, 0)) { return -1; }
+        return re.matchStart();
       }
       return s.indexOf(String(pattern));
     }
@@ -251,9 +251,9 @@ package {
       }
       var out:Array = new Array();
       var from:int = 0;
-      while (from <= s.length && re.__find(s, from)) {
-        out.push(s.substring(re.__matchStart(), re.__matchEnd()));
-        from = re.__matchEnd() == re.__matchStart() ? re.__matchEnd() + 1 : re.__matchEnd();
+      while (from <= s.length && re.findFrom(s, from)) {
+        out.push(s.substring(re.matchStart(), re.matchEnd()));
+        from = re.matchEnd() == re.matchStart() ? re.matchEnd() + 1 : re.matchEnd();
       }
       if (out.length == 0) { return null; }
       return out;

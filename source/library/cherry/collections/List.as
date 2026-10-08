@@ -35,7 +35,7 @@ package cherry.collections {
     }
 
     /** Number of elements. */
-    public function size():int {
+    public function get count():int {
       return items.length;
     }
 

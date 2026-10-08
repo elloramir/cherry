@@ -31,14 +31,14 @@ package {
 
     public function WeakRef(target:Object) {
       if (target != null) {
-        addr = __obj_addr(target);
-        weakAdd(addr, __obj_addr(this));
+        addr = __objAddr(target);
+        weakAdd(addr, __objAddr(this));
       }
     }
 
     /** The object, or null when it is gone. */
     public function get target():Object {
-      return addr == 0 ? null : __addr_obj(addr);
+      return addr == 0 ? null : __addrObj(addr);
     }
 
     internal function forget():void {
@@ -47,7 +47,7 @@ package {
 
     public function dispose():void {
       if (addr != 0) {
-        weakRemove(addr, __obj_addr(this));
+        weakRemove(addr, __objAddr(this));
         addr = 0;
       }
     }
@@ -60,36 +60,36 @@ package {
    */
 
   internal function weakSlot(target:int):int {
-    var b:int = mem_load_i32(176);
+    var b:int = __memLoadI32(176);
     if (b == 0) {
-      b = mem_alloc(4096);
-      mem_fill(b, 0, 4096);
-      mem_store_i32(176, b);
+      b = memAlloc(4096);
+      __memFill(b, 0, 4096);
+      __memStoreI32(176, b);
     }
     return b + ((target >> 3) & 1023) * 4;
   }
 
   internal function weakAdd(target:int, ref:int):void {
     var slot:int = weakSlot(target);
-    var node:int = mem_alloc(12);
-    mem_store_i32(node, target);
-    mem_store_i32(node + 4, ref);
-    mem_store_i32(node + 8, mem_load_i32(slot));
-    mem_store_i32(slot, node);
-    mem_store_i32(target - 4, mem_load_i32(target - 4) | 536870912);
+    var node:int = memAlloc(12);
+    __memStoreI32(node, target);
+    __memStoreI32(node + 4, ref);
+    __memStoreI32(node + 8, __memLoadI32(slot));
+    __memStoreI32(slot, node);
+    __memStoreI32(target - 4, __memLoadI32(target - 4) | 536870912);
   }
 
   /** Called when `target` is freed: every weak reference to it becomes null. */
-  public function weakClear(target:int):void {
+  public function __weakClear(target:int):void {
     var slot:int = weakSlot(target);
     var prev:int = 0;
-    var node:int = mem_load_i32(slot);
+    var node:int = __memLoadI32(slot);
     while (node != 0) {
-      var next:int = mem_load_i32(node + 8);
-      if (mem_load_i32(node) == target) {
-        if (prev == 0) { mem_store_i32(slot, next); } else { mem_store_i32(prev + 8, next); }
-        WeakRef(__addr_obj(mem_load_i32(node + 4))).forget();
-        mem_free(node);
+      var next:int = __memLoadI32(node + 8);
+      if (__memLoadI32(node) == target) {
+        if (prev == 0) { __memStoreI32(slot, next); } else { __memStoreI32(prev + 8, next); }
+        WeakRef(__addrObj(__memLoadI32(node + 4))).forget();
+        memFree(node);
       } else {
         prev = node;
       }
@@ -101,12 +101,12 @@ package {
   internal function weakRemove(target:int, ref:int):void {
     var slot:int = weakSlot(target);
     var prev:int = 0;
-    var node:int = mem_load_i32(slot);
+    var node:int = __memLoadI32(slot);
     while (node != 0) {
-      var next:int = mem_load_i32(node + 8);
-      if (mem_load_i32(node) == target && mem_load_i32(node + 4) == ref) {
-        if (prev == 0) { mem_store_i32(slot, next); } else { mem_store_i32(prev + 8, next); }
-        mem_free(node);
+      var next:int = __memLoadI32(node + 8);
+      if (__memLoadI32(node) == target && __memLoadI32(node + 4) == ref) {
+        if (prev == 0) { __memStoreI32(slot, next); } else { __memStoreI32(prev + 8, next); }
+        memFree(node);
         return;
       }
       prev = node;

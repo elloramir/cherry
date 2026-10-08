@@ -65,7 +65,7 @@ package cherry.graphics.aseprite {
     public var userColor:uint;
 
     public function get visible():Boolean { return (flags & 1) != 0; }
-    public function get background():Boolean { return (flags & 8) != 0; }
+    public function get isBackground():Boolean { return (flags & 8) != 0; }
     public function get isGroup():Boolean { return type == GROUP; }
     public function get isTilemap():Boolean { return type == TILEMAP; }
   }

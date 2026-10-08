@@ -604,7 +604,7 @@ package cherry.graphics.font {
         for (var y:int = 0; y < b.height; y++) {
           for (var x:int = 0; x < b.width; x++) {
             var at:int = pixels + ((item.y + y) * atlas.width + item.x + x) * 4;
-            mem_store_i32(at, 0x00FFFFFF | (b.coverage[y * b.width + x] << 24));
+            __memStoreI32(at, 0x00FFFFFF | (b.coverage[y * b.width + x] << 24));
           }
         }
         font.addGlyph(int(codes[k]), item.x, item.y, b.width, b.height, b.xoffset, base + b.yoffset, advance);

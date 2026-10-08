@@ -9,10 +9,10 @@ package {
       var i:int = 0;
       while (i < 35) {
         var p:int = image.data.pointer + i * 4;
-        mem_store_u8(p, i * 7 % 256);
-        mem_store_u8(p + 1, i * 13 % 256);
-        mem_store_u8(p + 2, i * 29 % 256);
-        mem_store_u8(p + 3, 255 - i * 3);
+        __memStoreU8(p, i * 7 % 256);
+        __memStoreU8(p + 1, i * 13 % 256);
+        __memStoreU8(p + 2, i * 29 % 256);
+        __memStoreU8(p + 3, 255 - i * 3);
         i += 1;
       }
       return image;
@@ -22,7 +22,7 @@ package {
       if (a.width != b.width || a.height != b.height) { throw new Error(name + ": size differs"); }
       var i:int = 0;
       while (i < a.width * a.height * 4) {
-        if (mem_load_u8(a.data.pointer + i) != mem_load_u8(b.data.pointer + i)) { throw new Error(name + ": byte " + i + " differs"); }
+        if (__memLoadU8(a.data.pointer + i) != __memLoadU8(b.data.pointer + i)) { throw new Error(name + ": byte " + i + " differs"); }
         i += 1;
       }
     }

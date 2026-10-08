@@ -27,7 +27,7 @@ package cherry.graphics.image {
     public static function decode(src:ByteArray):Image {
       var at:int = src.pointer;
       var n:int = src.length;
-      if (n < 14 || mem_load_u8(at) != 66 || mem_load_u8(at + 1) != 77) {
+      if (n < 14 || __memLoadU8(at) != 66 || __memLoadU8(at + 1) != 77) {
         throw new Error("not a BMP file");
       }
       var fileSize:int = u32le(at + 2);
@@ -65,7 +65,7 @@ package cherry.graphics.image {
         palette = new ByteArray();
         palette.length = numColors * 4;
         if (paletteStart - at + numColors * 4 > n) { throw new Error("truncated BMP palette"); }
-        mem_copy(palette.pointer, paletteStart, numColors * 4);
+        __memCopy(palette.pointer, paletteStart, numColors * 4);
       } else if (bpp == 16) {
         if (compression == 0) {
           rMask = 0x7C00;
@@ -111,50 +111,50 @@ package cherry.graphics.image {
           while (x < w) {
             var bytePos:int = x >> 3;
             var bitPos:int = 7 - (x & 7);
-            var byteVal:int = mem_load_u8(rowOffset + bytePos);
+            var byteVal:int = __memLoadU8(rowOffset + bytePos);
             var bit:int = (byteVal >> bitPos) & 1;
             var palIdx:int = bit;
             if (palIdx * 4 + 3 >= palette.length) { throw new Error("palette index out of range"); }
-            var b:int = mem_load_u8(palette.pointer + palIdx * 4);
-            var g:int = mem_load_u8(palette.pointer + palIdx * 4 + 1);
-            var r:int = mem_load_u8(palette.pointer + palIdx * 4 + 2);
+            var b:int = __memLoadU8(palette.pointer + palIdx * 4);
+            var g:int = __memLoadU8(palette.pointer + palIdx * 4 + 1);
+            var r:int = __memLoadU8(palette.pointer + palIdx * 4 + 2);
             var a:int = 255;
-            mem_store_u8(dstRow + x * 4, r);
-            mem_store_u8(dstRow + x * 4 + 1, g);
-            mem_store_u8(dstRow + x * 4 + 2, b);
-            mem_store_u8(dstRow + x * 4 + 3, a);
+            __memStoreU8(dstRow + x * 4, r);
+            __memStoreU8(dstRow + x * 4 + 1, g);
+            __memStoreU8(dstRow + x * 4 + 2, b);
+            __memStoreU8(dstRow + x * 4 + 3, a);
             x += 1;
           }
         } else if (bpp == 4) {
           while (x < w) {
             var bytePos4:int = x >> 1;
             var nibblePos:int = 1 - (x & 1);
-            var byteVal4:int = mem_load_u8(rowOffset + bytePos4);
+            var byteVal4:int = __memLoadU8(rowOffset + bytePos4);
             var nib:int = (byteVal4 >> (nibblePos * 4)) & 15;
             var palIdx4:int = nib;
             if (palIdx4 * 4 + 3 >= palette.length) { throw new Error("palette index out of range"); }
-            var b4:int = mem_load_u8(palette.pointer + palIdx4 * 4);
-            var g4:int = mem_load_u8(palette.pointer + palIdx4 * 4 + 1);
-            var r4:int = mem_load_u8(palette.pointer + palIdx4 * 4 + 2);
+            var b4:int = __memLoadU8(palette.pointer + palIdx4 * 4);
+            var g4:int = __memLoadU8(palette.pointer + palIdx4 * 4 + 1);
+            var r4:int = __memLoadU8(palette.pointer + palIdx4 * 4 + 2);
             var a4:int = 255;
-            mem_store_u8(dstRow + x * 4, r4);
-            mem_store_u8(dstRow + x * 4 + 1, g4);
-            mem_store_u8(dstRow + x * 4 + 2, b4);
-            mem_store_u8(dstRow + x * 4 + 3, a4);
+            __memStoreU8(dstRow + x * 4, r4);
+            __memStoreU8(dstRow + x * 4 + 1, g4);
+            __memStoreU8(dstRow + x * 4 + 2, b4);
+            __memStoreU8(dstRow + x * 4 + 3, a4);
             x += 1;
           }
         } else if (bpp == 8) {
           while (x < w) {
-            var palIdx8:int = mem_load_u8(rowOffset + x);
+            var palIdx8:int = __memLoadU8(rowOffset + x);
             if (palIdx8 * 4 + 3 >= palette.length) { throw new Error("palette index out of range"); }
-            var b8:int = mem_load_u8(palette.pointer + palIdx8 * 4);
-            var g8:int = mem_load_u8(palette.pointer + palIdx8 * 4 + 1);
-            var r8:int = mem_load_u8(palette.pointer + palIdx8 * 4 + 2);
+            var b8:int = __memLoadU8(palette.pointer + palIdx8 * 4);
+            var g8:int = __memLoadU8(palette.pointer + palIdx8 * 4 + 1);
+            var r8:int = __memLoadU8(palette.pointer + palIdx8 * 4 + 2);
             var a8:int = 255;
-            mem_store_u8(dstRow + x * 4, r8);
-            mem_store_u8(dstRow + x * 4 + 1, g8);
-            mem_store_u8(dstRow + x * 4 + 2, b8);
-            mem_store_u8(dstRow + x * 4 + 3, a8);
+            __memStoreU8(dstRow + x * 4, r8);
+            __memStoreU8(dstRow + x * 4 + 1, g8);
+            __memStoreU8(dstRow + x * 4 + 2, b8);
+            __memStoreU8(dstRow + x * 4 + 3, a8);
             x += 1;
           }
         } else if (bpp == 16) {
@@ -164,21 +164,21 @@ package cherry.graphics.image {
             var g16:int = extractChannel(pix16, gMask);
             var b16:int = extractChannel(pix16, bMask);
             var a16:int = alphaMask != 0 ? extractChannel(pix16, alphaMask) : 255;
-            mem_store_u8(dstRow + x * 4, r16);
-            mem_store_u8(dstRow + x * 4 + 1, g16);
-            mem_store_u8(dstRow + x * 4 + 2, b16);
-            mem_store_u8(dstRow + x * 4 + 3, a16);
+            __memStoreU8(dstRow + x * 4, r16);
+            __memStoreU8(dstRow + x * 4 + 1, g16);
+            __memStoreU8(dstRow + x * 4 + 2, b16);
+            __memStoreU8(dstRow + x * 4 + 3, a16);
             x += 1;
           }
         } else if (bpp == 24) {
           while (x < w) {
-            var b24:int = mem_load_u8(rowOffset + x * 3);
-            var g24:int = mem_load_u8(rowOffset + x * 3 + 1);
-            var r24:int = mem_load_u8(rowOffset + x * 3 + 2);
-            mem_store_u8(dstRow + x * 4, r24);
-            mem_store_u8(dstRow + x * 4 + 1, g24);
-            mem_store_u8(dstRow + x * 4 + 2, b24);
-            mem_store_u8(dstRow + x * 4 + 3, 255);
+            var b24:int = __memLoadU8(rowOffset + x * 3);
+            var g24:int = __memLoadU8(rowOffset + x * 3 + 1);
+            var r24:int = __memLoadU8(rowOffset + x * 3 + 2);
+            __memStoreU8(dstRow + x * 4, r24);
+            __memStoreU8(dstRow + x * 4 + 1, g24);
+            __memStoreU8(dstRow + x * 4 + 2, b24);
+            __memStoreU8(dstRow + x * 4 + 3, 255);
             x += 1;
           }
         } else if (bpp == 32) {
@@ -188,10 +188,10 @@ package cherry.graphics.image {
             var g32:int = extractChannel(pix32, gMask);
             var b32:int = extractChannel(pix32, bMask);
             var a32:int = alphaMask != 0 ? extractChannel(pix32, alphaMask) : 255;
-            mem_store_u8(dstRow + x * 4, r32);
-            mem_store_u8(dstRow + x * 4 + 1, g32);
-            mem_store_u8(dstRow + x * 4 + 2, b32);
-            mem_store_u8(dstRow + x * 4 + 3, a32);
+            __memStoreU8(dstRow + x * 4, r32);
+            __memStoreU8(dstRow + x * 4 + 1, g32);
+            __memStoreU8(dstRow + x * 4 + 2, b32);
+            __memStoreU8(dstRow + x * 4 + 3, a32);
             x += 1;
           }
         }
@@ -209,30 +209,30 @@ package cherry.graphics.image {
       var result:ByteArray = new ByteArray();
       result.length = fileSize;
       var p:int = result.pointer;
-      mem_store_u8(p, 66);
-      mem_store_u8(p + 1, 77);
-      store_u32le(p + 2, fileSize);
-      store_u32le(p + 6, 0);
-      store_u32le(p + 10, 122);
-      store_u32le(p + 14, 108);
-      store_i32le(p + 18, w);
-      store_i32le(p + 22, h);
-      store_u16le(p + 26, 1);
-      store_u16le(p + 28, 32);
-      store_u32le(p + 30, 3);
-      store_u32le(p + 34, h * stride);
-      store_u32le(p + 38, 0);
-      store_u32le(p + 42, 0);
-      store_u32le(p + 46, 0);
-      store_u32le(p + 50, 0);
-      store_u32le(p + 54, 0x00FF0000);
-      store_u32le(p + 58, 0x0000FF00);
-      store_u32le(p + 62, 0x000000FF);
-      store_u32le(p + 66, 0xFF000000);
-      store_u32le(p + 70, 0x73524742);
+      __memStoreU8(p, 66);
+      __memStoreU8(p + 1, 77);
+      storeU32le(p + 2, fileSize);
+      storeU32le(p + 6, 0);
+      storeU32le(p + 10, 122);
+      storeU32le(p + 14, 108);
+      storeI32le(p + 18, w);
+      storeI32le(p + 22, h);
+      storeU16le(p + 26, 1);
+      storeU16le(p + 28, 32);
+      storeU32le(p + 30, 3);
+      storeU32le(p + 34, h * stride);
+      storeU32le(p + 38, 0);
+      storeU32le(p + 42, 0);
+      storeU32le(p + 46, 0);
+      storeU32le(p + 50, 0);
+      storeU32le(p + 54, 0x00FF0000);
+      storeU32le(p + 58, 0x0000FF00);
+      storeU32le(p + 62, 0x000000FF);
+      storeU32le(p + 66, 0xFF000000);
+      storeU32le(p + 70, 0x73524742);
       var i:int = 74;
       while (i < 122) {
-        mem_store_u8(p + i, 0);
+        __memStoreU8(p + i, 0);
         i += 1;
       }
       var dataStart:int = p + 122;
@@ -242,14 +242,14 @@ package cherry.graphics.image {
         var dstRow:int = dataStart + y * stride;
         var x:int = 0;
         while (x < w) {
-          var r:int = mem_load_u8(srcRow + x * 4);
-          var g:int = mem_load_u8(srcRow + x * 4 + 1);
-          var b:int = mem_load_u8(srcRow + x * 4 + 2);
-          var a:int = mem_load_u8(srcRow + x * 4 + 3);
-          mem_store_u8(dstRow + x * 4, b);
-          mem_store_u8(dstRow + x * 4 + 1, g);
-          mem_store_u8(dstRow + x * 4 + 2, r);
-          mem_store_u8(dstRow + x * 4 + 3, a);
+          var r:int = __memLoadU8(srcRow + x * 4);
+          var g:int = __memLoadU8(srcRow + x * 4 + 1);
+          var b:int = __memLoadU8(srcRow + x * 4 + 2);
+          var a:int = __memLoadU8(srcRow + x * 4 + 3);
+          __memStoreU8(dstRow + x * 4, b);
+          __memStoreU8(dstRow + x * 4 + 1, g);
+          __memStoreU8(dstRow + x * 4 + 2, r);
+          __memStoreU8(dstRow + x * 4 + 3, a);
           x += 1;
         }
         y += 1;
@@ -258,11 +258,11 @@ package cherry.graphics.image {
     }
 
     private static function u16le(p:int):int {
-      return mem_load_u8(p) + (mem_load_u8(p + 1) << 8);
+      return __memLoadU8(p) + (__memLoadU8(p + 1) << 8);
     }
 
     private static function u32le(p:int):int {
-      return mem_load_u8(p) + (mem_load_u8(p + 1) << 8) + (mem_load_u8(p + 2) << 16) + (mem_load_u8(p + 3) << 24);
+      return __memLoadU8(p) + (__memLoadU8(p + 1) << 8) + (__memLoadU8(p + 2) << 16) + (__memLoadU8(p + 3) << 24);
     }
 
     private static function i32le(p:int):int {
@@ -271,21 +271,21 @@ package cherry.graphics.image {
       return val;
     }
 
-    private static function store_u16le(p:int, v:int):void {
-      mem_store_u8(p, v & 255);
-      mem_store_u8(p + 1, (v >> 8) & 255);
+    private static function storeU16le(p:int, v:int):void {
+      __memStoreU8(p, v & 255);
+      __memStoreU8(p + 1, (v >> 8) & 255);
     }
 
-    private static function store_u32le(p:int, v:int):void {
-      mem_store_u8(p, v & 255);
-      mem_store_u8(p + 1, (v >> 8) & 255);
-      mem_store_u8(p + 2, (v >> 16) & 255);
-      mem_store_u8(p + 3, (v >> 24) & 255);
+    private static function storeU32le(p:int, v:int):void {
+      __memStoreU8(p, v & 255);
+      __memStoreU8(p + 1, (v >> 8) & 255);
+      __memStoreU8(p + 2, (v >> 16) & 255);
+      __memStoreU8(p + 3, (v >> 24) & 255);
     }
 
-    private static function store_i32le(p:int, v:int):void {
+    private static function storeI32le(p:int, v:int):void {
       if (v < 0) { v = v + 4294967296; }
-      store_u32le(p, v);
+      storeU32le(p, v);
     }
 
     private static function extractChannel(pix:int, mask:int):int {

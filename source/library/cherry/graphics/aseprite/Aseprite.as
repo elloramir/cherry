@@ -392,39 +392,39 @@ package cherry.graphics.aseprite {
           var sb:int;
           var sa:int;
           if (colorDepth == 32) {
-            sr = mem_load_u8(at);
-            sg = mem_load_u8(at + 1);
-            sb = mem_load_u8(at + 2);
-            sa = mem_load_u8(at + 3);
+            sr = __memLoadU8(at);
+            sg = __memLoadU8(at + 1);
+            sb = __memLoadU8(at + 2);
+            sa = __memLoadU8(at + 3);
           } else if (colorDepth == 16) {
-            sr = sg = sb = mem_load_u8(at);
-            sa = mem_load_u8(at + 1);
+            sr = sg = sb = __memLoadU8(at);
+            sa = __memLoadU8(at + 1);
           } else {
-            var entry:int = mem_load_u8(at);
+            var entry:int = __memLoadU8(at);
             var rgba:int = palette.pointer + entry * 4;
-            sr = mem_load_u8(rgba);
-            sg = mem_load_u8(rgba + 1);
-            sb = mem_load_u8(rgba + 2);
-            sa = entry == transparentIndex && !layer.background ? 0 : mem_load_u8(rgba + 3);
+            sr = __memLoadU8(rgba);
+            sg = __memLoadU8(rgba + 1);
+            sb = __memLoadU8(rgba + 2);
+            sa = entry == transparentIndex && !layer.isBackground ? 0 : __memLoadU8(rgba + 3);
           }
           sa = mulUn8(sa, opacity);
           if (sa == 0) { continue; }
           var to:int = dst + (py * image.width + px) * 4;
-          var ba:int = mem_load_u8(to + 3);
+          var ba:int = __memLoadU8(to + 3);
           if (ba == 0) {
-            mem_store_u8(to, sr);
-            mem_store_u8(to + 1, sg);
-            mem_store_u8(to + 2, sb);
-            mem_store_u8(to + 3, sa);
+            __memStoreU8(to, sr);
+            __memStoreU8(to + 1, sg);
+            __memStoreU8(to + 2, sb);
+            __memStoreU8(to + 3, sa);
           } else {
             var ra:int = sa + ba - mulUn8(ba, sa);
-            var br:int = mem_load_u8(to);
-            var bg:int = mem_load_u8(to + 1);
-            var bb:int = mem_load_u8(to + 2);
-            mem_store_u8(to, int(br + (sr - br) * sa / ra));
-            mem_store_u8(to + 1, int(bg + (sg - bg) * sa / ra));
-            mem_store_u8(to + 2, int(bb + (sb - bb) * sa / ra));
-            mem_store_u8(to + 3, ra);
+            var br:int = __memLoadU8(to);
+            var bg:int = __memLoadU8(to + 1);
+            var bb:int = __memLoadU8(to + 2);
+            __memStoreU8(to, int(br + (sr - br) * sa / ra));
+            __memStoreU8(to + 1, int(bg + (sg - bg) * sa / ra));
+            __memStoreU8(to + 2, int(bb + (sb - bb) * sa / ra));
+            __memStoreU8(to + 3, ra);
           }
         }
       }

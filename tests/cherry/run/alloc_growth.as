@@ -72,13 +72,13 @@ package {
         }
 
         if (cycle == 0) {
-          mem_initial = mem_pages();
+          mem_initial = __memPages();
         }
 
         temp_vec = null;
       }
 
-      var mem_final:int = mem_pages();
+      var mem_final:int = __memPages();
       var mem_diff:int = mem_final - mem_initial;
 
       var stable:Boolean = mem_diff <= 10;

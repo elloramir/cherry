@@ -25,7 +25,7 @@ package {
       return total;
     }
 
-    private function top():int { return mem_load_i32(8); }
+    private function top():int { return __memLoadI32(8); }
 
     public function Main() {
       work(200);

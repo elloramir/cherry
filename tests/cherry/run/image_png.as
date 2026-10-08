@@ -7,7 +7,7 @@ package {
   public class Main {
     private function px(image:Image, x:int, y:int):int {
       var p:int = image.data.pointer + (y * image.width + x) * 4;
-      return mem_load_u8(p) * 16777216 + mem_load_u8(p + 1) * 65536 + mem_load_u8(p + 2) * 256 + mem_load_u8(p + 3);
+      return __memLoadU8(p) * 16777216 + __memLoadU8(p + 1) * 65536 + __memLoadU8(p + 2) * 256 + __memLoadU8(p + 3);
     }
 
     private function rgba(r:int, g:int, b:int, a:int):int {
@@ -54,7 +54,7 @@ package {
           var got:String = "";
           var k:int = 0;
           while (k < 4) {
-            var v:int = mem_load_u8(p + k);
+            var v:int = __memLoadU8(p + k);
             got += (v < 16 ? "0" : "") + v.toString(16);
             k += 1;
           }

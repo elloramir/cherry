@@ -24,7 +24,7 @@ package cherry.graphics {
   /**
    * OpenGL ES 3, as the program gets it: the constants, and every function the runtime loads as a static method with the name it
    * has in C without the `gl` (`OpenGL.clear(OpenGL.COLOR_BUFFER_BIT)`). Nothing else: no state, no helpers. A pointer argument is an
-   * address in linear memory, as `ByteArray.pointer` or `mem_alloc` give it, and a function that takes an array of names takes one
+   * address in linear memory, as `ByteArray.pointer` or `memAlloc` give it, and a function that takes an array of names takes one
    * name. `Texture`, `FrameBuffer` and `Shader` make and keep what takes many calls, and `Batcher` draws on top of them. It needs the
    * window: from its init event on.
    *

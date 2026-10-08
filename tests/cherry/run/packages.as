@@ -20,12 +20,12 @@ package {
       var b:tools.Item = new tools.Item();
       trace(a.name() + " " + b.name());
       var v:Vec2 = new Vec2(3, 4);
-      trace(v.length());
+      trace(v.length);
       var q:cherry.math.Rect = new cherry.math.Rect(0, 0, 10, 5);
       trace(q.contains(2, 2));
       var list:List.<Vec2> = new List.<Vec2>();
       list.add(v);
-      trace(list.size() + " " + list.get(0).x);
+      trace(list.count + " " + list.get(0).x);
       var d:cherry.collections.Dictionary = new cherry.collections.Dictionary();
       d.set("k", 1);
       trace(d.get("k"));

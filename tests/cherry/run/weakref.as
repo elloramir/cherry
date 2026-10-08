@@ -14,7 +14,7 @@ package {
   }
 
   public class Main {
-    private function top():int { return mem_load_i32(8); }
+    private function top():int { return __memLoadI32(8); }
 
     private function cycle(rounds:int):void {
       for (var i:int = 0; i < rounds; i++) {

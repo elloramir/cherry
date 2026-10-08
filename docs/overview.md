@@ -68,7 +68,7 @@ package {
       var s:Score = new Score();
       var d:Dictionary = new Dictionary();
       var r:cherry.math.Rect = new cherry.math.Rect(0, 0, 10, 10);   // full name, no import
-      trace(v.length(), s.value, r.width);
+      trace(v.length, s.value, r.width);
     }
   }
 }
@@ -451,7 +451,7 @@ d.remove("one");
 var list:List.<int> = new List.<int>();
 list.add(5);
 list.add(6);
-trace(list.size(), list.get(1));          // 2 6
+trace(list.count, list.get(1));          // 2 6
 ```
 
 A `Dictionary` takes any value as key, compared by value (numbers and strings by content). `List.<T>` is a typed growable list.

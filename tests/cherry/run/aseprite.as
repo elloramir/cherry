@@ -86,7 +86,7 @@ package {
       check("transparent index", idx.transparentIndex, 0);
       check("palette size", idx.palette.length, 4 * 4);
       check("palette red", idx.palette[4] + "," + idx.palette[5] + "," + idx.palette[6] + "," + idx.palette[7], "255,0,0,255");
-      check("background layer", idx.layer("bg").background, true);
+      check("background layer", idx.layer("bg").isBackground, true);
       check("indexed data", bytes(AseFrame(idx.frames[0]).celOf(0).data), "0,1,2,3,1,1,2,2,0,0,0,3,3,2,1,0");
 
       var gray:Aseprite = Aseprite.load("tests/cherry/data/gray.aseprite");

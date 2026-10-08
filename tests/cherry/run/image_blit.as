@@ -6,12 +6,12 @@ package {
   public class Main {
     private function fill(image:Image, x:int, y:int, w:int, h:int, value:int):void {
       for (var j:int = y; j < y + h; j++) {
-        for (var i:int = x; i < x + w; i++) { mem_store_i32(image.data.pointer + (j * image.width + i) * 4, value); }
+        for (var i:int = x; i < x + w; i++) { __memStoreI32(image.data.pointer + (j * image.width + i) * 4, value); }
       }
     }
 
     private function at(image:Image, x:int, y:int):int {
-      return mem_load_i32(image.data.pointer + (y * image.width + x) * 4);
+      return __memLoadI32(image.data.pointer + (y * image.width + x) * 4);
     }
 
     public function Main() {
@@ -34,8 +34,8 @@ package {
 
       var empty:Image = new Image(5, 5);
       Assert.isNull("an empty image has no opaque bounds", empty.opaqueBounds());
-      mem_store_i32(empty.data.pointer + (3 * 5 + 1) * 4, 0x01000000);
-      mem_store_i32(empty.data.pointer + (1 * 5 + 3) * 4, 0xff000000);
+      __memStoreI32(empty.data.pointer + (3 * 5 + 1) * 4, 0x01000000);
+      __memStoreI32(empty.data.pointer + (1 * 5 + 3) * 4, 0xff000000);
       var bounds:Rect = empty.opaqueBounds();
       Assert.eq("the bounds hold the pixels that show", "1,1,3,3", bounds.x + "," + bounds.y + "," + bounds.width + "," + bounds.height);
     }

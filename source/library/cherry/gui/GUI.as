@@ -39,7 +39,7 @@ package cherry.gui {
    * It is an adaptation of [microui](https://github.com/rxi/microui) by rxi (MIT).
    *
    * <pre>
-   * gui.poll(window);
+   * gui.poll();
    * gui.begin();
    * if (gui.beginWindow("Settings", 20, 20, 240, 180)) {
    *   gui.row([120, -1]);
@@ -249,7 +249,7 @@ package cherry.gui {
       deltaY = mouseY - lastMouseY;
       if (dockOn && fillWindow) {
         var m:Number = dockMargin;
-        dockspace(m, m, Window.width() - m * 2, Window.height() - m * 2);
+        dockspace(m, m, Window.width - m * 2, Window.height - m * 2);
       }
     }
 
@@ -819,7 +819,7 @@ package cherry.gui {
     }
 
     /** True while docking is on. */
-    public function get docking():Boolean { return dockOn; }
+    public function get isDocking():Boolean { return dockOn; }
 
     /**
      * The area where windows dock, (x, y, w, h) in the window of the program, for when `enableDocking` was not told to fill the window. Call it every
@@ -993,7 +993,7 @@ package cherry.gui {
     }
 
     private function dockNode(n:DockNode):void {
-      if (!n.leaf) {
+      if (!n.isLeaf) {
         dockSplitter(n);
         dockNode(n.first);
         dockNode(n.second);
@@ -1095,7 +1095,7 @@ package cherry.gui {
 
     private function dockEmpty():Boolean {
       var r:DockNode = dock.root;
-      return r == null || (r.leaf && r.windows.length == 0);
+      return r == null || (r.isLeaf && r.windows.length == 0);
     }
 
     private function dockTarget():void {

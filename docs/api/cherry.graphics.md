@@ -72,21 +72,19 @@ public function Batcher()
 
 Recording needs nothing but memory; the window is only needed to draw textures and text, and to `render`.
 
-#### Batcher.setFrameBuffer
-
-```as
-public function setFrameBuffer(fb:FrameBuffer):void
-```
-
-Makes a frame buffer the one that this batcher clears and draws into; null is the window. It is active at once. Needs the window.
-
 #### Batcher.frameBuffer
 
 ```as
 public function get frameBuffer():FrameBuffer
 ```
 
-The frame buffer this batcher clears and draws into, or null for the window.
+The frame buffer this batcher clears and draws into, or null for the window. Setting it makes it the active one at once, and needs the window.
+
+#### Batcher.frameBuffer
+
+```as
+public function set frameBuffer(fb:FrameBuffer):void
+```
 
 #### Batcher.clear
 
@@ -709,13 +707,13 @@ public class FrameBuffer
 ```
 
 A place to draw to that is not the window: a texture with a framebuffer behind it, and a depth buffer when asked. Select it with
-`Batcher.setFrameBuffer` (for what is drawn with `OpenGL` itself, bind `id` to `OpenGL.FRAMEBUFFER`), draw, and draw its `texture` like any other.
+`Batcher.frameBuffer` (for what is drawn with `OpenGL` itself, bind `id` to `OpenGL.FRAMEBUFFER`), draw, and draw its `texture` like any other.
 
 <pre>
 var picture:FrameBuffer = new FrameBuffer(240, 135);
-batcher.setFrameBuffer(picture);
+batcher.frameBuffer = picture;
 batcher.render();
-batcher.setFrameBuffer(null);
+batcher.frameBuffer = null;
 batcher.texture(picture.texture, 0, 0, 4);
 </pre>
 
@@ -769,7 +767,7 @@ public class OpenGL
 
 OpenGL ES 3, as the program gets it: the constants, and every function the runtime loads as a static method with the name it
 has in C without the `gl` (`OpenGL.clear(OpenGL.COLOR_BUFFER_BIT)`). Nothing else: no state, no helpers. A pointer argument is an
-address in linear memory, as `ByteArray.pointer` or `mem_alloc` give it, and a function that takes an array of names takes one
+address in linear memory, as `ByteArray.pointer` or `memAlloc` give it, and a function that takes an array of names takes one
 name. `Texture`, `FrameBuffer` and `Shader` make and keep what takes many calls, and `Batcher` draws on top of them. It needs the
 window: from its init event on.
 

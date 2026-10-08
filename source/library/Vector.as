@@ -53,13 +53,13 @@ package {
       var nc:int = cap * 2;
       if (nc == 0) { nc = 4; }
       while (nc < min) { nc *= 2; }
-      var nd:int = mem_alloc(nc * 8);
+      var nd:int = memAlloc(nc * 8);
       var i:int = 0;
       while (i < size) {
-        __cell_store(nd + i * 8, __cell_load(data + i * 8));
+        __cellStore(nd + i * 8, __cellLoad(data + i * 8));
         i += 1;
       }
-      mem_free(data);
+      memFree(data);
       data = nd;
       cap = nc;
     }
@@ -68,12 +68,12 @@ package {
       if (n > cap) { grow(n); }
       while (size < n) {
         var zero:T;
-        __cell_store(data + size * 8, zero);
+        __cellStore(data + size * 8, zero);
         size += 1;
       }
       while (size > n) {
         size -= 1;
-        __release_t(__cell_load(data + size * 8));
+        __releaseT(__cellLoad(data + size * 8));
       }
     }
 
@@ -97,7 +97,7 @@ package {
     public function __push(value:T):int {
       checkFixed();
       if (size >= cap) { grow(size + 1); }
-      __cell_store(data + size * 8, __retain_t(value));
+      __cellStore(data + size * 8, __retainT(value));
       size += 1;
       return size;
     }
@@ -112,12 +112,12 @@ package {
 
     public function __get(index:int):T {
       check(index);
-      return __cell_load(data + index * 8);
+      return __cellLoad(data + index * 8);
     }
 
     public function __set(index:int, value:T):void {
       if (uint(index) >= uint(size)) { setEnd(index, value); return; }
-      __replace_t(data + index * 8, value);
+      __replaceT(data + index * 8, value);
     }
 
     private function setEnd(index:int, value:T):void {
@@ -130,16 +130,16 @@ package {
       checkFixed();
       if (size == 0) { throw new RangeError("pop on empty Vector"); }
       size -= 1;
-      return __cell_load(data + size * 8);
+      return __cellLoad(data + size * 8);
     }
 
     /** Removes and returns the first element. */
     public function shift():T {
       checkFixed();
       if (size == 0) { throw new RangeError("shift on empty Vector"); }
-      var first:T = __cell_load(data);
+      var first:T = __cellLoad(data);
       var i:int = 1;
-      while (i < size) { __cell_store(data + (i - 1) * 8, __cell_load(data + i * 8)); i += 1; }
+      while (i < size) { __cellStore(data + (i - 1) * 8, __cellLoad(data + i * 8)); i += 1; }
       size -= 1;
       return first;
     }
@@ -151,12 +151,12 @@ package {
       if (k == 0) { return size; }
       if (size + k > cap) { grow(size + k); }
       var i:int = size - 1;
-      while (i >= 0) { __cell_store(data + (i + k) * 8, __cell_load(data + i * 8)); i -= 1; }
+      while (i >= 0) { __cellStore(data + (i + k) * 8, __cellLoad(data + i * 8)); i -= 1; }
       size += k;
       i = 0;
       while (i < k) {
         var v:T = args[i];
-        __cell_store(data + i * 8, __retain_t(v));
+        __cellStore(data + i * 8, __retainT(v));
         i += 1;
       }
       return size;
@@ -171,8 +171,8 @@ package {
       if (at > size) { at = size; }
       if (size >= cap) { grow(size + 1); }
       var i:int = size - 1;
-      while (i >= at) { __cell_store(data + (i + 1) * 8, __cell_load(data + i * 8)); i -= 1; }
-      __cell_store(data + at * 8, __retain_t(value));
+      while (i >= at) { __cellStore(data + (i + 1) * 8, __cellLoad(data + i * 8)); i -= 1; }
+      __cellStore(data + at * 8, __retainT(value));
       size += 1;
     }
 
@@ -182,9 +182,9 @@ package {
       var at:int = index;
       if (at < 0) { at += size; }
       check(at);
-      var v:T = __cell_load(data + at * 8);
+      var v:T = __cellLoad(data + at * 8);
       var i:int = at + 1;
-      while (i < size) { __cell_store(data + (i - 1) * 8, __cell_load(data + i * 8)); i += 1; }
+      while (i < size) { __cellStore(data + (i - 1) * 8, __cellLoad(data + i * 8)); i += 1; }
       size -= 1;
       return v;
     }
@@ -194,9 +194,9 @@ package {
       var i:int = 0;
       var j:int = size - 1;
       while (i < j) {
-        var t:T = __cell_load(data + i * 8);
-        __cell_store(data + i * 8, __cell_load(data + j * 8));
-        __cell_store(data + j * 8, t);
+        var t:T = __cellLoad(data + i * 8);
+        __cellStore(data + i * 8, __cellLoad(data + j * 8));
+        __cellStore(data + j * 8, t);
         i += 1;
         j -= 1;
       }
@@ -209,7 +209,7 @@ package {
       var i:int = 0;
       while (i < size) {
         if (i > 0) { s = s + sep; }
-        var v:T = __cell_load(data + i * 8);
+        var v:T = __cellLoad(data + i * 8);
         s = s + __str(v);
         i += 1;
       }
@@ -224,7 +224,7 @@ package {
       if (i < 0) { i += size; }
       if (i < 0) { i = 0; }
       while (i < size) {
-        var v:T = __cell_load(data + i * 8);
+        var v:T = __cellLoad(data + i * 8);
         if (v == item) { return i; }
         i += 1;
       }
@@ -236,7 +236,7 @@ package {
       var i:int = from;
       if (i >= size) { i = size - 1; }
       while (i >= 0) {
-        var v:T = __cell_load(data + i * 8);
+        var v:T = __cellLoad(data + i * 8);
         if (v == item) { return i; }
         i -= 1;
       }
@@ -252,7 +252,7 @@ package {
       if (s < 0) { s = 0; }
       if (e > size) { e = size; }
       var out:Vector.<T> = new Vector.<T>();
-      while (s < e) { out.__push(__cell_load(data + s * 8)); s += 1; }
+      while (s < e) { out.__push(__cellLoad(data + s * 8)); s += 1; }
       return out;
     }
 
@@ -278,7 +278,7 @@ package {
     /** Calls `callback(element, index, vector)` for each element. */
     public function forEach(callback:Function, thisObject:* = null):void {
       var i:int = 0;
-      while (i < size) { callback(__cell_load(data + i * 8), i, this); i += 1; }
+      while (i < size) { callback(__cellLoad(data + i * 8), i, this); i += 1; }
     }
 
     /** New vector with the results of `callback(element, index, vector)`. */
@@ -286,7 +286,7 @@ package {
       var out:Vector.<T> = new Vector.<T>();
       var i:int = 0;
       while (i < size) {
-        var r:T = callback(__cell_load(data + i * 8), i, this);
+        var r:T = callback(__cellLoad(data + i * 8), i, this);
         out.__push(r);
         i += 1;
       }
@@ -298,7 +298,7 @@ package {
       var out:Vector.<T> = new Vector.<T>();
       var i:int = 0;
       while (i < size) {
-        var v:T = __cell_load(data + i * 8);
+        var v:T = __cellLoad(data + i * 8);
         if (callback(v, i, this)) { out.__push(v); }
         i += 1;
       }
@@ -309,7 +309,7 @@ package {
     public function some(callback:Function, thisObject:* = null):Boolean {
       var i:int = 0;
       while (i < size) {
-        if (callback(__cell_load(data + i * 8), i, this)) { return true; }
+        if (callback(__cellLoad(data + i * 8), i, this)) { return true; }
         i += 1;
       }
       return false;
@@ -319,7 +319,7 @@ package {
     public function every(callback:Function, thisObject:* = null):Boolean {
       var i:int = 0;
       while (i < size) {
-        if (!callback(__cell_load(data + i * 8), i, this)) { return false; }
+        if (!callback(__cellLoad(data + i * 8), i, this)) { return false; }
         i += 1;
       }
       return true;
@@ -329,13 +329,13 @@ package {
     public function sort(compare:Function):Vector.<T> {
       var i:int = 1;
       while (i < size) {
-        var v:T = __cell_load(data + i * 8);
+        var v:T = __cellLoad(data + i * 8);
         var j:int = i - 1;
-        while (j >= 0 && compare(__cell_load(data + j * 8), v) > 0) {
-          __cell_store(data + (j + 1) * 8, __cell_load(data + j * 8));
+        while (j >= 0 && compare(__cellLoad(data + j * 8), v) > 0) {
+          __cellStore(data + (j + 1) * 8, __cellLoad(data + j * 8));
           j -= 1;
         }
-        __cell_store(data + (j + 1) * 8, v);
+        __cellStore(data + (j + 1) * 8, v);
         i += 1;
       }
       return this;
@@ -344,10 +344,10 @@ package {
     public function dispose():void {
       var i:int = 0;
       while (i < size) {
-        __release_t(__cell_load(data + i * 8));
+        __releaseT(__cellLoad(data + i * 8));
         i += 1;
       }
-      mem_free(data);
+      memFree(data);
       size = 0;
       data = 0;
       cap = 0;

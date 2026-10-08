@@ -204,7 +204,7 @@ static void cg_body(Codegen *cg, Node *fn, Type *owner, int wasm_index) {
 }
 
 static int cg_is_cell_load(Node *n) {
-  return n->type == NODE_CALL && n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_load");
+  return n->type == NODE_CALL && n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__cellLoad");
 }
 
 static int cg_has_release(Codegen *cg, int from) {
@@ -262,14 +262,9 @@ static int cg_native(Codegen *cg, Node *fn, Type *owner) {
     if (id >= 0) { return CG_HOOK_BASE + id; }
   }
   ti = cg_sig(cg, params, nparams, has_result, result);
-  if (owner && owner->value_of) {
-    /* natives of String / Number are bound to host functions named str_<method> / num_<method> */
-    const char *prefix = owner->value_of->kind == TYPE_STRING ? "str_" : "num_";
-    String full = string_concat(string_from_cstr(prefix), fn->as.function.name);
-    return wasm_add_import(&cg->wasm, "env", full.c_str, ti);
-  }
   if (owner && string_equal_cstr(owner->name, "OpenGL")) {
-    /* the natives of OpenGL are bound to host functions named gl_<method>: gl_clear, gl_genBuffer... */
+    /* the natives of OpenGL are bound to host functions named gl_<method>: gl_clear, gl_genBuffer... Every other native
+    ** is imported under its own name, which is <module>_<name> (window_open, fs_listRead) or an AS3 global (parseInt). */
     String full = string_concat(string_from_cstr("gl_"), fn->as.function.name);
     return wasm_add_import(&cg->wasm, "env", full.c_str, ti);
   }
@@ -616,7 +611,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   Codegen cg;
   unsigned char p_i32[1] = { WASM_I32 };
   unsigned char p_f64[1] = { WASM_F64 };
-  int t_trace, t_trace_num, t_strlen;
+  int t_strlen;
   int t_alloc, t_ref, t_refs;
   int t_concat, t_numstr;
   unsigned char p_i32_i32[2] = { WASM_I32, WASM_I32 };
@@ -631,16 +626,12 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
   cg.data_next = CG_DATA_BASE;
   cg.exc_global = wasm_add_global(&cg.wasm, WASM_I32);
 
-  t_trace = cg_sig(&cg, p_i32, 1, 0, 0);
-  t_trace_num = cg_sig(&cg, p_f64, 1, 0, 0);
   t_strlen = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
   t_alloc = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
   t_ref = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
   t_refs = cg_sig(&cg, p_i32, 1, 1, WASM_I32);
   t_concat = cg_sig(&cg, p_i32_i32, 2, 1, WASM_I32);
   t_numstr = cg_sig(&cg, p_f64, 1, 1, WASM_I32);
-  cg.import_trace = wasm_add_import(&cg.wasm, "env", "trace", t_trace);
-  cg.import_trace_num = wasm_add_import(&cg.wasm, "env", "trace_num", t_trace_num);
   cg.import_alloc = CG_HOOK_BASE + HOOK_ALLOC;
   cg.import_retain = CG_HOOK_BASE + HOOK_RETAIN;
   cg.import_release = CG_HOOK_BASE + HOOK_RELEASE;
@@ -886,7 +877,7 @@ unsigned char* codegen_build(Arena *arena, Node *root, const char *filename,
         int nn = wasm_add_local(cg.cur, WASM_I32) + cg.nparams;
         int ee = wasm_add_local(cg.cur, WASM_I32) + cg.nparams;
         int bo, lo;
-        int wc = cg_func_index(&cg, NULL, GetStr("weakClear"));
+        int wc = cg_func_index(&cg, NULL, GetStr("__weakClear"));
         if (wc >= 0) {
           cg_get(&cg, 0); cg_i32(&cg, -4); cg_op(&cg, 0x6A); cg_load(&cg, 0x28, 0, 2);
           cg_i32(&cg, 0x20000000); cg_op(&cg, 0x71);

@@ -123,13 +123,13 @@ package {
       try { FS.remove(Path.join(root, "a")); trace("removed a full directory"); } catch (e:IOError) { check("remove full", e.errorID > 0, true); }
       try { s.readByte(); trace("read a closed stream"); } catch (e:IOError) { check("closed", e.errorID, 2029); }
 
-      var before:String = FS.cwd();
+      var before:String = FS.cwd;
       FS.chdir(root);
       check("chdir", FS.absolute(".") == FS.absolute(root), true);
       FS.chdir(before);
-      check("home", FS.home().length > 0, true);
-      check("temp", FS.isDirectory(FS.temp()), true);
-      check("exe dir", FS.isDirectory(FS.executableDir()), true);
+      check("home", FS.home.length > 0, true);
+      check("temp", FS.isDirectory(FS.temp), true);
+      check("exe dir", FS.isDirectory(FS.executableDir), true);
 
       FS.removeAll(root);
       check("removeAll", FS.exists(root), false);

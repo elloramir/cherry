@@ -112,26 +112,26 @@ package cherry.system {
     public static const SCROLL_LOCK:int = 145;
 
     /** True while the key with this code is held. */
-    public static function isDown(code:int):Boolean { return key_down(code); }
+    public static function isDown(code:int):Boolean { return keyboard_isDown(code); }
 
     /** True during the frame in which the key went down (not for a key repeat). */
-    public static function isPressed(code:int):Boolean { return key_pressed(code); }
+    public static function isPressed(code:int):Boolean { return keyboard_isPressed(code); }
 
     /** True during the frame in which the key was let go. */
-    public static function isReleased(code:int):Boolean { return key_released(code); }
+    public static function isReleased(code:int):Boolean { return keyboard_isReleased(code); }
 
     /** True while the key is not held. */
-    public static function isUp(code:int):Boolean { return !key_down(code); }
+    public static function isUp(code:int):Boolean { return !keyboard_isDown(code); }
 
     /**
      * The next character typed, as a Unicode code point, or 0 when there is none: call it until it says 0 to take all that was typed
      * since the last frame. It is what the keyboard layout makes of the keys (accents, shift, other alphabets), which the codes of the keys are not.
      */
-    public static function nextChar():int { return key_char(); }
+    public static function nextChar():int { return keyboard_nextChar(); }
 
-    private static native function key_down(code:int):Boolean;
-    private static native function key_pressed(code:int):Boolean;
-    private static native function key_released(code:int):Boolean;
-    private static native function key_char():int;
+    private static native function keyboard_isDown(code:int):Boolean;
+    private static native function keyboard_isPressed(code:int):Boolean;
+    private static native function keyboard_isReleased(code:int):Boolean;
+    private static native function keyboard_nextChar():int;
   }
 }

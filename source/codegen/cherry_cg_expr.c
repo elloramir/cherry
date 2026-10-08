@@ -1230,15 +1230,15 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         if (at && at->kind == TYPE_ANY) { cg_unbox(cg, to); }
         return WASM_I32;
       }
-      if (callee->type == NODE_IDENT && (string_equal_cstr(callee->as.ident.name, "__reflect_get") ||
-          string_equal_cstr(callee->as.ident.name, "__reflect_set") ||
-          string_equal_cstr(callee->as.ident.name, "__reflect_names") ||
-          string_equal_cstr(callee->as.ident.name, "__reflect_all") ||
-          string_equal_cstr(callee->as.ident.name, "__reflect_flags"))) {
-        int which = string_equal_cstr(callee->as.ident.name, "__reflect_get") ? 0
-          : (string_equal_cstr(callee->as.ident.name, "__reflect_set") ? 1 :
-            (string_equal_cstr(callee->as.ident.name, "__reflect_names") ? 2 :
-              (string_equal_cstr(callee->as.ident.name, "__reflect_all") ? 3 : 4)));
+      if (callee->type == NODE_IDENT && (string_equal_cstr(callee->as.ident.name, "__reflectGet") ||
+          string_equal_cstr(callee->as.ident.name, "__reflectSet") ||
+          string_equal_cstr(callee->as.ident.name, "__reflectNames") ||
+          string_equal_cstr(callee->as.ident.name, "__reflectAll") ||
+          string_equal_cstr(callee->as.ident.name, "__reflectFlags"))) {
+        int which = string_equal_cstr(callee->as.ident.name, "__reflectGet") ? 0
+          : (string_equal_cstr(callee->as.ident.name, "__reflectSet") ? 1 :
+            (string_equal_cstr(callee->as.ident.name, "__reflectNames") ? 2 :
+              (string_equal_cstr(callee->as.ident.name, "__reflectAll") ? 3 : 4)));
         int ai;
         for (ai = 0; ai < n->as.call.args.count; ai++) {
           Node *a = n->as.call.args.items[ai];
@@ -1261,13 +1261,13 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         cg_call(cg, cg->dynamic_fn);
         return WASM_I32;
       }
-      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__retain_t")) {
+      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__retainT")) {
         Type *at = (Type*) n->as.call.args.items[0]->stype;
         unsigned char wt = cg_expr(cg, n->as.call.args.items[0]);
         if (is_ref_type(at)) { cg_retain(cg); }
         return wt;
       }
-      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__release_t")) {
+      if (callee->type == NODE_IDENT && string_equal_cstr(callee->as.ident.name, "__releaseT")) {
         Type *at = (Type*) n->as.call.args.items[0]->stype;
         cg_expr(cg, n->as.call.args.items[0]);
         if (is_ref_type(at)) { cg_release_value(cg, at); }
@@ -1276,7 +1276,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         return WASM_I32;
       }
       if (callee->type == NODE_IDENT &&
-          string_equal_cstr(callee->as.ident.name, "__cell_load")) {
+          string_equal_cstr(callee->as.ident.name, "__cellLoad")) {
         unsigned char wt = wasm_type_of((Type*) n->stype);
         cg_expr_i(cg, n->as.call.args.items[0]);
         if (wt == WASM_F64) { cg_load(cg, 0x2B, 0, 3); }
@@ -1285,7 +1285,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         return wt;
       }
       if (callee->type == NODE_IDENT &&
-          string_equal_cstr(callee->as.ident.name, "__replace_t")) {
+          string_equal_cstr(callee->as.ident.name, "__replaceT")) {
         /* the cell at the address takes the value: a reference is kept, the one it replaces is let go */
         Node *va = n->as.call.args.items[1];
         Type *vty = (Type*) va->stype;
@@ -1317,7 +1317,7 @@ static unsigned char cg_expr_raw(Codegen *cg, Node *n) {
         return WASM_I32;
       }
       if (callee->type == NODE_IDENT &&
-          string_equal_cstr(callee->as.ident.name, "__cell_store")) {
+          string_equal_cstr(callee->as.ident.name, "__cellStore")) {
         unsigned char vt = wasm_type_of((Type*) n->as.call.args.items[1]->stype);
         cg_expr_i(cg, n->as.call.args.items[0]);
         cg_expr(cg, n->as.call.args.items[1]);

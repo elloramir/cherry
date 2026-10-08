@@ -28,10 +28,10 @@ package cherry.system {
    */
   public class Perf {
     /** Blocks allocated since the program started (the count wraps at 4 billion). */
-    public static function get allocations():Number { return unsigned(mem_load_i32(16)); }
+    public static function get allocations():Number { return unsigned(__memLoadI32(16)); }
 
     /** Blocks freed since the program started. */
-    public static function get frees():Number { return unsigned(mem_load_i32(148)); }
+    public static function get frees():Number { return unsigned(__memLoadI32(148)); }
 
     /** Blocks in use now. */
     public static function get liveBlocks():Number {
@@ -40,10 +40,10 @@ package cherry.system {
     }
 
     /** Bytes the heap has handed out from its first byte to its highest one: what was ever in use at once, rounded up to the blocks. */
-    public static function get heapBytes():Number { return unsigned(mem_load_i32(8)) - unsigned(mem_load_i32(4)); }
+    public static function get heapBytes():Number { return unsigned(__memLoadI32(8)) - unsigned(__memLoadI32(4)); }
 
     /** Bytes of memory the program owns (the heap and the rest). It only grows. */
-    public static function get memoryBytes():Number { return mem_pages() * 65536; }
+    public static function get memoryBytes():Number { return __memPages() * 65536; }
 
     /** Milliseconds since the program started, with fractions. */
     public static function now():Number { return getTimer(); }

@@ -113,10 +113,10 @@ public function add(value:T):void
 
 Appends a value.
 
-#### List.size
+#### List.count
 
 ```as
-public function size():int
+public function get count():int
 ```
 
 Number of elements.

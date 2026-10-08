@@ -27,7 +27,7 @@ package {
    */
 
   native function fs_errno():int;
-  native function fs_strerror(code:int, dst:int, cap:int):int;
+  native function fs_strError(code:int, dst:int, cap:int):int;
   native function fs_kind(path:String):int;
   native function fs_size(path:String):Number;
   native function fs_mtime(path:String):Number;
@@ -38,34 +38,34 @@ package {
   native function fs_rename(a:String, b:String):int;
   native function fs_touch(path:String, ms:Number):int;
   native function fs_list(path:String):int;
-  native function fs_list_read(dst:int, cap:int):int;
-  native function fs_getcwd(dst:int, cap:int):int;
+  native function fs_listRead(dst:int, cap:int):int;
+  native function fs_getCwd(dst:int, cap:int):int;
   native function fs_chdir(path:String):int;
-  native function fs_realpath(path:String, dst:int, cap:int):int;
+  native function fs_realPath(path:String, dst:int, cap:int):int;
   native function fs_dir(which:int, dst:int, cap:int):int;
   native function fs_open(path:String, mode:int):int;
-  native function fs_hread(h:int, dst:int, n:int):int;
-  native function fs_hwrite(h:int, src:int, n:int):int;
-  native function fs_hseek(h:int, pos:Number):int;
-  native function fs_htell(h:int):Number;
-  native function fs_hsize(h:int):Number;
-  native function fs_hflush(h:int):int;
-  native function fs_hclose(h:int):int;
+  native function fs_handleRead(h:int, dst:int, n:int):int;
+  native function fs_handleWrite(h:int, src:int, n:int):int;
+  native function fs_handleSeek(h:int, pos:Number):int;
+  native function fs_handleTell(h:int):Number;
+  native function fs_handleSize(h:int):Number;
+  native function fs_handleFlush(h:int):int;
+  native function fs_handleClose(h:int):int;
 
   /** The IOError for the failure the host just reported, naming `path`. */
   internal function fsError(path:String):IOError {
     var code:int = fs_errno();
-    var buf:int = mem_alloc(256);
-    var n:int = fs_strerror(code, buf, 255);
+    var buf:int = memAlloc(256);
+    var n:int = fs_strError(code, buf, 255);
     var msg:String = n > 0 ? strCopy(buf, n) : "error " + code;
-    mem_free(buf);
+    memFree(buf);
     return new IOError(path + ": " + msg, code);
   }
 
   /** Text produced by a native that fills a buffer of up to 4096 bytes; null when the native failed. */
   internal function fsString(n:int, buf:int):String {
     var s:String = n < 0 ? null : strCopy(buf, n);
-    mem_free(buf);
+    memFree(buf);
     return s;
   }
 }

@@ -938,9 +938,9 @@ typedef enum {
 
 static const char *const intrinsic_names[INTR_COUNT] = {
   "abs", "sqrt", "floor", "ceil", "round", "__min", "__max",
-  "mem_load_f64", "mem_store_f64", "mem_load_i32", "mem_store_i32", "mem_load_ptr", "mem_store_ptr",
-  "mem_load_u8", "mem_store_u8", "mem_copy", "__str_addr", "__addr_str",
-  "mem_fill", "mem_pages", "mem_grow", "__any_addr", "__addr_any", "__destroy", "__obj_addr", "__addr_obj", "mem_load_f32", "mem_store_f32"
+  "__memLoadF64", "__memStoreF64", "__memLoadI32", "__memStoreI32", "__memLoadPtr", "__memStorePtr",
+  "__memLoadU8", "__memStoreU8", "__memCopy", "__strAddr", "__addrStr",
+  "__memFill", "__memPages", "__memGrow", "__anyAddr", "__addrAny", "__destroy", "__objAddr", "__addrObj", "__memLoadF32", "__memStoreF32"
 };
 
 static int cg_intrinsic_id(String name) {

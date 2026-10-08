@@ -32,24 +32,24 @@ enum {
   HOOK_NUMSTR, HOOK_HEAP_FREE, HOOK_ANY_TO_NUMBER, HOOK_LOOSE_EQ, HOOK_STRICT_EQ, HOOK_COUNT
 };
 static const HookDef hook_defs[HOOK_COUNT] = {
-  { NULL, "gcAlloc", "i", 'i', 0 },
-  { "gc_retain_ref", "gcRetain", "i", 'i' },
-  { "__release", "gcRelease", "i", 'b' },
-  { "ref_free", "gcFree", "i", 'v' },
-  { NULL, "boxF64", "F", 'i' },
-  { NULL, "boxRef", "ii", 'i' },
-  { NULL, "unboxF64", "i", 'F', 1 },
-  { NULL, "unboxRef", "i", 'i', 1 },
-  { "box_tag", "boxTag", "i", 'F', 1 },
-  { NULL, "valueTruthy", "i", 'b' },
-  { "value_equal", "valueEqual", "ii", 'b' },
-  { "value_hash", "valueHash", "i", 'F' },
-  { NULL, "strOfBox", "i", 'b', 1 },
-  { NULL, "numStr", "F", 'b' },
-  { NULL, "heapFree", "i", 'v' },
-  { NULL, "anyToNumber", "i", 'F' },
-  { NULL, "looseEquals", "ii", 'b' },
-  { NULL, "strictEquals", "ii", 'b' }
+  { NULL, "__gcAlloc", "i", 'i', 0 },
+  { "__retain", "__gcRetain", "i", 'i' },
+  { "__release", "__gcRelease", "i", 'b' },
+  { "__free", "__gcFree", "i", 'v' },
+  { NULL, "__boxF64", "F", 'i' },
+  { NULL, "__boxRef", "ii", 'i' },
+  { NULL, "__unboxF64", "i", 'F', 1 },
+  { NULL, "__unboxRef", "i", 'i', 1 },
+  { "__tag", "__boxTag", "i", 'F', 1 },
+  { NULL, "__valueTruthy", "i", 'b' },
+  { "__equal", "__valueEqual", "ii", 'b' },
+  { "__hash", "__valueHash", "i", 'F' },
+  { NULL, "__strOfBox", "i", 'b', 1 },
+  { NULL, "__numStr", "F", 'b' },
+  { NULL, "__heapFree", "i", 'v' },
+  { NULL, "__anyToNumber", "i", 'F' },
+  { NULL, "__looseEquals", "ii", 'b' },
+  { NULL, "__strictEquals", "ii", 'b' }
 };
 
 static int cg_hook_id(String name) {
@@ -60,7 +60,7 @@ static int cg_hook_id(String name) {
   return -1;
 }
 
-/* gcRetain / gcRelease (Heap.as) written out in place: they run on every reference assignment. A managed
+/* __gcRetain / __gcRelease (Heap.as) written out in place: they run on every reference assignment. A managed
    block has bit 31 of the word before its payload set; the rest is the count. Anything below the heap
    base (word at address 4) is a literal and is never counted. */
 /* i32.const of the address where the managed heap starts: known when the program is laid out, written in then. */
@@ -141,7 +141,7 @@ static void cg_count_block(Codegen *cg, int address) {
   cg_store(cg, 0x36, 0, 2);
 }
 
-/* gcAlloc with the small-block free list handled in place; anything else calls the lib. */
+/* __gcAlloc with the small-block free list handled in place; anything else calls the lib. */
 static void cg_hook_plain(Codegen *cg, int id);
 /* An allocation of a size known when compiling (an object, a box, a closure): the free list of that size class is taken at once. */
 static void cg_inline_alloc_dyn(Codegen *cg);
@@ -209,7 +209,7 @@ static void cg_inline_alloc_dyn(Codegen *cg) {
   cg_get(cg, SCR(cg, hk_res, WASM_I32));
 }
 
-/* gcFree with plain objects handled in place; strings and boxes holding a reference take the lib. */
+/* __gcFree with plain objects handled in place; strings and boxes holding a reference take the lib. */
 static void cg_inline_free(Codegen *cg) {
   cg_set(cg, SCR(cg, hk_t, WASM_I32));
   cg_get(cg, SCR(cg, hk_t, WASM_I32)); cg_heap_base(cg); cg_op(cg, 0x4F);

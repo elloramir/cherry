@@ -26,7 +26,7 @@ package {
   public class Main {
     public function Main() {
       var v:Vec2 = new Vec2(3, 4);
-      trace(v.length());
+      trace(v.length);
       trace(v.add(new Vec2(1, 1)).x);
       trace(v.normalize().x);
       trace(v.dot(new Vec2(1, 0)));
@@ -34,7 +34,7 @@ package {
       var r:Rect = new Rect(0, 0, 100, 100);
       trace(r.contains(50, 50));
       trace(r.contains(200, 50));
-      trace(r.getRight());
+      trace(r.right);
     }
   }
 }

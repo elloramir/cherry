@@ -252,18 +252,18 @@ Axis-aligned rectangle.
 public function Rect(x:Number = 0, y:Number = 0, width:Number = 0, height:Number = 0)
 ```
 
-#### Rect.getRight
+#### Rect.right
 
 ```as
-public function getRight():Number
+public function get right():Number
 ```
 
 The x of the right edge.
 
-#### Rect.getBottom
+#### Rect.bottom
 
 ```as
-public function getBottom():Number
+public function get bottom():Number
 ```
 
 The y of the bottom edge.
@@ -444,7 +444,7 @@ Dot product with `o`.
 #### Vec2.length
 
 ```as
-public function length():Number
+public function get length():Number
 ```
 
 Length of the vector.

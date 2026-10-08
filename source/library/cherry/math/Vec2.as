@@ -66,7 +66,7 @@ package cherry.math {
     }
 
     /** Length of the vector. */
-    public function length():Number {
+    public function get length():Number {
       return Math.sqrt(x * x + y * y);
     }
 
@@ -79,7 +79,7 @@ package cherry.math {
 
     /** Unit vector with the same direction (zero stays zero). */
     public function normalize():Vec2 {
-      var len:Number = length();
+      var len:Number = length;
       if (len == 0) { return new Vec2(0, 0); }
       return new Vec2(x / len, y / len);
     }

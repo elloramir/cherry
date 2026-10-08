@@ -358,18 +358,18 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         }
       }
       if (n->as.call.callee->type == NODE_IDENT &&
-          string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_load")) {
+          string_equal_cstr(n->as.call.callee->as.ident.name, "__cellLoad")) {
         if (n->as.call.args.count) { sema_expr(s, n->as.call.args.items[0]); }
         return s->elem_type ? s->elem_type : &t_unknown;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
           (string_equal_cstr(n->as.call.callee->as.ident.name, "__className") ||
-           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_names") ||
-           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_all"))) {
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflectNames") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflectAll"))) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_string;
       }
-      if (n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_flags")) {
+      if (n->as.call.callee->type == NODE_IDENT && string_equal_cstr(n->as.call.callee->as.ident.name, "__reflectFlags")) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_number;
       }
@@ -378,20 +378,20 @@ static Type* sema_expr_impl(Sema *s, Node *n) {
         return &t_bool;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
-          (string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_get") ||
-           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_set"))) {
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__reflectGet") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__reflectSet"))) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
-        return string_equal_cstr(n->as.call.callee->as.ident.name, "__reflect_get") ? &t_any : &t_void;
+        return string_equal_cstr(n->as.call.callee->as.ident.name, "__reflectGet") ? &t_any : &t_void;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
-          (string_equal_cstr(n->as.call.callee->as.ident.name, "__retain_t") ||
-           string_equal_cstr(n->as.call.callee->as.ident.name, "__release_t"))) {
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__retainT") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__releaseT"))) {
         Type *at = n->as.call.args.count ? sema_expr(s, n->as.call.args.items[0]) : &t_unknown;
-        return string_equal_cstr(n->as.call.callee->as.ident.name, "__retain_t") ? at : &t_void;
+        return string_equal_cstr(n->as.call.callee->as.ident.name, "__retainT") ? at : &t_void;
       }
       if (n->as.call.callee->type == NODE_IDENT &&
-          (string_equal_cstr(n->as.call.callee->as.ident.name, "__cell_store") ||
-           string_equal_cstr(n->as.call.callee->as.ident.name, "__replace_t"))) {
+          (string_equal_cstr(n->as.call.callee->as.ident.name, "__cellStore") ||
+           string_equal_cstr(n->as.call.callee->as.ident.name, "__replaceT"))) {
         for (i = 0; i < n->as.call.args.count; i++) { sema_expr(s, n->as.call.args.items[i]); }
         return &t_void;
       }

@@ -39,28 +39,28 @@ package cherry.collections {
     }
 
     private function rebuild(newCap:int):void {
-      if (table != 0) { mem_free(table); }
+      if (table != 0) { memFree(table); }
       cap = newCap;
-      table = mem_alloc(cap * 4);
+      table = memAlloc(cap * 4);
       var i:int = 0;
-      while (i < cap) { mem_store_i32(table + i * 4, 0); i += 1; }
+      while (i < cap) { __memStoreI32(table + i * 4, 0); i += 1; }
       i = 0;
       while (i < keys.length) { slotFor(i); i += 1; }
     }
 
     private function slotFor(index:int):void {
-      var h:int = value_hash(keys[index]) & (cap - 1);
-      while (mem_load_i32(table + h * 4) != 0) { h = (h + 1) & (cap - 1); }
-      mem_store_i32(table + h * 4, index + 1);
+      var h:int = __hash(keys[index]) & (cap - 1);
+      while (__memLoadI32(table + h * 4) != 0) { h = (h + 1) & (cap - 1); }
+      __memStoreI32(table + h * 4, index + 1);
     }
 
     private function indexOfKey(key:*):int {
       if (cap == 0) { return -1; }
-      var h:int = value_hash(key) & (cap - 1);
+      var h:int = __hash(key) & (cap - 1);
       while (true) {
-        var e:int = mem_load_i32(table + h * 4);
+        var e:int = __memLoadI32(table + h * 4);
         if (e == 0) { return -1; }
-        if (value_equal(keys[e - 1], key)) { return e - 1; }
+        if (__equal(keys[e - 1], key)) { return e - 1; }
         h = (h + 1) & (cap - 1);
       }
       return -1;
@@ -124,7 +124,7 @@ package cherry.collections {
 
     /** Releases the memory held by the dictionary. */
     public function dispose():void {
-      if (table != 0) { mem_free(table); table = 0; cap = 0; }
+      if (table != 0) { memFree(table); table = 0; cap = 0; }
       __release(keys);
       __release(values);
     }

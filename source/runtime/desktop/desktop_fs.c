@@ -39,29 +39,29 @@ static FILE *fs_files[FS_MAXFILES];
 static char *fs_listing;
 static size_t fs_listing_len;
 
-static double fs_fail(void) {
+static double fail_errno(void) {
   fs_last = errno;
   return -1.0;
 }
 
-static int fs_fits(double dst, double n) {
+static int fits_memory(double dst, double n) {
   return dst >= 0 && n >= 0 && (uint64_t) dst + (uint64_t) n <= rt.mem_size;
 }
 
-static double fs_put(double dst, double cap, const char *s, size_t n) {
-  if (!fs_fits(dst, cap)) { errno = EFAULT; return fs_fail(); }
-  if (n > (size_t) cap) { errno = ERANGE; return fs_fail(); }
+static double put_text(double dst, double cap, const char *s, size_t n) {
+  if (!fits_memory(dst, cap)) { errno = EFAULT; return fail_errno(); }
+  if (n > (size_t) cap) { errno = ERANGE; return fail_errno(); }
   memcpy(rt.mem + (uint32_t) dst, s, n);
   return (double) n;
 }
 
-NATIVE(host_fs_errno) {
+NATIVE(fs_errno) {
   m3ApiReturnType(double);
   ENTER();
   m3ApiReturn((double) fs_last);
 }
 
-NATIVE(host_fs_strerror) {
+NATIVE(fs_strError) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, code);
   m3ApiGetArg(double, dst);
@@ -69,10 +69,10 @@ NATIVE(host_fs_strerror) {
   const char *msg;
   ENTER();
   msg = strerror((int) code);
-  m3ApiReturn(fs_put(dst, cap, msg, strlen(msg)));
+  m3ApiReturn(put_text(dst, cap, msg, strlen(msg)));
 }
 
-NATIVE(host_fs_kind) {
+NATIVE(fs_kind) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   struct stat st;
@@ -81,25 +81,25 @@ NATIVE(host_fs_kind) {
   m3ApiReturn(S_ISREG(st.st_mode) ? 1.0 : (S_ISDIR(st.st_mode) ? 2.0 : 3.0));
 }
 
-NATIVE(host_fs_size) {
+NATIVE(fs_size) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   struct stat st;
   ENTER();
-  if (stat(FS_STR(path), &st) != 0) { m3ApiReturn(fs_fail()); }
+  if (stat(FS_STR(path), &st) != 0) { m3ApiReturn(fail_errno()); }
   m3ApiReturn((double) st.st_size);
 }
 
-NATIVE(host_fs_mtime) {
+NATIVE(fs_mtime) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   struct stat st;
   ENTER();
-  if (stat(FS_STR(path), &st) != 0) { m3ApiReturn(fs_fail()); }
+  if (stat(FS_STR(path), &st) != 0) { m3ApiReturn(fail_errno()); }
   m3ApiReturn((double) st.st_mtime * 1000.0);
 }
 
-NATIVE(host_fs_read) {
+NATIVE(fs_read) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   m3ApiGetArg(double, dst);
@@ -107,15 +107,15 @@ NATIVE(host_fs_read) {
   FILE *fp;
   size_t n;
   ENTER();
-  if (!fs_fits(dst, cap)) { errno = EFAULT; m3ApiReturn(fs_fail()); }
+  if (!fits_memory(dst, cap)) { errno = EFAULT; m3ApiReturn(fail_errno()); }
   fp = fopen(FS_STR(path), "rb");
-  if (!fp) { m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
   n = fread(rt.mem + (uint32_t) dst, 1, (size_t) cap, fp);
   fclose(fp);
   m3ApiReturn((double) n);
 }
 
-NATIVE(host_fs_write) {
+NATIVE(fs_write) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   m3ApiGetArg(double, src);
@@ -124,51 +124,51 @@ NATIVE(host_fs_write) {
   FILE *fp;
   size_t w;
   ENTER();
-  if (!fs_fits(src, n)) { errno = EFAULT; m3ApiReturn(fs_fail()); }
+  if (!fits_memory(src, n)) { errno = EFAULT; m3ApiReturn(fail_errno()); }
   fp = fopen(FS_STR(path), append != 0.0 ? "ab" : "wb");
-  if (!fp) { m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
   w = n > 0 ? fwrite(rt.mem + (uint32_t) src, 1, (size_t) n, fp) : 0;
-  if (fclose(fp) != 0 || w != (size_t) n) { m3ApiReturn(fs_fail()); }
+  if (fclose(fp) != 0 || w != (size_t) n) { m3ApiReturn(fail_errno()); }
   m3ApiReturn((double) w);
 }
 
-NATIVE(host_fs_mkdir) {
+NATIVE(fs_mkdir) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   ENTER();
-  m3ApiReturn(mkdir(FS_STR(path), 0777) == 0 ? 0.0 : fs_fail());
+  m3ApiReturn(mkdir(FS_STR(path), 0777) == 0 ? 0.0 : fail_errno());
 }
 
-NATIVE(host_fs_remove) {
+NATIVE(fs_remove) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   ENTER();
-  m3ApiReturn(remove(FS_STR(path)) == 0 ? 0.0 : fs_fail());
+  m3ApiReturn(remove(FS_STR(path)) == 0 ? 0.0 : fail_errno());
 }
 
-NATIVE(host_fs_rename) {
+NATIVE(fs_rename) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, from);
   m3ApiGetArg(uint32_t, to);
   ENTER();
-  m3ApiReturn(rename(FS_STR(from), FS_STR(to)) == 0 ? 0.0 : fs_fail());
+  m3ApiReturn(rename(FS_STR(from), FS_STR(to)) == 0 ? 0.0 : fail_errno());
 }
 
-NATIVE(host_fs_touch) {
+NATIVE(fs_touch) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   m3ApiGetArg(double, ms);
   struct utimbuf t;
   ENTER();
   t.actime = t.modtime = (time_t) (ms / 1000.0);
-  m3ApiReturn(utime(FS_STR(path), &t) == 0 ? 0.0 : fs_fail());
+  m3ApiReturn(utime(FS_STR(path), &t) == 0 ? 0.0 : fail_errno());
 }
 
-static int fs_name_cmp(const void *a, const void *b) {
+static int compare_names(const void *a, const void *b) {
   return strcmp(*(char* const*) a, *(char* const*) b);
 }
 
-NATIVE(host_fs_list) {
+NATIVE(fs_list) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   DIR *d;
@@ -177,7 +177,7 @@ NATIVE(host_fs_list) {
   size_t count = 0, cap = 0, total = 0, i;
   ENTER();
   d = opendir(FS_STR(path));
-  if (!d) { m3ApiReturn(fs_fail()); }
+  if (!d) { m3ApiReturn(fail_errno()); }
   while ((e = readdir(d))) {
     if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) { continue; }
     if (count == cap) { cap = cap ? cap * 2 : 32; names = realloc(names, cap * sizeof *names); }
@@ -185,7 +185,7 @@ NATIVE(host_fs_list) {
     total += strlen(e->d_name) + 1;
   }
   closedir(d);
-  if (count > 1) { qsort(names, count, sizeof *names, fs_name_cmp); }
+  if (count > 1) { qsort(names, count, sizeof *names, compare_names); }
   free(fs_listing);
   fs_listing = malloc(total + 1);
   fs_listing_len = 0;
@@ -200,44 +200,44 @@ NATIVE(host_fs_list) {
   m3ApiReturn((double) fs_listing_len);
 }
 
-NATIVE(host_fs_list_read) {
+NATIVE(fs_listRead) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, dst);
   m3ApiGetArg(double, cap);
   ENTER();
-  m3ApiReturn(fs_put(dst, cap, fs_listing ? fs_listing : "", fs_listing_len));
+  m3ApiReturn(put_text(dst, cap, fs_listing ? fs_listing : "", fs_listing_len));
 }
 
-NATIVE(host_fs_getcwd) {
+NATIVE(fs_getCwd) {
   m3ApiReturnType(double);
-  m3ApiGetArg(double, dst);
-  m3ApiGetArg(double, cap);
-  char buf[4096];
-  ENTER();
-  if (!getcwd(buf, sizeof buf)) { m3ApiReturn(fs_fail()); }
-  m3ApiReturn(fs_put(dst, cap, buf, strlen(buf)));
-}
-
-NATIVE(host_fs_chdir) {
-  m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, path);
-  ENTER();
-  m3ApiReturn(chdir(FS_STR(path)) == 0 ? 0.0 : fs_fail());
-}
-
-NATIVE(host_fs_realpath) {
-  m3ApiReturnType(double);
-  m3ApiGetArg(uint32_t, path);
   m3ApiGetArg(double, dst);
   m3ApiGetArg(double, cap);
   char buf[4096];
   ENTER();
-  if (!realpath(FS_STR(path), buf)) { m3ApiReturn(fs_fail()); }
-  m3ApiReturn(fs_put(dst, cap, buf, strlen(buf)));
+  if (!getcwd(buf, sizeof buf)) { m3ApiReturn(fail_errno()); }
+  m3ApiReturn(put_text(dst, cap, buf, strlen(buf)));
+}
+
+NATIVE(fs_chdir) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, path);
+  ENTER();
+  m3ApiReturn(chdir(FS_STR(path)) == 0 ? 0.0 : fail_errno());
+}
+
+NATIVE(fs_realPath) {
+  m3ApiReturnType(double);
+  m3ApiGetArg(uint32_t, path);
+  m3ApiGetArg(double, dst);
+  m3ApiGetArg(double, cap);
+  char buf[4096];
+  ENTER();
+  if (!realpath(FS_STR(path), buf)) { m3ApiReturn(fail_errno()); }
+  m3ApiReturn(put_text(dst, cap, buf, strlen(buf)));
 }
 
 /* 0 home, 1 temp, 2 user data, 3 user config, 4 cache, 5 directory of the executable */
-NATIVE(host_fs_dir) {
+NATIVE(fs_dir) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, which);
   m3ApiGetArg(double, dst);
@@ -256,19 +256,19 @@ NATIVE(host_fs_dir) {
     case 5: {
       ssize_t k = readlink("/proc/self/exe", buf, sizeof buf - 1);
       char *slash;
-      if (k <= 0) { errno = ENOENT; m3ApiReturn(fs_fail()); }
+      if (k <= 0) { errno = ENOENT; m3ApiReturn(fail_errno()); }
       buf[k] = '\0';
       slash = strrchr(buf, '/');
       if (slash && slash != buf) { *slash = '\0'; }
       break;
     }
-    default: errno = EINVAL; m3ApiReturn(fs_fail());
+    default: errno = EINVAL; m3ApiReturn(fail_errno());
   }
-  m3ApiReturn(fs_put(dst, cap, buf, strlen(buf)));
+  m3ApiReturn(put_text(dst, cap, buf, strlen(buf)));
 }
 
 /* Open handles: mode 0 read, 1 write (truncate), 2 append, 3 update (read and write, created if missing). */
-NATIVE(host_fs_open) {
+NATIVE(fs_open) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   m3ApiGetArg(double, mode);
@@ -276,74 +276,74 @@ NATIVE(host_fs_open) {
   FILE *fp;
   int i, m = (int) mode;
   ENTER();
-  if (m < 0 || m > 3) { errno = EINVAL; m3ApiReturn(fs_fail()); }
+  if (m < 0 || m > 3) { errno = EINVAL; m3ApiReturn(fail_errno()); }
   fp = fopen(FS_STR(path), modes[m]);
   if (!fp && m == 3 && errno == ENOENT) { fp = fopen(FS_STR(path), "w+b"); }
-  if (!fp) { m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
   for (i = 1; i < FS_MAXFILES; i++) {
     if (!fs_files[i]) { fs_files[i] = fp; m3ApiReturn((double) i); }
   }
   fclose(fp);
   errno = EMFILE;
-  m3ApiReturn(fs_fail());
+  m3ApiReturn(fail_errno());
 }
 
-static FILE* fs_handle(double h) {
+static FILE* handle_of(double h) {
   int i = (int) h;
   if (i < 1 || i >= FS_MAXFILES || !fs_files[i]) { errno = EBADF; return NULL; }
   return fs_files[i];
 }
 
-NATIVE(host_fs_hread) {
+NATIVE(fs_handleRead) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, h);
   m3ApiGetArg(double, dst);
   m3ApiGetArg(double, n);
-  FILE *fp = fs_handle(h);
+  FILE *fp = handle_of(h);
   ENTER();
-  if (!fp) { m3ApiReturn(fs_fail()); }
-  if (!fs_fits(dst, n)) { errno = EFAULT; m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
+  if (!fits_memory(dst, n)) { errno = EFAULT; m3ApiReturn(fail_errno()); }
   m3ApiReturn((double) fread(rt.mem + (uint32_t) dst, 1, (size_t) n, fp));
 }
 
-NATIVE(host_fs_hwrite) {
+NATIVE(fs_handleWrite) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, h);
   m3ApiGetArg(double, src);
   m3ApiGetArg(double, n);
-  FILE *fp = fs_handle(h);
+  FILE *fp = handle_of(h);
   ENTER();
-  if (!fp) { m3ApiReturn(fs_fail()); }
-  if (!fs_fits(src, n)) { errno = EFAULT; m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
+  if (!fits_memory(src, n)) { errno = EFAULT; m3ApiReturn(fail_errno()); }
   m3ApiReturn((double) fwrite(rt.mem + (uint32_t) src, 1, (size_t) n, fp));
 }
 
-NATIVE(host_fs_hseek) {
+NATIVE(fs_handleSeek) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, h);
   m3ApiGetArg(double, pos);
-  FILE *fp = fs_handle(h);
+  FILE *fp = handle_of(h);
   ENTER();
-  if (!fp) { m3ApiReturn(fs_fail()); }
-  m3ApiReturn(fseek(fp, (long) pos, SEEK_SET) == 0 ? 0.0 : fs_fail());
+  if (!fp) { m3ApiReturn(fail_errno()); }
+  m3ApiReturn(fseek(fp, (long) pos, SEEK_SET) == 0 ? 0.0 : fail_errno());
 }
 
-NATIVE(host_fs_htell) {
+NATIVE(fs_handleTell) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, h);
-  FILE *fp = fs_handle(h);
+  FILE *fp = handle_of(h);
   ENTER();
-  if (!fp) { m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
   m3ApiReturn((double) ftell(fp));
 }
 
-NATIVE(host_fs_hsize) {
+NATIVE(fs_handleSize) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, h);
-  FILE *fp = fs_handle(h);
+  FILE *fp = handle_of(h);
   long here, end;
   ENTER();
-  if (!fp) { m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
   here = ftell(fp);
   fseek(fp, 0, SEEK_END);
   end = ftell(fp);
@@ -351,51 +351,51 @@ NATIVE(host_fs_hsize) {
   m3ApiReturn((double) end);
 }
 
-NATIVE(host_fs_hflush) {
+NATIVE(fs_handleFlush) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, h);
-  FILE *fp = fs_handle(h);
+  FILE *fp = handle_of(h);
   ENTER();
-  if (!fp) { m3ApiReturn(fs_fail()); }
-  m3ApiReturn(fflush(fp) == 0 ? 0.0 : fs_fail());
+  if (!fp) { m3ApiReturn(fail_errno()); }
+  m3ApiReturn(fflush(fp) == 0 ? 0.0 : fail_errno());
 }
 
-NATIVE(host_fs_hclose) {
+NATIVE(fs_handleClose) {
   m3ApiReturnType(double);
   m3ApiGetArg(double, h);
-  FILE *fp = fs_handle(h);
+  FILE *fp = handle_of(h);
   ENTER();
-  if (!fp) { m3ApiReturn(fs_fail()); }
+  if (!fp) { m3ApiReturn(fail_errno()); }
   fs_files[(int) h] = NULL;
-  m3ApiReturn(fclose(fp) == 0 ? 0.0 : fs_fail());
+  m3ApiReturn(fclose(fp) == 0 ? 0.0 : fail_errno());
 }
 
 static const Native fs_natives[] = {
-  { "fs_errno",     "F()",     host_fs_errno },
-  { "fs_strerror",  "F(FFF)",  host_fs_strerror },
-  { "fs_kind",      "F(i)",    host_fs_kind },
-  { "fs_size",      "F(i)",    host_fs_size },
-  { "fs_mtime",     "F(i)",    host_fs_mtime },
-  { "fs_read",      "F(iFF)",  host_fs_read },
-  { "fs_write",     "F(iFFF)", host_fs_write },
-  { "fs_mkdir",     "F(i)",    host_fs_mkdir },
-  { "fs_remove",    "F(i)",    host_fs_remove },
-  { "fs_rename",    "F(ii)",   host_fs_rename },
-  { "fs_touch",     "F(iF)",   host_fs_touch },
-  { "fs_list",      "F(i)",    host_fs_list },
-  { "fs_list_read", "F(FF)",   host_fs_list_read },
-  { "fs_getcwd",    "F(FF)",   host_fs_getcwd },
-  { "fs_chdir",     "F(i)",    host_fs_chdir },
-  { "fs_realpath",  "F(iFF)",  host_fs_realpath },
-  { "fs_dir",       "F(FFF)",  host_fs_dir },
-  { "fs_open",      "F(iF)",   host_fs_open },
-  { "fs_hread",     "F(FFF)",  host_fs_hread },
-  { "fs_hwrite",    "F(FFF)",  host_fs_hwrite },
-  { "fs_hseek",     "F(FF)",   host_fs_hseek },
-  { "fs_htell",     "F(F)",    host_fs_htell },
-  { "fs_hsize",     "F(F)",    host_fs_hsize },
-  { "fs_hflush",    "F(F)",    host_fs_hflush },
-  { "fs_hclose",    "F(F)",    host_fs_hclose },
+  { "fs_errno",       "F()",     fs_errno       },
+  { "fs_strError",    "F(FFF)",  fs_strError    },
+  { "fs_kind",        "F(i)",    fs_kind        },
+  { "fs_size",        "F(i)",    fs_size        },
+  { "fs_mtime",       "F(i)",    fs_mtime       },
+  { "fs_read",        "F(iFF)",  fs_read        },
+  { "fs_write",       "F(iFFF)", fs_write       },
+  { "fs_mkdir",       "F(i)",    fs_mkdir       },
+  { "fs_remove",      "F(i)",    fs_remove      },
+  { "fs_rename",      "F(ii)",   fs_rename      },
+  { "fs_touch",       "F(iF)",   fs_touch       },
+  { "fs_list",        "F(i)",    fs_list        },
+  { "fs_listRead",    "F(FF)",   fs_listRead    },
+  { "fs_getCwd",      "F(FF)",   fs_getCwd      },
+  { "fs_chdir",       "F(i)",    fs_chdir       },
+  { "fs_realPath",    "F(iFF)",  fs_realPath    },
+  { "fs_dir",         "F(FFF)",  fs_dir         },
+  { "fs_open",        "F(iF)",   fs_open        },
+  { "fs_handleRead",  "F(FFF)",  fs_handleRead  },
+  { "fs_handleWrite", "F(FFF)",  fs_handleWrite },
+  { "fs_handleSeek",  "F(FF)",   fs_handleSeek  },
+  { "fs_handleTell",  "F(F)",    fs_handleTell  },
+  { "fs_handleSize",  "F(F)",    fs_handleSize  },
+  { "fs_handleFlush", "F(F)",    fs_handleFlush },
+  { "fs_handleClose", "F(F)",    fs_handleClose },
 };
 
 static void desktop_fs_link(IM3Module mod) {
