@@ -87,9 +87,9 @@ package {
       if (Keyboard.isPressed(Keyboard.ESCAPE)) { Window.close(); }
       x += 120 * Window.deltaTime;
       gfx.beginFrame();
+      gfx.clear(new Color(0.1, 0.1, 0.12));
       gfx.setColor(new Color(1, 0.3, 0.4));
       gfx.rect(x % 900, 200, 60, 60);
-      gfx.clear(new Color(0.1, 0.1, 0.12));
       gfx.endFrame();
     }
   }

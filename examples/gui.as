@@ -121,11 +121,11 @@ package {
       gui.end();
 
       gfx.beginFrame();
+      gfx.clear(Color.hex(0x14161f));
       var view:Rect = gui.dockCenter();
       gfx.color(0.3, 0.3, 0.3, 1);
       gfx.roundRect(view.x, view.y, view.width, view.height, gui.style.radius, 6);
       gfx.gui(gui);
-      gfx.clear(Color.hex(0x14161f));
       gfx.endFrame();
     }
   }
