@@ -131,7 +131,8 @@ package cherry.graphics.font {
    *
    * <pre>
    * var font:Font = TrueType.load("fonts/dogica.ttf").bake(8);
-   * gfx.print(font, "hello", 10, 10);
+   * gfx.setFont(font);
+   * gfx.print("hello", 10, 10);
    * </pre>
    */
   public class TrueType {

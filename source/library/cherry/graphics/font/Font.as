@@ -33,7 +33,8 @@ package cherry.graphics.font {
    *
    * <pre>
    * var font:Font = Font.load("assets/mono.fnt");
-   * gfx.print(font, "score: " + score, 10, 10);
+   * gfx.setFont(font);
+   * gfx.print("score: " + score, 10, 10);
    * </pre>
    */
   public class Font {

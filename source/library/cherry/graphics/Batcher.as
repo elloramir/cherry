@@ -56,7 +56,7 @@ package cherry.graphics {
    * batcher.setColor(Color.hex(0xffcc00));
    * batcher.roundRect(20, 20, 200, 60, 12);
    * batcher.setColor(new Color(1, 1, 1));
-   * batcher.print(Font.standard(), "hello", 36, 36);
+   * batcher.print("hello", 36, 36);
    * batcher.clear(Color.hex(0x202030));
    * batcher.endFrame();
    * </pre>
@@ -168,6 +168,7 @@ package cherry.graphics {
     private var alpha:Number = 1;
     private var packed:int = -1;
     private var thickness:Number = 1;
+    private var textFont:Font;
     private var fonts:Array = [];
     private var atlases:Array = [];
     private var target:FrameBuffer;
@@ -727,16 +728,14 @@ package cherry.graphics {
 
     // text
 
-    /** Draws `text` with the top-left corner at (x, y); "\n" starts a new line. */
-    public function print(font:Font, text:String, x:Number, y:Number, scale:Number = 1):void {
-      if (text.indexOf("\n") < 0) {
-        run(font, text, x, y, scale);
-        return;
-      }
-      var lines:Array = text.split("\n");
-      for (var i:int = 0; i < lines.length; i++) {
-        run(font, String(lines[i]), x, y + i * font.lineHeight * scale, scale);
-      }
+    /** Sets the font `print` draws with, `Font.standard()` until it is set (`null` goes back to it). */
+    public function setFont(f:Font):void {
+      textFont = f;
+    }
+
+    /** Draws `text` with the top-left corner at (x, y), in the font set by `setFont`; "\n" starts a new line. */
+    public function print(text:String, x:Number, y:Number, scale:Number = 1):void {
+      lines(textFont == null ? Font.standard() : textFont, text, x, y, scale);
     }
 
     /** Draws a laid out `Text` with the top-left corner at (x, y), with its shadow and outline when it has them. */
@@ -785,7 +784,7 @@ package cherry.graphics {
           else { rect(c.x, c.y, c.w, c.h); }
         } else if (c.type == Command.TEXT) {
           setColor(c.color);
-          print(c.font, c.text, c.x, c.y, c.scale);
+          lines(c.font, c.text, c.x, c.y, c.scale);
         } else if (c.type == Command.ICON) {
           setColor(c.color);
           icon(c);
@@ -1025,6 +1024,17 @@ package cherry.graphics {
       fonts.push(font);
       atlases.push(tex);
       return tex;
+    }
+
+    private function lines(f:Font, text:String, x:Number, y:Number, scale:Number):void {
+      if (text.indexOf("\n") < 0) {
+        run(f, text, x, y, scale);
+        return;
+      }
+      var parts:Array = text.split("\n");
+      for (var i:int = 0; i < parts.length; i++) {
+        run(f, String(parts[i]), x, y + i * f.lineHeight * scale, scale);
+      }
     }
 
     private function textPass(t:Text, x:Number, y:Number):void {

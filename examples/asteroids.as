@@ -21,7 +21,6 @@
 */
 
 package {
-  import cherry.graphics.font.Font;
   import cherry.graphics.Color;
   import cherry.graphics.Batcher;
   import cherry.system.Window;
@@ -226,7 +225,7 @@ package {
       gfx.pop();
 
       gfx.setColor(new Color(1, 1, 1, 0.9));
-      gfx.print(Font.standard(), "score " + score, 14, 10);
+      gfx.print("score " + score, 14, 10);
       gfx.endFrame();
     }
 
