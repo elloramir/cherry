@@ -184,6 +184,13 @@ int ast_add_file(const char *name) {
   return ast_nfiles++;
 }
 
+void ast_reset_files(void) {
+  int i;
+  for (i = 1; i < ast_nfiles; i++) { free((void*) ast_files[i]); }
+  ast_nfiles = 0;
+  ast_cur_file = 0;
+}
+
 const char* ast_file_of(const Node *n, const char *fallback) {
   return n && n->file > 0 && n->file < ast_nfiles ? ast_files[n->file] : fallback;
 }

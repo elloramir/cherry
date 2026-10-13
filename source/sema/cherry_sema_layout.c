@@ -633,6 +633,8 @@ int sema_run(Arena *arena, Node *root, const char *filename) {
   s.arena = arena;
   s.filename = filename;
   s.types = NULL;
+  g_object_type = NULL;
+  sema_nmulti = 0;
   sema_inst_list.count = 0;
   sema_inst_list.cap = 0;
   sema_inst_list.items = NULL;

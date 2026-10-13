@@ -382,6 +382,7 @@ static void load_imports(Loader *L, const char *input, const char *incs) {
 static void cherry_frontend(Arena *arena, Node **root, const char *input, int folder, const char *incs, int *errors) {
   static Loader L;
   *errors = 0;
+  ast_reset_files();
   arena_init(arena, cherry_mem, sizeof(cherry_mem));
   *root = program_new(arena);
   if (!parse_source(arena, *root, (const char*) cherry_lib_src, "<cherry>", 1)) { *errors = 1; return; }

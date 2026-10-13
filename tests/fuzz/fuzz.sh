@@ -1,6 +1,6 @@
 #!/bin/sh
-# Fuzzing of the compiler: mutate.c breaks programs and looks for crashes; generate.c writes programs that cherry and node must print alike.
-#   tests/fuzz/fuzz.sh mutate [-n runs] [-j workers] [-s seed] [-t seconds] [-o dir] [-m kept] [dir-or-file...]
+# Fuzzing of the compiler: libfuzzer.c (libFuzzer, needs clang) looks for crashes and hangs; generate.c writes programs that cherry and node must print alike.
+#   tests/fuzz/fuzz.sh fuzz [libFuzzer options, e.g. -runs=100000 -jobs=4 -workers=4 -seed=1 -max_total_time=600] [dir-or-file...]
 #   tests/fuzz/fuzz.sh check file.as
 #   tests/fuzz/fuzz.sh compare [count] [first-seed] [small]
 set -e
@@ -8,37 +8,36 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=${TMPDIR:-/tmp}/cherry-fuzz
 mkdir -p "$OUT"
 
-# The mutation fuzzer is built with the address sanitizer; SAN=address,undefined adds the undefined behavior checks (and is slower).
-build_mutate() {
+# The compiler is fuzzed in process by libFuzzer, so it needs clang; the address sanitizer is on, SAN=address,undefined adds the undefined behavior checks.
+build_fuzz() {
   if [ ! -f "$ROOT/source/cherry_lib.inc" ] || [ -n "$(find "$ROOT/source/library" -name '*.as' -newer "$ROOT/source/cherry_lib.inc" | head -1)" ]; then
     "$ROOT/build.sh"
   fi
-  ${CC:-cc} -std=c99 -g -O2 -w -fsanitize="${SAN:-address}" -fno-sanitize-recover=undefined -I"$ROOT/source" \
-    -o "$OUT/mutate" "$ROOT/tests/fuzz/mutate.c" -lm
-  export ASAN_OPTIONS=exitcode=99:abort_on_error=0:detect_leaks=0:allocator_may_return_null=1
-  export UBSAN_OPTIONS=halt_on_error=1:exitcode=98
+  ${CLANG:-clang} -std=c99 -g -O1 -w -fsanitize="fuzzer,${SAN:-address}" -fno-sanitize-recover=undefined -I"$ROOT/source" \
+    -o "$OUT/libfuzzer" "$ROOT/tests/fuzz/libfuzzer.c" -lm
+  export ASAN_OPTIONS=abort_on_error=0:detect_leaks=0:allocator_may_return_null=1
+  export UBSAN_OPTIONS=halt_on_error=1
 }
 
-mutate() {
-  build_mutate
+# Inputs that crash or hang are kept in $OUT/found as crash-*, timeout-*; the corpus that grows is $OUT/corpus.
+fuzz() {
+  build_fuzz
+  mkdir -p "$OUT/found" "$OUT/corpus"
+  seeds=
   options=
-  sources=
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      -n|-j|-s|-t|-o|-m) options="$options $1 $2"; shift 2 ;;
-      *) sources="$sources $1"; shift ;;
-    esac
+  for arg in "$@"; do
+    if [ -e "$arg" ] && [ "${arg#-}" = "$arg" ]; then seeds="$seeds $arg"; else options="$options $arg"; fi
   done
-  [ -n "$sources" ] || sources="$ROOT/tests/cherry/run $ROOT/tests/cherry/errors $ROOT/tests/cherry/programs $ROOT/examples"
-  case "$options" in *" -o "*) ;; *) options="$options -o $OUT/found" ;; esac
+  [ -n "$seeds" ] || seeds="$ROOT/tests/cherry/run $ROOT/tests/cherry/errors $ROOT/tests/cherry/programs $ROOT/examples"
   # shellcheck disable=SC2086
-  exec nice "$OUT/mutate" $options $sources
+  exec "$OUT/libfuzzer" -artifact_prefix="$OUT/found/" -dict="$ROOT/tests/fuzz/cherry.dict" -max_len=65536 -timeout=30 -rss_limit_mb=4096 \
+    $options "$OUT/corpus" $seeds
 }
 
 check() {
-  build_mutate
+  build_fuzz
   [ -n "$1" ] || { echo "usage: fuzz.sh check file.as" >&2; exit 2; }
-  exec "$OUT/mutate" -c "$1"
+  exec "$OUT/libfuzzer" "$@"
 }
 
 # Random programs that run in cherry and in node must print the same.
@@ -71,8 +70,8 @@ compare() {
 command=$1
 [ $# -gt 0 ] && shift
 case "$command" in
-  mutate) mutate "$@" ;;
+  fuzz) fuzz "$@" ;;
   check) check "$@" ;;
   compare) compare "$@" ;;
-  *) echo "usage: fuzz.sh mutate|check|compare ..." >&2; exit 2 ;;
+  *) echo "usage: fuzz.sh fuzz|check|compare ..." >&2; exit 2 ;;
 esac

@@ -21,6 +21,7 @@
 */
 
 #include <stddef.h>
+#include <string.h>
 
 typedef struct Arena Arena;
 struct Arena {
@@ -48,5 +49,6 @@ void* arena_alloc(Arena *a, size_t size, size_t align) {
   size_t off = (a->offset + align - 1) & ~(align - 1);
   if (off + size > a->size) { return NULL; }
   a->offset = off + size;
+  memset(a->buf + off, 0, size);
   return a->buf + off;
 }
