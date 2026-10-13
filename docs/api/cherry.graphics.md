@@ -34,7 +34,7 @@ batcher.beginFrame();
 batcher.setColor(Color.hex(0xffcc00));
 batcher.roundRect(20, 20, 200, 60, 12);
 batcher.setColor(new Color(1, 1, 1));
-batcher.print(Font.standard(), "hello", 36, 36);
+batcher.print("hello", 36, 36);
 batcher.clear(Color.hex(0x202030));
 batcher.endFrame();
 </pre>
@@ -609,15 +609,23 @@ with the offset of the trimmed part in it (negative, as `Atlas` gives it; null f
 (x, y), and the image is turned by `rotation` radians and scaled (by `scaleX` and `scaleY`) around the point (originX, originY)
 of the frame; a `flipX` mirrors it.
 
-#### Batcher.print
+#### Batcher.setFont
 
 ```as
-public function print(font:Font, text:String, x:Number, y:Number, scale:Number = 1):void
+public function setFont(f:Font):void
 ```
 
 text
 
-Draws `text` with the top-left corner at (x, y); "\n" starts a new line.
+Sets the font `print` draws with, `Font.standard()` until it is set (`null` goes back to it).
+
+#### Batcher.print
+
+```as
+public function print(text:String, x:Number, y:Number, scale:Number = 1):void
+```
+
+Draws `text` with the top-left corner at (x, y), in the font set by `setFont`; "\n" starts a new line.
 
 #### Batcher.text
 
