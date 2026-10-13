@@ -8,6 +8,7 @@ It is made for games: write them the way you used to, build a single executable,
 
 ```as
 package {
+  import cherry.graphics.font.Font;
   import cherry.graphics.Color;
   import cherry.graphics.Batcher;
   import cherry.system.Window;
@@ -27,9 +28,9 @@ package {
 
     private function frame():void {
       gfx.beginFrame();
-      gfx.setColor(new Color(1, 0.3, 0.4));
-      gfx.rect(200, 200, 60, 60);
       gfx.clear(new Color(0.1, 0.1, 0.12));
+      gfx.setColor(new Color(1, 0.3, 0.4));
+      gfx.print(Font.standard(), "hello world", 200, 200, 4);
       gfx.endFrame();
     }
   }
