@@ -132,7 +132,7 @@ static const struct { const char *flags; const char *help; } option_table[] = {
   { "-o, --output <file>",   "output file (build: the module or executable, the folder for web; doc: the directory)" },
   { "-t, --target <name>",   "build target: wasm (default), desktop or web" },
   { "-I, --include <dirs>",  "folder programs: more folders to search for imports (a:b:c); a folder program is <folder>/Main.as plus the files it imports" },
-  { "-a, --assets <dir>",    "web target: a folder of files the program reads at run time (default: ./assets when it exists)" },
+  { "    --embed-data <path>", "web target: a file or folder for the program to read at run time, under the same path (repeat for more)" },
   { "    --with-lib",        "ast, tokens: include the builtin library" },
   { "    --time",            "print how long each phase takes" },
   { "    --stats",           "print the size of the produced module" },
@@ -219,7 +219,8 @@ typedef struct Options {
   int time;
   int stats;
   int quiet;
-  const char *assets;
+  const char *const *embeds;
+  int nembeds;
 } Options;
 
 static int frontend(Arena *arena, Node **root, const char *input, const Options *opt) {
@@ -339,13 +340,10 @@ static int cmd_build(const char *input, const Options *opt) {
       break;
     case TARGET_WEB: {
       char name[CHERRY_PATHMAX];
-      const char *assets = opt->assets;
       default_output(name, sizeof name, opt->folder ? opt->dir : input, "");
       if (opt->output) { snprintf(out, sizeof out, "%s", opt->output); }
       else { snprintf(out, sizeof out, "%s-web", name); }
-      /* the program reads its files from the folder it runs in: with no --assets, the `assets` folder next to where it is built goes along */
-      if (!assets && is_folder("assets")) { assets = "assets"; }
-      ok = web_build(name, wasm, size, out, assets);
+      ok = web_build(name, wasm, size, out, opt->embeds, opt->nembeds);
       break;
     }
   }
@@ -388,7 +386,7 @@ int main(int argc, char **argv) {
   arg_option(&ap, "--output", 'o', 1, "");
   arg_option(&ap, "--target", 't', 1, "");
   arg_option(&ap, "--include", 'I', 1, "");
-  arg_option(&ap, "--assets", 'a', 1, "");
+  arg_option(&ap, "--embed-data", 0, 1, "");
   arg_option(&ap, "--with-lib", 0, 0, "");
   arg_option(&ap, "--time", 0, 0, "");
   arg_option(&ap, "--stats", 0, 0, "");
@@ -415,7 +413,7 @@ int main(int argc, char **argv) {
   opt.target = TARGET_WASM;
   opt.output = arg_value(&ap, "--output");
   opt.incs = arg_value(&ap, "--include");
-  opt.assets = arg_value(&ap, "--assets");
+  opt.embeds = arg_values(&ap, "--embed-data", &opt.nembeds);
   opt.with_lib = arg_flag(&ap, "--with-lib");
   opt.time = arg_flag(&ap, "--time");
   opt.stats = arg_flag(&ap, "--stats");

@@ -25,10 +25,11 @@
 **   index.html   the page: a canvas, the loading bar, and the call that starts the program
 **   cherry.js    the runtime: what the desktop runtime does (the natives of the language, files, the window, OpenGL), in JavaScript on WebGL 2
 **   <name>.wasm  the program
-**   <assets>/    the files the program reads at run time (--assets), listed in the page, and copied as they are
+**   <name>.data  the files the program reads at run time (--embed-data), one after the other; the page lists where each one is
 **
-** Any static server shows it (a page cannot load a module from file://). The runtime itself is source/runtime/web/cherry_web.js, and the
-** page source/runtime/web/index.html: both are embedded in the compiler. */
+** Any static server shows it (a page cannot load a module from file://). The runtime is the web_*.js files of this folder, in the order of
+** the desktop runtime (base, fs, window, opengl, then web.js), joined into one script by bundle.sh; with index.html, it is embedded in the
+** compiler by build.sh. */
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -91,51 +92,64 @@ static int web_mkdir_p(const char *path) {
 }
 
 typedef struct {
-  WebText files;
+  WebText bytes;
+  WebText entries;
   int count;
-  size_t bytes;
-} WebAssets;
+} WebData;
 
-/* Copies the files of `src` (and of its folders) to `<out>/<rel>`, and lists them, as `[path, size]`, for the page. Names that begin with a
-** dot are left out. */
-static int web_copy_tree(const char *src, const char *rel, const char *out, WebAssets *assets) {
+/* Appends a file to the data, and its [path, offset, size] to the list of the page. */
+static int web_pack_file(const char *from, const char *path, WebData *pack) {
+  size_t size = 0;
+  char *bytes = file_read(from, &size);
+  char tail[64];
+  if (!bytes) { fail_msg("could not read '%s'", from); return 0; }
+  if (pack->count) { web_add_str(&pack->entries, ","); }
+  web_add_str(&pack->entries, "[");
+  web_add_json(&pack->entries, path);
+  snprintf(tail, sizeof tail, ",%zu,%zu]", pack->bytes.len, size);
+  web_add_str(&pack->entries, tail);
+  web_add(&pack->bytes, bytes, size);
+  pack->count++;
+  free(bytes);
+  return 1;
+}
+
+/* Files and folders are put in the data under the path they were given, as the program reads them from the folder it runs in. Names that
+** begin with a dot are left out. */
+static int web_pack_path(const char *from, const char *path, WebData *pack) {
   char **names;
-  int n = file_names(src, NULL, &names), i, ok = 1;
-  if (n < 0) { fail_msg("could not read '%s'", src); return 0; }
+  int n, i, ok = 1;
+  if (!is_folder(from)) { return web_pack_file(from, path, pack); }
+  n = file_names(from, NULL, &names);
+  if (n < 0) { fail_msg("could not read '%s'", from); return 0; }
   for (i = 0; i < n && ok; i++) {
-    char from[CHERRY_PATHMAX], to[CHERRY_PATHMAX], path[CHERRY_PATHMAX];
-    snprintf(from, sizeof from, "%s/%s", src, names[i]);
-    snprintf(path, sizeof path, "%s/%s", rel, names[i]);
-    snprintf(to, sizeof to, "%s/%s", out, path);
-    if (is_folder(from)) {
-      ok = web_copy_tree(from, path, out, assets);
-    } else {
-      size_t size = 0;
-      char *data = file_read(from, &size);
-      char dir[CHERRY_PATHMAX];
-      if (!data) { fail_msg("could not read '%s'", from); ok = 0; break; }
-      snprintf(dir, sizeof dir, "%s", to);
-      dir[path_dirlen(dir) ? path_dirlen(dir) - 1 : 0] = '\0';
-      if (!web_mkdir_p(dir) || !file_write(to, data, size)) { fail_msg("could not write '%s'", to); ok = 0; }
-      else {
-        char num[32];
-        if (assets->count) { web_add_str(&assets->files, ","); }
-        web_add_str(&assets->files, "[");
-        web_add_json(&assets->files, path);
-        snprintf(num, sizeof num, ",%zu]", size);
-        web_add_str(&assets->files, num);
-        assets->count++;
-        assets->bytes += size;
-      }
-      free(data);
-    }
+    char sub_from[CHERRY_PATHMAX], sub_path[CHERRY_PATHMAX];
+    snprintf(sub_from, sizeof sub_from, "%s/%s", from, names[i]);
+    snprintf(sub_path, sizeof sub_path, "%s/%s", path, names[i]);
+    ok = web_pack_path(sub_from, sub_path, pack);
   }
   file_names_free(names, n);
   return ok;
 }
 
+static int web_pack(const char *given, WebData *pack) {
+  char from[CHERRY_PATHMAX];
+  const char *path = given;
+  size_t n;
+  while (path[0] == '.' && path[1] == '/') { path += 2; }
+  snprintf(from, sizeof from, "%s", path);
+  n = strlen(from);
+  while (n > 1 && from[n - 1] == '/') { from[--n] = '\0'; }
+  if (from[0] == '/' || strcmp(from, "..") == 0 || strncmp(from, "../", 3) == 0 || strstr(from, "/../")) {
+    fail_msg("'%s' is outside of the folder the program runs in: build from the folder that has it", given);
+    return 0;
+  }
+  if (access(from, R_OK) != 0) { fail_msg("could not find '%s' (--embed-data)", given); return 0; }
+  return web_pack_path(from, from, pack);
+}
+
 /* The page, with the title and the start call in place of the marks of the template. */
-static char* web_page(const char *title, const char *wasm_name, const WebAssets *assets, size_t *size) {
+static char* web_page(const char *title, const char *wasm_name, const char *data_name, const WebData *pack, size_t *size) {
   WebText page = {0}, config = {0};
   const char *html = (const char*) cherry_web_html;
   size_t n = cherry_web_html_len, i = 0;
@@ -143,9 +157,14 @@ static char* web_page(const char *title, const char *wasm_name, const WebAssets 
   web_add_json(&config, wasm_name);
   web_add_str(&config, ",\"title\":");
   web_add_json(&config, title);
-  web_add_str(&config, ",\"files\":[");
-  if (assets->count) { web_add_str(&config, assets->files.buf); }
-  web_add_str(&config, "]}");
+  if (pack->count) {
+    web_add_str(&config, ",\"data\":{\"file\":");
+    web_add_json(&config, data_name);
+    web_add_str(&config, ",\"entries\":[");
+    web_add_str(&config, pack->entries.buf);
+    web_add_str(&config, "]}");
+  }
+  web_add_str(&config, "}");
   while (i < n) {
     if (n - i >= 9 && memcmp(html + i, "__TITLE__", 9) == 0) { web_add_html(&page, title); i += 9; }
     else if (n - i >= 10 && memcmp(html + i, "__CONFIG__", 10) == 0) { web_add_str(&page, config.buf); i += 10; }
@@ -156,11 +175,11 @@ static char* web_page(const char *title, const char *wasm_name, const WebAssets 
   return page.buf;
 }
 
-/* `name` titles the page and names the module; `out` is the folder to write; `assets` is a folder of files for the program to read at run
-** time (NULL for none), found under its own name in the page, as the program reads them from the folder it runs in. */
-static int web_build(const char *name, const unsigned char *wasm, size_t size, const char *out, const char *assets_dir) {
-  char path[CHERRY_PATHMAX], wasm_name[CHERRY_PATHMAX], safe[CHERRY_PATHMAX];
-  WebAssets assets = {0};
+/* `name` titles the page and names the module and the data; `out` is the folder to write; `embeds` are the files and folders for the
+** program to read at run time, which go in one data file. */
+static int web_build(const char *name, const unsigned char *wasm, size_t size, const char *out, const char *const *embeds, int nembeds) {
+  char path[CHERRY_PATHMAX], wasm_name[CHERRY_PATHMAX], data_name[CHERRY_PATHMAX], safe[CHERRY_PATHMAX];
+  WebData pack = {0};
   char *page;
   size_t page_size, i;
   int ok = 1;
@@ -172,44 +191,36 @@ static int web_build(const char *name, const unsigned char *wasm, size_t size, c
   safe[i] = '\0';
   if (!safe[0]) { snprintf(safe, sizeof safe, "game"); }
   snprintf(wasm_name, sizeof wasm_name, "%s.wasm", safe);
+  snprintf(data_name, sizeof data_name, "%s.data", safe);
 
-  if (!web_mkdir_p(out)) { fail_msg("could not make the folder '%s'", out); return 0; }
+  for (i = 0; i < (size_t) nembeds && ok; i++) { ok = web_pack(embeds[i], &pack); }
+  if (ok && !web_mkdir_p(out)) { fail_msg("could not make the folder '%s'", out); ok = 0; }
 
-  if (assets_dir) {
-    char root[CHERRY_PATHMAX];
-    const char *base;
-    size_t n;
-    snprintf(root, sizeof root, "%s", assets_dir);
-    n = strlen(root);
-    while (n > 1 && root[n - 1] == '/') { root[--n] = '\0'; }
-    if (!is_folder(root)) { fail_msg("'%s' is not a folder (--assets)", assets_dir); return 0; }
-    if (strcmp(root, ".") == 0 || strcmp(root, "..") == 0) {
-      char *real = realpath(root, NULL);
-      if (real) { snprintf(root, sizeof root, "%s", real); free(real); }
-    }
-    base = strrchr(root, '/');
-    base = base && base[1] ? base + 1 : root;
-    ok = web_copy_tree(root, base, out, &assets);
-    if (!ok) { free(assets.files.buf); return 0; }
+  if (ok) {
+    snprintf(path, sizeof path, "%s/%s", out, wasm_name);
+    ok = file_write(path, wasm, size);
+    if (!ok) { fail_msg("could not write '%s'", path); }
   }
-
-  snprintf(path, sizeof path, "%s/%s", out, wasm_name);
-  ok = file_write(path, wasm, size);
-  if (!ok) { fail_msg("could not write '%s'", path); }
+  if (ok && pack.count) {
+    snprintf(path, sizeof path, "%s/%s", out, data_name);
+    ok = file_write(path, pack.bytes.buf, pack.bytes.len);
+    if (!ok) { fail_msg("could not write '%s'", path); }
+  }
   if (ok) {
     snprintf(path, sizeof path, "%s/cherry.js", out);
     ok = file_write(path, cherry_web_js, cherry_web_js_len);
     if (!ok) { fail_msg("could not write '%s'", path); }
   }
   if (ok) {
-    page = web_page(name, wasm_name, &assets, &page_size);
+    page = web_page(name, wasm_name, data_name, &pack, &page_size);
     snprintf(path, sizeof path, "%s/index.html", out);
     ok = file_write(path, page, page_size);
     if (!ok) { fail_msg("could not write '%s'", path); }
     free(page);
   }
-  if (ok && assets.count) { printf("%d file(s), %.1f KB of assets\n", assets.count, (double) assets.bytes / 1024.0); }
-  free(assets.files.buf);
+  if (ok && pack.count) { printf("%d file(s), %.1f KB of data\n", pack.count, (double) pack.bytes.len / 1024.0); }
+  free(pack.bytes.buf);
+  free(pack.entries.buf);
   return ok;
 }
 

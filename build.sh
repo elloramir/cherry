@@ -26,6 +26,7 @@ gen_lib() {
 
 gen_web() {
   dir=source/runtime/web
+  sh "$dir/bundle.sh" > "$dir/cherry_web.js"
   xxd -i -n cherry_web_js "$dir/cherry_web.js" > "$dir/cherry_web_js.inc"
   xxd -i -n cherry_web_html "$dir/index.html" > "$dir/cherry_web_html.inc"
 }

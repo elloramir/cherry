@@ -11,3 +11,4 @@ tests/**/*.error
 tinylink-perf.txt
 examples/tinylink
 source/runtime/web/*.inc
+source/runtime/web/cherry_web.js

@@ -35,6 +35,8 @@ typedef struct ArgOption {
   int takes_value;
   int present;
   const char *value;
+  const char *values[16];
+  int nvalues;
   const char *help;
 } ArgOption;
 
@@ -82,6 +84,16 @@ static const char* arg_value(ArgParse *p, const char *name) {
   for (i = 0; i < p->noptions; i++) {
     if (strcmp(p->options[i].name, name) == 0) { return p->options[i].value; }
   }
+  return NULL;
+}
+
+/* Every value of an option given more than once, in order. */
+static const char* const* arg_values(ArgParse *p, const char *name, int *count) {
+  int i;
+  for (i = 0; i < p->noptions; i++) {
+    if (strcmp(p->options[i].name, name) == 0) { *count = p->options[i].nvalues; return p->options[i].values; }
+  }
+  *count = 0;
   return NULL;
 }
 
@@ -182,7 +194,10 @@ static int arg_parse(ArgParse *p, int argc, char **argv) {
         }
       }
       op->present = 1;
-      if (op->takes_value) { op->value = value; }
+      if (op->takes_value) {
+        op->value = value;
+        if (op->nvalues < 16) { op->values[op->nvalues++] = value; }
+      }
       break;
     }
     if (!matched) {
