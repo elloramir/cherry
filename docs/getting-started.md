@@ -32,7 +32,7 @@ The binary, and an executable made with `cherry build --target=desktop`, link `l
 | `cherry run game/` | compile and run the program in a folder: `game/Main.as` and the files it imports (see [Several files](overview.md#several-files)) |
 | `cherry build game.as -o game.wasm` | compile to a WebAssembly module (`--target=wasm`, the default) |
 | `cherry build game.as --target=desktop -o game` | build a standalone executable (the module is glued to a copy of the runtime) |
-| `cherry build game.as --target=web` | web page and loader (a stub for now) |
+| `cherry build game.as --target=web -o dir` | a folder with a web page that runs the program in the browser (see [On the web](#on-the-web)) |
 | `cherry game.wasm` | run a compiled module |
 | `cherry check game.as` | parse and type-check only |
 | `cherry ast game.as` | print the syntax tree (`--with-lib` includes the builtin library) |
@@ -112,3 +112,29 @@ The graphics are layers you can use from the bottom. `OpenGL` is OpenGL ES 3 as 
 `Window.deltaTime` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
 
 The `examples/` folder has complete programs: a 3D cube, an Asteroids clone, a GUI demo and `tinylink`, a platformer with sprites, tilesets, rooms and a boss.
+
+## On the web
+
+`cherry build game.as --target=web -o game-web` writes a folder:
+
+| File | What it is |
+|---|---|
+| `index.html` | the page: a canvas that fills the window, a loading bar, and the call that starts the program |
+| `cherry.js` | the runtime for the browser: the same natives the desktop runtime has, in JavaScript |
+| `game.wasm` | the program |
+| `assets/...` | the files of the `--assets` folder, copied as they are |
+
+Serve the folder with any static server (a page cannot load a module from `file://`), for example `python3 -m http.server -d game-web`, and open it.
+
+The program is the same module the desktop runs; the runtime binds what it imports to the browser:
+
+| | On the web |
+|---|---|
+| the window | `canvas#cherry-canvas`, as big as the page, with the pixels of the display (`Window.dpiScale` is the device pixel ratio); `Window.width` and `height` follow it and the resize event comes when it changes. Fullscreen and `Mouse.lock` need a gesture, so they happen at the next key or click |
+| input | the keyboard has the codes of the desktop runtime, the mouse and the touch screen (as the left button) are in canvas pixels, `Keyboard.nextChar` has what was typed, and files dropped on the page are in `Window.droppedFiles` |
+| graphics | `OpenGL` is WebGL 2, so shaders are `#version 300 es`, as on the desktop |
+| files | `FS` works on a file system in memory. The files of `--assets` are in it from the start, under the name of the folder (`--assets assets` gives `assets/ship.png`; with no option, an `assets` folder in the folder you build from goes along). What the program writes is kept in the IndexedDB of the page, so a save is there on the next visit; `FS.temp` is not kept |
+| closing | the close request event comes when the page is about to be left (`Window.cancelClose` asks the browser to confirm), and the close event when it is gone, to save |
+| not there | processes and the native file dialogs: the natives that are missing fail when called, with their name |
+
+A page that starts the program by hand can use `Cherry.start({ wasm: "game.wasm", title: "game", files: [["assets/a.png", 1234]] })`: `files` lists what to download before the program starts, with their sizes (for the loading bar).

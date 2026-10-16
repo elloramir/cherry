@@ -70,7 +70,6 @@
 #include "runtime/desktop/desktop_window.c"
 #include "runtime/desktop/desktop_opengl.c"
 #include "runtime/desktop/desktop.c"
-#include "runtime/web/web.c"
 
 #include "common/cherry_argparse.c"
 #include "common/cherry_embed.c"
@@ -87,7 +86,7 @@ typedef enum { TARGET_WASM, TARGET_DESKTOP, TARGET_WEB } TargetKind;
 static const struct { const char *name; TargetKind kind; const char *help; } target_table[] = {
   { "wasm",    TARGET_WASM,    "a .wasm module, for any host that provides the cherry imports" },
   { "desktop", TARGET_DESKTOP, "a standalone executable with the desktop runtime" },
-  { "web",     TARGET_WEB,     "a web page and loader (not implemented yet)" },
+  { "web",     TARGET_WEB,     "a folder with a web page, the runtime for the browser (WebGL 2) and the module" },
 };
 
 static const Cherry_TargetCallback window_callbacks[] = {
@@ -130,9 +129,10 @@ static const struct { const char *name; const char *args; const char *help; } co
 };
 
 static const struct { const char *flags; const char *help; } option_table[] = {
-  { "-o, --output <file>",   "output file (build: the module or executable; doc: the directory)" },
+  { "-o, --output <file>",   "output file (build: the module or executable, the folder for web; doc: the directory)" },
   { "-t, --target <name>",   "build target: wasm (default), desktop or web" },
   { "-I, --include <dirs>",  "folder programs: more folders to search for imports (a:b:c); a folder program is <folder>/Main.as plus the files it imports" },
+  { "-a, --assets <dir>",    "web target: a folder of files the program reads at run time (default: ./assets when it exists)" },
   { "    --with-lib",        "ast, tokens: include the builtin library" },
   { "    --time",            "print how long each phase takes" },
   { "    --stats",           "print the size of the produced module" },
@@ -201,6 +201,8 @@ static int is_folder(const char *path) {
   return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+#include "runtime/web/web.c"
+
 static double now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -217,6 +219,7 @@ typedef struct Options {
   int time;
   int stats;
   int quiet;
+  const char *assets;
 } Options;
 
 static int frontend(Arena *arena, Node **root, const char *input, const Options *opt) {
@@ -334,11 +337,17 @@ static int cmd_build(const char *input, const Options *opt) {
       else { default_output(out, sizeof out, opt->folder ? opt->dir : input, ""); }
       ok = embed_write(out, wasm, size);
       break;
-    case TARGET_WEB:
-      snprintf(out, sizeof out, "%s", opt->output ? opt->output : "");
-      ok = web_build(input, wasm, size, out);
-      free(wasm);
-      return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    case TARGET_WEB: {
+      char name[CHERRY_PATHMAX];
+      const char *assets = opt->assets;
+      default_output(name, sizeof name, opt->folder ? opt->dir : input, "");
+      if (opt->output) { snprintf(out, sizeof out, "%s", opt->output); }
+      else { snprintf(out, sizeof out, "%s-web", name); }
+      /* the program reads its files from the folder it runs in: with no --assets, the `assets` folder next to where it is built goes along */
+      if (!assets && is_folder("assets")) { assets = "assets"; }
+      ok = web_build(name, wasm, size, out, assets);
+      break;
+    }
   }
   free(wasm);
   if (ok && !opt->quiet) { printf("%s%sbuilt%s %s\n", C_BOLD, C_GREEN, C_RESET, out); }
@@ -379,6 +388,7 @@ int main(int argc, char **argv) {
   arg_option(&ap, "--output", 'o', 1, "");
   arg_option(&ap, "--target", 't', 1, "");
   arg_option(&ap, "--include", 'I', 1, "");
+  arg_option(&ap, "--assets", 'a', 1, "");
   arg_option(&ap, "--with-lib", 0, 0, "");
   arg_option(&ap, "--time", 0, 0, "");
   arg_option(&ap, "--stats", 0, 0, "");
@@ -405,6 +415,7 @@ int main(int argc, char **argv) {
   opt.target = TARGET_WASM;
   opt.output = arg_value(&ap, "--output");
   opt.incs = arg_value(&ap, "--include");
+  opt.assets = arg_value(&ap, "--assets");
   opt.with_lib = arg_flag(&ap, "--with-lib");
   opt.time = arg_flag(&ap, "--time");
   opt.stats = arg_flag(&ap, "--stats");

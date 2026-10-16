@@ -24,9 +24,16 @@ gen_lib() {
   rm -f "$tmp"
 }
 
+gen_web() {
+  dir=source/runtime/web
+  xxd -i -n cherry_web_js "$dir/cherry_web.js" > "$dir/cherry_web_js.inc"
+  xxd -i -n cherry_web_html "$dir/index.html" > "$dir/cherry_web_html.inc"
+}
+
 build_cherry() {
   mkdir -p "$BIN"
   gen_lib
+  gen_web
   $CC $CFLAGS $INCS -o "$OUT" "$SRC" $LIBS
 }
 

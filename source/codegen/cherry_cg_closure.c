@@ -376,7 +376,12 @@ static void cg_closure_body(Codegen *cg, int id) {
       cg_op(cg, 0x0F);
       cg_block_end(cg);
     }
-    if (has_this) { cg_get(cg, 0); cg_load(cg, 0x28, 20, 2); }
+    if (has_this) {
+      cg_get(cg, 0);
+      cg_load(cg, 0x28, 20, 2);
+      /* the bound `this` of a value type (Number, Boolean) is boxed, and its methods take the plain value */
+      if (c.target_owner->value_of) { cg_coerce_to(cg, &t_any, c.target_owner->value_of); }
+    }
     for (i = 0; i < d->as.function.params.count; i++) { cg_arg_value(cg, d->as.function.params.items[i], i); }
     cg_call(cg, c.target_fi);
     cg_exc_check(cg);

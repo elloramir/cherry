@@ -10,3 +10,4 @@ tests/**/*.out
 tests/**/*.error
 tinylink-perf.txt
 examples/tinylink
+source/runtime/web/*.inc
