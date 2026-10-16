@@ -37,11 +37,16 @@
     return bytes;
   }
 
-  /* Puts the files of the data in the file system, where the program reads them from. */
-  async function loadData(data, onProgress) {
-    const bytes = await download(data.file, onProgress);
-    for (const [path, offset, size] of data.entries) {
-      fs.put(fs.resolve(path), bytes.subarray(offset, offset + size));
+  /* Puts the files of the data in the file system, where the program reads them from. The data starts with the size of the list of
+  ** [path, offset, size], then the list as JSON, then the files. */
+  async function loadData(url, onProgress) {
+    const bytes = await download(url, onProgress);
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const listSize = view.getUint32(0, true);
+    const entries = JSON.parse(decoder.decode(bytes.subarray(4, 4 + listSize)));
+    const files = 4 + listSize;
+    for (const [path, offset, size] of entries) {
+      fs.put(fs.resolve(path), bytes.subarray(files + offset, files + offset + size));
     }
   }
 

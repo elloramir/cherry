@@ -25,7 +25,7 @@
 **   index.html   the page: a canvas, the loading bar, and the call that starts the program
 **   cherry.js    the runtime: what the desktop runtime does (the natives of the language, files, the window, OpenGL), in JavaScript on WebGL 2
 **   <name>.wasm  the program
-**   <name>.data  the files the program reads at run time (--embed-data), one after the other; the page lists where each one is
+**   <name>.data  the files the program reads at run time (--embed-data), a list of where each one is, then the files
 **
 ** Any static server shows it (a page cannot load a module from file://). The runtime is the web_*.js files of this folder, in the order of
 ** the desktop runtime (base, fs, window, opengl, then web.js), joined into one script by bundle.sh; with index.html, it is embedded in the
@@ -149,7 +149,7 @@ static int web_pack(const char *given, WebData *pack) {
 }
 
 /* The page, with the title and the start call in place of the marks of the template. */
-static char* web_page(const char *title, const char *wasm_name, const char *data_name, const WebData *pack, size_t *size) {
+static char* web_page(const char *title, const char *wasm_name, const char *data_name, size_t *size) {
   WebText page = {0}, config = {0};
   const char *html = (const char*) cherry_web_html;
   size_t n = cherry_web_html_len, i = 0;
@@ -157,12 +157,9 @@ static char* web_page(const char *title, const char *wasm_name, const char *data
   web_add_json(&config, wasm_name);
   web_add_str(&config, ",\"title\":");
   web_add_json(&config, title);
-  if (pack->count) {
-    web_add_str(&config, ",\"data\":{\"file\":");
+  if (data_name) {
+    web_add_str(&config, ",\"data\":");
     web_add_json(&config, data_name);
-    web_add_str(&config, ",\"entries\":[");
-    web_add_str(&config, pack->entries.buf);
-    web_add_str(&config, "]}");
   }
   web_add_str(&config, "}");
   while (i < n) {
@@ -173,6 +170,22 @@ static char* web_page(const char *title, const char *wasm_name, const char *data
   free(config.buf);
   *size = page.len;
   return page.buf;
+}
+
+/* The data file: the size of the list (4 bytes, little endian), the list of [path, offset, size] as JSON, then the files. Offsets count from
+** the first file. */
+static void web_data_file(const WebData *pack, WebText *file) {
+  size_t list = pack->entries.len + 2;
+  unsigned char head[4];
+  head[0] = (unsigned char) list;
+  head[1] = (unsigned char) (list >> 8);
+  head[2] = (unsigned char) (list >> 16);
+  head[3] = (unsigned char) (list >> 24);
+  web_add(file, (const char*) head, 4);
+  web_add_str(file, "[");
+  web_add_str(file, pack->entries.buf);
+  web_add_str(file, "]");
+  web_add(file, pack->bytes.buf, pack->bytes.len);
 }
 
 /* `name` titles the page and names the module and the data; `out` is the folder to write; `embeds` are the files and folders for the
@@ -202,9 +215,12 @@ static int web_build(const char *name, const unsigned char *wasm, size_t size, c
     if (!ok) { fail_msg("could not write '%s'", path); }
   }
   if (ok && pack.count) {
+    WebText file = {0};
+    web_data_file(&pack, &file);
     snprintf(path, sizeof path, "%s/%s", out, data_name);
-    ok = file_write(path, pack.bytes.buf, pack.bytes.len);
+    ok = file_write(path, file.buf, file.len);
     if (!ok) { fail_msg("could not write '%s'", path); }
+    free(file.buf);
   }
   if (ok) {
     snprintf(path, sizeof path, "%s/cherry.js", out);
@@ -212,7 +228,7 @@ static int web_build(const char *name, const unsigned char *wasm, size_t size, c
     if (!ok) { fail_msg("could not write '%s'", path); }
   }
   if (ok) {
-    page = web_page(name, wasm_name, data_name, &pack, &page_size);
+    page = web_page(name, wasm_name, pack.count ? data_name : NULL, &page_size);
     snprintf(path, sizeof path, "%s/index.html", out);
     ok = file_write(path, page, page_size);
     if (!ok) { fail_msg("could not write '%s'", path); }

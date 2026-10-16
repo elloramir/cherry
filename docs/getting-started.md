@@ -122,7 +122,7 @@ The `examples/` folder has complete programs: a 3D cube, an Asteroids clone, a G
 | `index.html` | the page: a canvas that fills the window, a loading bar, and the call that starts the program |
 | `cherry.js` | the runtime for the browser: the same natives the desktop runtime has, in JavaScript |
 | `game.wasm` | the program |
-| `game.data` | the files given with `--embed-data`, one after the other; the page says where each one is |
+| `game.data` | the files given with `--embed-data`, with the list of where each one is |
 
 `--embed-data` takes a file or a folder and can be repeated. The files are in the file system of the program under the path they were given, as the program reads them from the folder it runs in on the desktop: `--embed-data assets` gives `assets/ship.png`. A path outside of the folder you build from (`..` or absolute) is refused.
 
@@ -139,4 +139,4 @@ The program is the same module the desktop runs; the runtime binds what it impor
 | closing | the close request event comes when the page is about to be left (`Window.cancelClose` asks the browser to confirm), and the close event when it is gone, to save |
 | not there | processes and the native file dialogs: the natives that are missing fail when called, with their name |
 
-A page that starts the program by hand calls `Cherry.start({ wasm: "game.wasm", title: "game", data: { file: "game.data", entries: [["assets/a.png", 0, 1234]] } })`: `entries` has the path, the offset and the size of each file in the data, which is downloaded before the program starts.
+A page that starts the program by hand calls `Cherry.start({ wasm: "game.wasm", title: "game", data: "game.data" })`. The data file is the size of the list of files (4 bytes, little endian), the list as JSON (`[[path, offset, size], ...]`, the offsets counting from the first file), and then the files.

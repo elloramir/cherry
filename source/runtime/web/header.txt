@@ -21,5 +21,5 @@
 */
 
 /* The web runtime: it gives the module what the desktop runtime gives it, with the browser in place of sokol and the graphics driver.
-** The page starts it with Cherry.start({ wasm, title, data }), where data is { file, entries: [[path, offset, size], ...] }: the
-** file to download before the program runs and where each file of the program is in it. */
+** The page starts it with Cherry.start({ wasm, title, data }), where data is the file to download before the program runs: the
+** files of the program, with the list of where each one is. */
