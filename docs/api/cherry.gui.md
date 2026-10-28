@@ -1,7 +1,7 @@
 ---
 title: cherry.gui
 parent: API Reference
-nav_order: 9
+nav_order: 10
 ---
 
 # package `cherry.gui`

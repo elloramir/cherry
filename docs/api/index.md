@@ -12,6 +12,7 @@ Generated from the doc comments of the standard library. Every comment written r
 | Package | Contents |
 |---|---|
 | [global](global.md) | ArgumentError, Array, Boolean, ByteArray, Date, DefinitionError, ... |
+| [cherry.audio](cherry.audio.md) | Audio, Sound, Voice, Wav, Wave |
 | [cherry.collections](cherry.collections.md) | Dictionary, List |
 | [cherry.fs](cherry.fs.md) | FS, File, FileMode, FileStream, Path |
 | [cherry.graphics](cherry.graphics.md) | Batcher, Color, FrameBuffer, OpenGL, Shader, Texture |

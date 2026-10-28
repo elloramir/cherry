@@ -1,7 +1,7 @@
 ---
 title: cherry.test
 parent: API Reference
-nav_order: 12
+nav_order: 13
 ---
 
 # package `cherry.test`

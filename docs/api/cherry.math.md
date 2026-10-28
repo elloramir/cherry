@@ -1,7 +1,7 @@
 ---
 title: cherry.math
 parent: API Reference
-nav_order: 10
+nav_order: 11
 ---
 
 # package `cherry.math`
