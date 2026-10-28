@@ -69,6 +69,7 @@
 #include "runtime/desktop/desktop_fs.c"
 #include "runtime/desktop/desktop_window.c"
 #include "runtime/desktop/desktop_opengl.c"
+#include "runtime/desktop/desktop_audio.c"
 #include "runtime/desktop/desktop.c"
 
 #include "common/cherry_argparse.c"

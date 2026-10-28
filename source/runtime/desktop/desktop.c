@@ -55,6 +55,7 @@ static int desktop_start(uint8_t *wasm, uint32_t size) {
   desktop_fs_link(desktop_runtime.module);
   desktop_opengl_link(desktop_runtime.module);
   desktop_window_link(desktop_runtime.module);
+  desktop_audio_link(desktop_runtime.module);
   desktop_runtime.mem = m3_GetMemory(desktop_runtime.runtime,
     &desktop_runtime.mem_size, 0);
 

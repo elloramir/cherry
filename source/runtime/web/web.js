@@ -1,7 +1,7 @@
   /* Links what the module imports, loads it with its data and starts it. */
 
   function imports(module) {
-    const table = Object.assign({}, coreNatives, fsNatives, windowNatives);
+    const table = Object.assign({}, coreNatives, fsNatives, windowNatives, audioNatives);
     let glTable = null;
     const env = {};
     for (const imp of WebAssembly.Module.imports(module)) {

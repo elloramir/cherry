@@ -22,7 +22,7 @@ $ ./build.sh
 
 The result is `bin/cherry`.
 
-The binary, and an executable made with `cherry build --target=desktop`, link `libX11`, `libXi`, `libXcursor`, `libEGL` and `libGLESv2` when they start, so a machine that runs them needs those libraries (`libegl1` and `libgles2` on Debian and Ubuntu), even for a program with no window.
+The binary, and an executable made with `cherry build --target=desktop`, link `libX11`, `libXi`, `libXcursor`, `libEGL`, `libGLESv2` and `libasound` when they start, so a machine that runs them needs those libraries (`libegl1`, `libgles2` and `libasound2` on Debian and Ubuntu), even for a program with no window.
 
 ## Commands
 
@@ -111,6 +111,29 @@ The graphics are layers you can use from the bottom. `OpenGL` is OpenGL ES 3 as 
 
 `Window.deltaTime` is the duration of the last frame in seconds: scale movement by it so the speed does not depend on the refresh rate.
 
+## Sound
+
+`cherry.audio` plays sounds through one stereo mixer, with or without a window. A `Sound` is samples handed to the mixer, read from a WAV file (`Sound.load`) or made from a `Wave`, samples in memory that a program can fill itself. `play` returns the `Voice` that plays it, which takes a volume, a pan, a pitch and a pause as it plays; up to `Audio.VOICES` play at once, and `Audio` has the volume and the pause of everything:
+
+```as
+private var shot:Sound;
+private var hum:Sound;
+private var engine:Voice;
+
+private function init():void {
+  shot = Sound.load("assets/shot.wav");
+  hum = Sound.load("assets/engine.wav");
+  engine = hum.play(0.4, 0, 1, true);
+}
+
+private function frame():void {
+  if (Mouse.isPressed(0)) { shot.play(0.8, Math.random() - 0.5, 0.9 + Math.random() * 0.2); }
+  engine.pitch = 1 + speed / 400;
+}
+```
+
+A sound is freed, and its voices stop, once nothing refers to it: keep it in a field. A voice needs no keeping: one that nobody refers to plays to the end. WAV files can be PCM of 8 to 32 bits or float, mono or stereo. The desktop runtime plays with ALSA; `CHERRY_AUDIO=0` keeps the device closed, and on a machine with no sound everything works and nothing is heard (`Audio.isAvailable`). On the web it is Web Audio, which the browser lets play from the first key or click.
+
 The `examples/` folder has complete programs: a 3D cube, an Asteroids clone, a GUI demo and `tinylink`, a platformer with sprites, tilesets, rooms and a boss.
 
 ## On the web
@@ -135,6 +158,7 @@ The program is the same module the desktop runs; the runtime binds what it impor
 | the window | `canvas#cherry-canvas`, as big as the page, with the pixels of the display (`Window.dpiScale` is the device pixel ratio); `Window.width` and `height` follow it and the resize event comes when it changes. Fullscreen and `Mouse.lock` need a gesture, so they happen at the next key or click |
 | input | the keyboard has the codes of the desktop runtime, the mouse and the touch screen (as the left button) are in canvas pixels, `Keyboard.nextChar` has what was typed, and files dropped on the page are in `Window.droppedFiles` |
 | graphics | `OpenGL` is WebGL 2, so shaders are `#version 300 es`, as on the desktop |
+| sound | `cherry.audio` is Web Audio; the browser starts it at the first key or click |
 | files | `FS` works on a file system in memory. The files of `--embed-data` are in it from the start. What the program writes is kept in the IndexedDB of the page, so a save is there on the next visit; `FS.temp` is not kept |
 | closing | the close request event comes when the page is about to be left (`Window.cancelClose` asks the browser to confirm), and the close event when it is gone, to save |
 | not there | processes and the native file dialogs: the natives that are missing fail when called, with their name |

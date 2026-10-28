@@ -8,7 +8,7 @@ dir=$(dirname "$0")
 
 cat "$dir/header.txt"
 printf '(function () {\n  "use strict";\n\n'
-for part in web_base web_fs web_window web_opengl web; do
+for part in web_base web_fs web_window web_opengl web_audio web; do
   cat "$dir/$part.js"
   printf '\n'
 done
