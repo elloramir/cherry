@@ -103,8 +103,11 @@ package cherry.fs {
       }
       var parts:Array = Path.split(path);
       var cur:String = path.length > 0 && path.charAt(0) == "/" ? "/" : "";
-      for (var i:int = 0; i < parts.length; i++) {
-        cur = cur == "" ? parts[i] : (cur == "/" ? "/" + parts[i] : cur + "/" + parts[i]);
+      var i:int = 0;
+      // a drive ("C:/x" on Windows) is a root, like "/"
+      if (cur == "" && parts.length > 0 && String(parts[0]).length == 2 && String(parts[0]).charAt(1) == ":") { cur = parts[0] + "/"; i = 1; }
+      for (; i < parts.length; i++) {
+        cur = cur == "" ? parts[i] : (cur.charAt(cur.length - 1) == "/" ? cur + parts[i] : cur + "/" + parts[i]);
         if (fs_kind(cur) == 2) { continue; }
         if (fs_mkdir(cur) < 0 && fs_kind(cur) != 2) { throw fsError(cur); }
       }

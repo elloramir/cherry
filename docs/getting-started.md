@@ -20,9 +20,17 @@ $ sudo apt-get install build-essential xxd libx11-dev libxi-dev libxcursor-dev l
 $ ./build.sh
 ```
 
-The result is `bin/cherry`.
+The result is `bin/cherry` (`bin/cherry.exe` on Windows, built in MSYS2 MinGW64). It builds on Linux, macOS (a universal binary, x86_64 and arm64) and Windows.
 
-The binary, and an executable made with `cherry build --target=desktop`, link `libX11`, `libXi`, `libXcursor`, `libEGL`, `libGLESv2` and `libasound` when they start, so a machine that runs them needs those libraries (`libegl1`, `libgles2` and `libasound2` on Debian and Ubuntu), even for a program with no window.
+On Linux the binary, and an executable made with `cherry build --target=desktop`, link `libX11`, `libXi`, `libXcursor`, `libEGL`, `libGLESv2` and `libasound` when they start, so a machine that runs them needs those libraries (`libegl1`, `libgles2` and `libasound2` on Debian and Ubuntu), even for a program with no window. On Windows and macOS nothing needs to be installed; the graphics run on desktop OpenGL (3.3 on Windows, 4.1 on macOS), and shaders written in GLSL ES 3.00 are translated by the runtime.
+
+### Executables for other systems
+
+`cherry build game/ --target=desktop --platform=windows|macos|linux` makes the executable of another system from the cherry binary of that system, looked for in `bin/runtime/` (`cherry-windows.exe`, `cherry-macos`, `cherry-linux`) or given with `--runtime <file>`. `./build.sh windows` cross-compiles `bin/runtime/cherry-windows.exe` with MinGW-w64; CI commits the binaries of all three systems to the `runtimes` branch.
+
+- Windows: `game.exe`, a window program (no console); errors are shown in a dialog.
+- macOS: `Game.app`, an application bundle; the module is `Contents/Resources/main.wasm` and the program runs in `Contents/Resources`, where its data files go.
+- The program reads its files relative to where it runs, so they go next to the executable (Linux, Windows) or in `Contents/Resources` (macOS).
 
 ## Commands
 
@@ -32,6 +40,7 @@ The binary, and an executable made with `cherry build --target=desktop`, link `l
 | `cherry run game/` | compile and run the program in a folder: `game/Main.as` and the files it imports (see [Several files](overview.md#several-files)) |
 | `cherry build game.as -o game.wasm` | compile to a WebAssembly module (`--target=wasm`, the default) |
 | `cherry build game.as --target=desktop -o game` | build a standalone executable (the module is glued to a copy of the runtime) |
+| `cherry build game.as --target=desktop --platform=windows` | the executable for another system: `windows` (`game.exe`), `macos` (`Game.app`) or `linux` |
 | `cherry build game.as --target=web -o dir` | a folder with a web page that runs the program in the browser (see [On the web](#on-the-web)) |
 | `cherry game.wasm` | run a compiled module |
 | `cherry check game.as` | parse and type-check only |

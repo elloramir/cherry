@@ -25,7 +25,6 @@
 ** state under one lock. The device is opened by the first native that needs it; without one the natives still work, and nothing is
 ** heard. */
 
-#include <pthread.h>
 
 #define AUDIO_VOICES 64
 #define AUDIO_RAMP 0.004
@@ -51,8 +50,8 @@ static struct {
   int clip_count, clip_cap;
   AudioVoice voices[AUDIO_VOICES];
   uint32_t serial;
-  pthread_mutex_t lock;
-} A = { .lock = PTHREAD_MUTEX_INITIALIZER, .volume = 1 };
+  platform_Mutex lock;
+} A = { .lock = PLATFORM_MUTEX_INIT, .volume = 1 };
 
 static void voice_gains(const AudioVoice *v, float *l, float *r) {
   *l = v->vol * (v->pan > 0 ? 1 - v->pan : 1);
@@ -94,7 +93,7 @@ static void audio_stream(float *buffer, int frames, int channels) {
   int i, n = frames * channels;
   memset(buffer, 0, sizeof(float) * (size_t) n);
   if (channels != 2) { return; }
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   if (!A.paused) {
     for (i = 0; i < AUDIO_VOICES; i++) {
       if (A.voices[i].clip && !A.voices[i].paused) { mix_voice(&A.voices[i], buffer, frames); }
@@ -104,7 +103,7 @@ static void audio_stream(float *buffer, int frames, int channels) {
       buffer[i] = s < -1 ? -1 : s > 1 ? 1 : s;
     }
   }
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
 }
 
 /* Opens the device once. CHERRY_AUDIO=0 keeps it closed: a program plays silently, as on a machine with no sound. */
@@ -162,13 +161,13 @@ NATIVE(sound_load) {
   data = malloc(bytes);
   if (!data) { m3ApiReturn(0.0); }
   memcpy(data, rt.mem + (uint32_t) samples, bytes);
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   for (i = 0; i < A.clip_count && A.clips[i].data; i++) {}
   if (i == A.clip_count) {
     if (A.clip_count == A.clip_cap) {
       int cap = A.clip_cap ? A.clip_cap * 2 : 16;
       AudioClip *grown = realloc(A.clips, sizeof(AudioClip) * (size_t) cap);
-      if (!grown) { pthread_mutex_unlock(&A.lock); free(data); m3ApiReturn(0.0); }
+      if (!grown) { platform_unlock(&A.lock); free(data); m3ApiReturn(0.0); }
       A.clips = grown;
       A.clip_cap = cap;
     }
@@ -178,7 +177,7 @@ NATIVE(sound_load) {
   A.clips[i].frames = (int) frames;
   A.clips[i].channels = (int) channels;
   A.clips[i].rate = rate;
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiReturn((double) (i + 1));
 }
 
@@ -187,13 +186,13 @@ NATIVE(sound_free) {
   int i, c = (int) id;
   float *data = NULL;
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   if (c >= 1 && c <= A.clip_count && A.clips[c - 1].data) {
     for (i = 0; i < AUDIO_VOICES; i++) { if (A.voices[i].clip == c) { A.voices[i].clip = 0; } }
     data = A.clips[c - 1].data;
     A.clips[c - 1].data = NULL;
   }
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   free(data);
   m3ApiSuccess();
 }
@@ -209,11 +208,11 @@ NATIVE(sound_play) {
   AudioVoice *v;
   double result;
   ENTER();
-  pthread_mutex_lock(&A.lock);
-  if (c < 1 || c > A.clip_count || !A.clips[c - 1].data) { pthread_mutex_unlock(&A.lock); m3ApiReturn(0.0); }
+  platform_lock(&A.lock);
+  if (c < 1 || c > A.clip_count || !A.clips[c - 1].data) { platform_unlock(&A.lock); m3ApiReturn(0.0); }
   for (i = 0; i < AUDIO_VOICES && slot < 0; i++) { if (!A.voices[i].clip) { slot = i; } }
   if (slot < 0) { slot = oldest_voice(); }
-  if (slot < 0) { pthread_mutex_unlock(&A.lock); m3ApiReturn(0.0); }
+  if (slot < 0) { platform_unlock(&A.lock); m3ApiReturn(0.0); }
   v = &A.voices[slot];
   v->gen = (v->gen + 1) % (1u << 24);
   v->serial = ++A.serial;
@@ -226,7 +225,7 @@ NATIVE(sound_play) {
   v->step = clamp_pitch(pitch) * A.clips[c - 1].rate / A.rate;
   voice_gains(v, &v->gl, &v->gr);
   result = (double) v->gen * AUDIO_VOICES + slot + 1;
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiReturn(result);
 }
 
@@ -235,9 +234,9 @@ NATIVE(voice_isPlaying) {
   m3ApiGetArg(double, id);
   uint32_t on;
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   on = find_voice(id) ? 1u : 0u;
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiReturn(on);
 }
 
@@ -247,9 +246,9 @@ NATIVE(voice_position) {
   AudioVoice *v;
   double at = 0;
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   if ((v = find_voice(id))) { at = v->pos / A.clips[v->clip - 1].rate; }
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiReturn(at);
 }
 
@@ -260,9 +259,9 @@ NATIVE(voice_position) {
     m3ApiGetArg(TYPE, value); \
     AudioVoice *v; \
     ENTER(); \
-    pthread_mutex_lock(&A.lock); \
+    platform_lock(&A.lock); \
     if ((v = find_voice(id))) { STMT; } \
-    pthread_mutex_unlock(&A.lock); \
+    platform_unlock(&A.lock); \
     m3ApiSuccess(); \
   }
 
@@ -275,9 +274,9 @@ NATIVE(voice_stop) {
   m3ApiGetArg(double, id);
   AudioVoice *v;
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   if ((v = find_voice(id))) { v->clip = 0; }
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiSuccess();
 }
 
@@ -298,18 +297,18 @@ NATIVE(audio_rate) {
 NATIVE(audio_setVolume) {
   m3ApiGetArg(double, volume);
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   A.volume = volume < 0 ? 0 : (float) volume;
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiSuccess();
 }
 
 NATIVE(audio_setPaused) {
   m3ApiGetArg(uint32_t, on);
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   A.paused = on ? 1 : 0;
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiSuccess();
 }
 
@@ -317,18 +316,18 @@ NATIVE(audio_voiceCount) {
   m3ApiReturnType(double);
   int i, n = 0;
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   for (i = 0; i < AUDIO_VOICES; i++) { if (A.voices[i].clip) { n++; } }
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiReturn((double) n);
 }
 
 NATIVE(audio_stopAll) {
   int i;
   ENTER();
-  pthread_mutex_lock(&A.lock);
+  platform_lock(&A.lock);
   for (i = 0; i < AUDIO_VOICES; i++) { A.voices[i].clip = 0; }
-  pthread_mutex_unlock(&A.lock);
+  platform_unlock(&A.lock);
   m3ApiSuccess();
 }
 

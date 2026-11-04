@@ -61,6 +61,7 @@ static IM3Function dispatch_function;
 
 /* From desktop_opengl.c, which comes after this file because its natives look at the window. */
 static const char* load_gl(void);
+static void init_gl_state(void);
 
 /* The natives that need the window to be open say so, in the program's terms. */
 #define REQUIRE_WINDOW() do { if (!W.used) { m3ApiTrap("the window is not open yet"); } } while (0)
@@ -77,7 +78,10 @@ static void call_callback(int callback) {
   result = m3_CallV(dispatch_function, (uint32_t) callback);
   if (!result) { result = m3_GetResultsV(dispatch_function, &status); }
   if (result || status) {
+    char msg[512];
     if (result) { fprintf(stderr, "window callback: %s\n", result); }
+    snprintf(msg, sizeof msg, "%s", result ? result : "the program ended with an error");
+    platform_alert(msg);
     W.failed = 1;
     sapp_request_quit();
   }
@@ -177,12 +181,7 @@ static void pace_frame(double start) {
   for (;;) {
     left = period - (perf_now() - start);
     if (left <= 0) { break; }
-    if (left > 1.5) {
-      struct timespec ts;
-      ts.tv_sec = 0;
-      ts.tv_nsec = (long) ((left - 1.0) * 1000000.0);
-      nanosleep(&ts, NULL);
-    }
+    if (left > 1.5) { platform_sleep_ms(left - 1.0); }
   }
 }
 
@@ -215,16 +214,35 @@ static void run_frame(void) {
   W.frame_end = perf_now();
 }
 
+/* Whether a frame waits for the display: each system sets it its own way, on the context that is current. */
+static void apply_vsync(void) {
+#if defined(SOKOL_GLES3)
+  eglSwapInterval((EGLDisplay) sapp_egl_get_display(), W.vsync);
+#elif defined(_WIN32)
+  typedef BOOL (WINAPI *SwapIntervalFn)(int);
+  SwapIntervalFn fn = (SwapIntervalFn) (void*) wglGetProcAddress("wglSwapIntervalEXT");
+  if (fn) { fn(W.vsync); }
+#elif defined(__APPLE__)
+  GLint v = W.vsync;
+  CGLContextObj ctx = CGLGetCurrentContext();
+  if (ctx) { CGLSetParameter(ctx, kCGLCPSwapInterval, &v); }
+#endif
+}
+
 static void init_window(void) {
   const char *missing = load_gl();
   if (missing) {
-    fprintf(stderr, "the graphics driver does not have %s\n", missing);
+    char msg[256];
+    snprintf(msg, sizeof msg, "the graphics driver does not have %s (OpenGL 3.3 is needed)", missing);
+    fprintf(stderr, "%s\n", msg);
+    platform_alert(msg);
     W.failed = 1;
     sapp_request_quit();
     return;
   }
   W.ready = 1;
-  eglSwapInterval((EGLDisplay) sapp_egl_get_display(), W.vsync);
+  init_gl_state();
+  apply_vsync();
   W.started = perf_now();
   W.fps_since = W.started;
   W.focused = 1;
@@ -390,7 +408,7 @@ NATIVE(window_setVsync) {
   ENTER();
   REQUIRE_WINDOW();
   W.vsync = on ? 1 : 0;
-  if (W.ready) { eglSwapInterval((EGLDisplay) sapp_egl_get_display(), W.vsync); }
+  if (W.ready) { apply_vsync(); }
   m3ApiSuccess();
 }
 
@@ -578,6 +596,11 @@ static void desktop_window_run(void) {
   d.logger.func = slog_func;
   /* CHERRY_VSYNC=0 shows frames as soon as they are drawn instead of with the display, to see how fast a program really is */
   if (getenv("CHERRY_VSYNC") && getenv("CHERRY_VSYNC")[0] == '0') { d.disable_vsync = true; W.vsync = 0; }
+#if defined(SOKOL_GLCORE) && !defined(__APPLE__)
+  /* 3.3 core is what the shaders are translated to, and what the oldest drivers still in use give (macOS gives 4.1 for any) */
+  d.gl.major_version = 3;
+  d.gl.minor_version = 3;
+#endif
   d.enable_clipboard = true;
   d.clipboard_size = 1 << 16;
   d.enable_dragndrop = true;

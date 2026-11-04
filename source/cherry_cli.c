@@ -34,8 +34,11 @@
 */
 
 #define _POSIX_C_SOURCE 200809L
+#if defined(__APPLE__)
+  #define _DARWIN_C_SOURCE
+#endif
 
-#include <sys/stat.h>
+#include "common/cherry_platform.c"
 #include "common/cherry_array.c"
 #include "common/cherry_arena.c"
 #include "common/cherry_string.c"
@@ -133,6 +136,8 @@ static const struct { const char *flags; const char *help; } option_table[] = {
   { "-o, --output <file>",   "output file (build: the module or executable, the folder for web; doc: the directory)" },
   { "-t, --target <name>",   "build target: wasm (default), desktop or web" },
   { "-I, --include <dirs>",  "folder programs: more folders to search for imports (a:b:c); a folder program is <folder>/Main.as plus the files it imports" },
+  { "    --platform <name>",  "desktop target: the system of the executable, linux, windows or macos (default: this one)" },
+  { "    --runtime <file>",   "desktop target: the cherry binary of that system to build from (default: runtime/ next to this one)" },
   { "    --embed-data <path>", "web target: a file or folder for the program to read at run time, under the same path (repeat for more)" },
   { "    --with-lib",        "ast, tokens: include the builtin library" },
   { "    --time",            "print how long each phase takes" },
@@ -166,6 +171,7 @@ static void cli_help(ArgParse *p, FILE *out) {
   fprintf(out, "\n%sexamples%s\n", C_BOLD, C_RESET);
   fprintf(out, "  cherry run examples/cube.as\n");
   fprintf(out, "  cherry build game.as --target=desktop -o game\n");
+  fprintf(out, "  cherry build game.as --target=desktop --platform=windows -o game.exe\n");
   fprintf(out, "  cherry ast game.as\n");
   (void) p;
   use_color = saved;
@@ -205,9 +211,7 @@ static int is_folder(const char *path) {
 #include "runtime/web/web.c"
 
 static double now_ms(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double) ts.tv_sec * 1000.0 + (double) ts.tv_nsec / 1e6;
+  return platform_monotonic_ms();
 }
 
 typedef struct Options {
@@ -222,6 +226,8 @@ typedef struct Options {
   int quiet;
   const char *const *embeds;
   int nembeds;
+  const char *platform;
+  const char *runtime;
 } Options;
 
 static int frontend(Arena *arena, Node **root, const char *input, const Options *opt) {
@@ -334,11 +340,26 @@ static int cmd_build(const char *input, const Options *opt) {
       ok = writefile(out, wasm, size);
       if (!ok) { fail_msg("could not write '%s'", out); }
       break;
-    case TARGET_DESKTOP:
+    case TARGET_DESKTOP: {
+      char runtime[CHERRY_PATHMAX];
+      const char *use = opt->runtime;
       if (opt->output) { snprintf(out, sizeof out, "%s", opt->output); }
       else { default_output(out, sizeof out, opt->folder ? opt->dir : input, ""); }
-      ok = embed_write(out, wasm, size);
+      if (strcmp(opt->platform, "windows") == 0 && !has_extension(out, ".exe")) { strncat(out, ".exe", sizeof out - strlen(out) - 1); }
+      if (strcmp(opt->platform, "macos") == 0 && !has_extension(out, ".app")) { strncat(out, ".app", sizeof out - strlen(out) - 1); }
+      if (!use && strcmp(opt->platform, CHERRY_PLATFORM) != 0) {
+        /* another system: its runtime is a build of cherry for it, kept in runtime/ next to this binary */
+        if (!platform_exe_dir(runtime, sizeof runtime)) { fail_msg("%s", "could not locate the running binary"); break; }
+        strncat(runtime, strcmp(opt->platform, "windows") == 0 ? "/runtime/cherry-windows.exe" : (strcmp(opt->platform, "macos") == 0 ? "/runtime/cherry-macos" : "/runtime/cherry-linux"), sizeof runtime - strlen(runtime) - 1);
+        if (access(runtime, R_OK) != 0) {
+          fail_msg("no runtime for this platform at '%s' (build it with ./build.sh, or give one with --runtime)", runtime);
+          break;
+        }
+        use = runtime;
+      }
+      ok = embed_write(out, wasm, size, use, opt->platform);
       break;
+    }
     case TARGET_WEB: {
       char name[CHERRY_PATHMAX];
       default_output(name, sizeof name, opt->folder ? opt->dir : input, "");
@@ -378,7 +399,26 @@ int main(int argc, char **argv) {
       return rc;
     }
   }
+  {
+    /* a macOS application bundle: the module is a file of it and the program runs in its Resources */
+    char resources[CHERRY_PATHMAX];
+    uint32_t size;
+    unsigned char *wasm = embed_read_bundle(&size, resources, sizeof resources);
+    if (wasm) {
+      int rc;
+      if (chdir(resources) != 0) { fprintf(stderr, "could not enter '%s'\n", resources); }
+      rc = run_module(wasm, size);
+      free(wasm);
+      return rc;
+    }
+  }
 
+#if defined(_WIN32)
+  /* the output is the same bytes as elsewhere: UTF-8, and \n without \r */
+  SetConsoleOutputCP(CP_UTF8);
+  _setmode(_fileno(stdout), _O_BINARY);
+  _setmode(_fileno(stderr), _O_BINARY);
+#endif
   arg_init(&ap, argv[0]);
   ap.help = cli_help;
   for (i = 0; i < sizeof(command_table) / sizeof(*command_table); i++) {
@@ -388,6 +428,8 @@ int main(int argc, char **argv) {
   arg_option(&ap, "--target", 't', 1, "");
   arg_option(&ap, "--include", 'I', 1, "");
   arg_option(&ap, "--embed-data", 0, 1, "");
+  arg_option(&ap, "--platform", 0, 1, "");
+  arg_option(&ap, "--runtime", 0, 1, "");
   arg_option(&ap, "--with-lib", 0, 0, "");
   arg_option(&ap, "--time", 0, 0, "");
   arg_option(&ap, "--stats", 0, 0, "");
@@ -419,6 +461,13 @@ int main(int argc, char **argv) {
   opt.time = arg_flag(&ap, "--time");
   opt.stats = arg_flag(&ap, "--stats");
   opt.quiet = arg_flag(&ap, "--quiet");
+  opt.platform = arg_value(&ap, "--platform");
+  opt.runtime = arg_value(&ap, "--runtime");
+  if (!opt.platform) { opt.platform = CHERRY_PLATFORM; }
+  if (strcmp(opt.platform, "linux") != 0 && strcmp(opt.platform, "windows") != 0 && strcmp(opt.platform, "macos") != 0) {
+    fail_msg("unknown platform '%s' (linux, windows or macos)", opt.platform);
+    return EXIT_FAILURE;
+  }
   target = arg_value(&ap, "--target");
   if (target && !parse_target(target, &opt.target)) {
     fail_msg("unknown target '%s' (wasm, desktop or web)", target);

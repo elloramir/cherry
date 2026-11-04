@@ -117,24 +117,96 @@ static struct {
 #undef X
 } gl;
 
-/* Where a function comes from depends on the system: EGL on Linux and Android, the opengl32 library and WGL on Windows, the OpenGL
-** framework on macOS. The context must be current. */
-#if defined(_WIN32)
-  #define GL_PROC(name) ((void*) wglGetProcAddress("gl" name))
-#elif defined(__APPLE__)
-  #define GL_PROC(name) dlsym(RTLD_DEFAULT, "gl" name)
-#else
-  #define GL_PROC(name) ((void*) eglGetProcAddress("gl" name))
+/* Core profiles of desktop OpenGL dropped the formats of one and two channels that ES 3 keeps for compatibility; the sizes below still
+** know them, so the names are given where the headers lack them. */
+#ifndef GL_LUMINANCE
+  #define GL_LUMINANCE 0x1909
 #endif
+#ifndef GL_LUMINANCE_ALPHA
+  #define GL_LUMINANCE_ALPHA 0x190A
+#endif
+#ifndef GL_ALPHA
+  #define GL_ALPHA 0x1906
+#endif
+#ifndef GL_PROGRAM_POINT_SIZE
+  #define GL_PROGRAM_POINT_SIZE 0x8642
+#endif
+
+/* Where a function comes from depends on the system: EGL on Linux and Android, WGL on Windows (which only knows what came after
+** OpenGL 1.1: the rest is exported by opengl32.dll), the OpenGL framework on macOS. The context must be current. */
+static void* gl_proc(const char *name) {
+#if defined(_WIN32)
+  void *p = (void*) wglGetProcAddress(name);
+  static HMODULE lib;
+  /* WGL answers 1, 2, 3 or -1 for some names it does not have */
+  if (p == NULL || p == (void*) 1 || p == (void*) 2 || p == (void*) 3 || p == (void*) -1) {
+    if (!lib) { lib = LoadLibraryA("opengl32.dll"); }
+    p = lib ? (void*) GetProcAddress(lib, name) : NULL;
+  }
+  return p;
+#elif defined(__APPLE__)
+  return dlsym(RTLD_DEFAULT, name);
+#else
+  return (void*) eglGetProcAddress(name);
+#endif
+}
+
+/* glClearDepthf is OpenGL 4.1 on the desktop; older core contexts have the double version, which does the same. */
+static void (*gl_clear_depth_d)(double depth);
+static void clear_depth_from_double(GLfloat depth) { gl_clear_depth_d((double) depth); }
 
 /* Loads every function of the list; returns the name of the first one that is missing, or NULL when all are there. */
 static const char* load_gl(void) {
 #define X(ret, name, args) \
-  gl.name = (ret (*) args) GL_PROC(#name); \
+  gl.name = (ret (*) args) gl_proc("gl" #name); \
+  if (!gl.name && strcmp(#name, "ClearDepthf") == 0) { \
+    gl_clear_depth_d = (void (*)(double)) gl_proc("glClearDepth"); \
+    if (gl_clear_depth_d) { gl.ClearDepthf = (void (*)(GLfloat)) clear_depth_from_double; } \
+  } \
   if (!gl.name) { return "gl" #name; }
   GL_FUNCTIONS(X)
 #undef X
   return NULL;
+}
+
+/* A core context draws nothing without a vertex array bound, where ES 3 has a default one (0); the runtime makes that default itself
+** and binds it whenever the program asks for 0. Points take their size from the shader, as on ES. */
+static GLuint gl_default_vao;
+
+static void init_gl_state(void) {
+#if defined(SOKOL_GLCORE)
+  gl.GenVertexArrays(1, &gl_default_vao);
+  gl.BindVertexArray(gl_default_vao);
+  gl.Enable(GL_PROGRAM_POINT_SIZE);
+  while (gl.GetError() != GL_NO_ERROR) { }
+#endif
+}
+
+/* GLSL ES 3.00 to GLSL 3.30 core: the version line changes and the rest is the same language (the precision statements of ES are
+** allowed and ignored). A shader with another version is given as it is. The text returned is the source, or a copy to free. */
+static const char* desktop_shader(const char *src, char **copy) {
+  *copy = NULL;
+#if defined(SOKOL_GLCORE)
+  {
+    const char *p = src, *line_end;
+    size_t head, rest;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') { p++; }
+    if (strncmp(p, "#version", 8) != 0) { return src; }
+    line_end = strchr(p, '\n');
+    if (!line_end) { line_end = p + strlen(p); }
+    if (!strstr(p, "es") || strstr(p, "es") > line_end) { return src; }
+    head = (size_t) (p - src);
+    rest = strlen(line_end);
+    *copy = malloc(head + 17 + rest + 1);
+    if (!*copy) { return src; }
+    memcpy(*copy, src, head);
+    memcpy(*copy + head, "#version 330 core", 17);
+    memcpy(*copy + head + 17, line_end, rest + 1);
+    return *copy;
+  }
+#else
+  return src;
+#endif
 }
 
 
@@ -333,7 +405,7 @@ NATIVE(gl_BufferSubData) {
 }
 
 GL_FN_GEN(VertexArray, VertexArrays)
-GL_FN_V(BindVertexArray, A(0), ((GLuint) a0))
+GL_FN_V(BindVertexArray, A(0), ((GLuint) a0 ? (GLuint) a0 : gl_default_vao))
 GL_FN_V(EnableVertexAttribArray, A(0), ((GLuint) a0))
 
 NATIVE(gl_VertexAttribPointer) {
@@ -463,7 +535,12 @@ NATIVE(gl_ShaderSource) {
   const GLchar *text;
   GL_BEGIN();
   GL_STR(source, text);
-  gl.ShaderSource((GLuint) shader, 1, &text, NULL);
+  {
+    char *copy;
+    const GLchar *given = desktop_shader(text, &copy);
+    gl.ShaderSource((GLuint) shader, 1, &given, NULL);
+    free(copy);
+  }
   m3ApiSuccess();
 }
 

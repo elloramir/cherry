@@ -41,16 +41,14 @@ static desktop_State desktop_runtime;
 
 /* Milliseconds on a clock that only goes forward. */
 static double perf_now(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double) ts.tv_sec * 1000.0 + (double) ts.tv_nsec / 1000000.0;
+  return platform_monotonic_ms();
 }
 
 #define rt desktop_runtime
 
 /* A native is a function the wasm module imports from "env": NATIVE(name) opens it, ENTER() refreshes the view of the linear memory,
 ** and a table of Native entries (name, signature, function), one per line, links a group of them. */
-#define NATIVE(name) static const char* name(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem)
+#define NATIVE(name) static const void* name(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem)
 #define ENTER() do { rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0); (void) _ctx; (void) _mem; } while (0)
 
 typedef struct {
@@ -125,14 +123,14 @@ NATIVE(trace_error) {
 }
 
 #define MATH1(NAME, EXPR) \
-  static const char* host_math_##NAME(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) { \
+  static const void* host_math_##NAME(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) { \
     m3ApiReturnType(double); \
     m3ApiGetArg(double, x); \
     ENTER(); \
     m3ApiReturn(EXPR); \
   }
 #define MATH2(NAME, EXPR) \
-  static const char* host_math_##NAME(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) { \
+  static const void* host_math_##NAME(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem) { \
     m3ApiReturnType(double); \
     m3ApiGetArg(double, a); \
     m3ApiGetArg(double, b); \
@@ -166,13 +164,10 @@ NATIVE(host_math_random) {
 
 NATIVE(host_getTimer) {
   m3ApiReturnType(double);
-  static struct timespec start;
-  struct timespec now;
+  static double start = -1;
   ENTER();
-  if (start.tv_sec == 0 && start.tv_nsec == 0) { clock_gettime(CLOCK_MONOTONIC, &start); }
-  clock_gettime(CLOCK_MONOTONIC, &now);
-  m3ApiReturn((double) (now.tv_sec - start.tv_sec) * 1000.0 +
-    (double) (now.tv_nsec - start.tv_nsec) / 1000000.0);
+  if (start < 0) { start = platform_monotonic_ms(); }
+  m3ApiReturn(platform_monotonic_ms() - start);
 }
 
 /* Formats a number into the buffer at `buf` (mode 0: default, 1: toFixed, 2: toPrecision, 3: toExponential);
@@ -210,10 +205,8 @@ NATIVE(number_format) {
 
 NATIVE(date_now) {
   m3ApiReturnType(double);
-  struct timespec ts;
   ENTER();
-  clock_gettime(CLOCK_REALTIME, &ts);
-  m3ApiReturn((double) ts.tv_sec * 1000.0 + (double) (ts.tv_nsec / 1000000));
+  m3ApiReturn(platform_wall_ms());
 }
 
 /* Minutes the local time zone is ahead of UTC at the given instant. */

@@ -27,9 +27,13 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <utime.h>
+#if defined(_WIN32)
+  #include <sys/utime.h>
+#else
+  #include <utime.h>
+#endif
 
-#define NATIVE(name) static const char* name(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem)
+#define NATIVE(name) static const void* name(IM3Runtime runtime, IM3ImportContext _ctx, uint64_t *_sp, void *_mem)
 #define ENTER() rt.mem = m3_GetMemory(runtime, &rt.mem_size, 0); (void) _ctx; (void) _mem
 #define FS_STR(p) ((const char*) (rt.mem + (uint32_t) (p)))
 #define FS_MAXFILES 64
@@ -143,6 +147,13 @@ NATIVE(fs_remove) {
   m3ApiReturnType(double);
   m3ApiGetArg(uint32_t, path);
   ENTER();
+#if defined(_WIN32)
+  {
+    /* remove() of Windows deletes files only */
+    struct stat st;
+    if (stat(FS_STR(path), &st) == 0 && S_ISDIR(st.st_mode)) { m3ApiReturn(_rmdir(FS_STR(path)) == 0 ? 0.0 : fail_errno()); }
+  }
+#endif
   m3ApiReturn(remove(FS_STR(path)) == 0 ? 0.0 : fail_errno());
 }
 
@@ -243,27 +254,11 @@ NATIVE(fs_dir) {
   m3ApiGetArg(double, dst);
   m3ApiGetArg(double, cap);
   char buf[4096];
-  const char *home = getenv("HOME");
-  const char *env;
+  int w = (int) which, ok;
   ENTER();
-  if (!home) { home = "/"; }
-  switch ((int) which) {
-    case 0: snprintf(buf, sizeof buf, "%s", home); break;
-    case 1: env = getenv("TMPDIR"); snprintf(buf, sizeof buf, "%s", env ? env : "/tmp"); break;
-    case 2: env = getenv("XDG_DATA_HOME"); if (env) { snprintf(buf, sizeof buf, "%s", env); } else { snprintf(buf, sizeof buf, "%s/.local/share", home); } break;
-    case 3: env = getenv("XDG_CONFIG_HOME"); if (env) { snprintf(buf, sizeof buf, "%s", env); } else { snprintf(buf, sizeof buf, "%s/.config", home); } break;
-    case 4: env = getenv("XDG_CACHE_HOME"); if (env) { snprintf(buf, sizeof buf, "%s", env); } else { snprintf(buf, sizeof buf, "%s/.cache", home); } break;
-    case 5: {
-      ssize_t k = readlink("/proc/self/exe", buf, sizeof buf - 1);
-      char *slash;
-      if (k <= 0) { errno = ENOENT; m3ApiReturn(fail_errno()); }
-      buf[k] = '\0';
-      slash = strrchr(buf, '/');
-      if (slash && slash != buf) { *slash = '\0'; }
-      break;
-    }
-    default: errno = EINVAL; m3ApiReturn(fail_errno());
-  }
+  if (w < 0 || w > 5) { errno = EINVAL; m3ApiReturn(fail_errno()); }
+  ok = w == 5 ? platform_exe_dir(buf, sizeof buf) : platform_user_dir(w, buf, sizeof buf);
+  if (!ok) { errno = ENOENT; m3ApiReturn(fail_errno()); }
   m3ApiReturn(put_text(dst, cap, buf, strlen(buf)));
 }
 

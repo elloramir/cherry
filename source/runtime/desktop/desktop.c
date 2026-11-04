@@ -29,6 +29,11 @@ static int fail(const char *where, M3Result result) {
   fprintf(stderr, "%s: %s", where, result);
   if (info.message) { fprintf(stderr, " (%s)", info.message); }
   fputc('\n', stderr);
+  {
+    char msg[1024];
+    snprintf(msg, sizeof msg, "%s: %s%s%s%s", where, result, info.message ? " (" : "", info.message ? info.message : "", info.message ? ")" : "");
+    platform_alert(msg);
+  }
 #if d_m3RecordBacktraces
   {
     IM3BacktraceInfo bt = m3_GetBacktrace(desktop_runtime.runtime);
