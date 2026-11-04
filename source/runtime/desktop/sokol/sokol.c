@@ -27,7 +27,6 @@
 #if defined(_WIN32)
   #include <GL/gl.h>
   #include <GL/glext.h>
-  #include <GL/wglext.h>
 #endif
 #if defined(__APPLE__) && !defined(CHERRY_SOKOL_IMPL)
   #define GL_SILENCE_DEPRECATION
