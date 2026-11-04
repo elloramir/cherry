@@ -219,7 +219,7 @@ static const char* desktop_shader(const char *src, char **copy) {
 #define GL_MEM(ptr, size, out) \
   do { \
     if ((uint64_t) (uint32_t) (ptr) + (uint64_t) (size) > rt.mem_size) { m3ApiTrap("a pointer is outside the memory"); } \
-    (out) = rt.mem + (uint32_t) (ptr); \
+    (out) = (void*) (rt.mem + (uint32_t) (ptr)); \
   } while (0)
 
 /* A NUL-terminated string of the linear memory: the NUL must be inside it, or a trap. */
