@@ -16,10 +16,10 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xxd libx11-dev libxi-dev libxcursor-dev libegl1-mesa-dev libgles2-mesa-dev libasound2-dev mingw-w64
 
       - name: Build
-        run: ./build.sh
+        run: set -o pipefail; ./build.sh 2>&1 | tee linux-build.log
 
       - name: Test
-        run: ./test.sh
+        run: set -o pipefail; ./test.sh 2>&1 | tee linux-test.log
 
       - name: Examples compile
         run: |
@@ -29,7 +29,7 @@ jobs:
         run: bin/cherry doc source/library -o /tmp/api
 
       - name: Windows runtime (cross-compiled)
-        run: ./build.sh windows
+        run: set -o pipefail; ./build.sh windows 2>&1 | tee linux-windows-cross.log
 
       - name: A Windows game builds from Linux
         run: |
@@ -37,11 +37,15 @@ jobs:
           head -c 2 /tmp/cube.exe | grep -q MZ
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: cherry-linux
-          path: bin/cherry
+          path: |
+            bin/cherry
+            linux-*.log
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: cherry-windows-cross
           path: bin/runtime/cherry-windows.exe
@@ -93,15 +97,18 @@ jobs:
           install: mingw-w64-x86_64-gcc vim make
 
       - name: Build
-        run: ./build.sh
+        run: set -o pipefail; ./build.sh 2>&1 | tee windows-build.log
 
       - name: Test
-        run: ./test.sh
+        run: set -o pipefail; ./test.sh 2>&1 | tee windows-test.log
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: cherry-windows
-          path: bin/cherry.exe
+          path: |
+            bin/cherry.exe
+            windows-*.log
 
   # The binaries of every system, committed to the `runtimes` branch: `cherry build --platform=X` takes them from bin/runtime/.
   runtimes:
@@ -121,7 +128,8 @@ jobs:
           cp out/cherry-linux/cherry pub/cherry-linux 2>/dev/null || true
           cp out/cherry-windows-cross/cherry-windows.exe pub/cherry-windows.exe 2>/dev/null || true
           cp out/cherry-macos/bin/cherry pub/cherry-macos 2>/dev/null || cp out/cherry-macos/cherry pub/cherry-macos 2>/dev/null || true
-          cp out/cherry-macos/macos-* pub/ 2>/dev/null || true
+          cp out/cherry-macos/macos-* out/cherry-linux/linux-* out/cherry-windows/windows-* pub/ 2>/dev/null || true
+          cp out/cherry-linux/bin/cherry pub/cherry-linux 2>/dev/null || true
           chmod +x pub/cherry-linux pub/cherry-macos 2>/dev/null || true
           printf 'commit %s\nlinux %s\nmacos %s\nwindows %s\n' "$GITHUB_SHA" "${{ needs.linux.result }}" "${{ needs.macos.result }}" "${{ needs.windows.result }}" > pub/STATUS
           cd pub

@@ -5642,6 +5642,10 @@ _SOKOL_PRIVATE void _sapp_macos_gl_init(NSRect window_rect) {
     }
     attrs[i++] = 0;
     NSOpenGLPixelFormat* glpixelformat_obj = [[NSOpenGLPixelFormat alloc] initWithAttributes:attrs];
+    if (glpixelformat_obj == nil) {
+        /* cherry: no accelerated renderer (a virtual machine with no GPU): take the software one, attrs[0] is NSOpenGLPFAAccelerated */
+        glpixelformat_obj = [[NSOpenGLPixelFormat alloc] initWithAttributes:&attrs[1]];
+    }
     SOKOL_ASSERT(glpixelformat_obj != nil);
 
     _sapp.macos.view = [[_sapp_macos_view alloc]
