@@ -21,6 +21,7 @@ Generated from the doc comments of the standard library. Every comment written r
 | [cherry.graphics.image](cherry.graphics.image.md) | Bmp, Image, Jpeg, Png, Qoi, Tga |
 | [cherry.graphics.packer](cherry.graphics.packer.md) | Atlas, Packer, PackerItem |
 | [cherry.gui](cherry.gui.md) | Command, Container, Dock, DockNode, GUI, Layout, ... |
+| [cherry.lua](cherry.lua.md) | Lua, LuaError, LuaFunction, LuaTable |
 | [cherry.math](cherry.math.md) | Matrix, Matrix4, Rect, Rng, Vec2 |
 | [cherry.system](cherry.system.md) | Keyboard, Mouse, Perf, Window |
 | [cherry.test](cherry.test.md) | Assert |
