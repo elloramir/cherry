@@ -51,7 +51,7 @@ static int desktop_start(uint8_t *wasm, uint32_t size) {
   M3Result result;
 
   desktop_runtime.env = m3_NewEnvironment();
-  desktop_runtime.runtime = m3_NewRuntime(desktop_runtime.env, 256 * 1024, NULL);
+  desktop_runtime.runtime = m3_NewRuntime(desktop_runtime.env, 16 * 1024 * 1024, NULL);
   result = m3_ParseModule(desktop_runtime.env, &desktop_runtime.module, wasm, size);
   if (result) { return fail("parse", result); }
   result = m3_LoadModule(desktop_runtime.runtime, desktop_runtime.module);
