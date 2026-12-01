@@ -1,0 +1,124 @@
+name: Release
+
+# Publishes the binaries of Linux, macOS and Windows as a GitHub release.
+#  - push a tag (v1.0.0) and the release is made for it, or
+#  - run the workflow by hand with a version: the tag is created on the chosen commit, then released.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (for example 1.0.0); the tag v<version> is created"
+        required: true
+      prerelease:
+        description: "Mark as a pre-release"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y xxd libx11-dev libxi-dev libxcursor-dev libegl1-mesa-dev libgles2-mesa-dev libasound2-dev
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Test
+        run: ./test.sh
+
+      - run: cp bin/cherry cherry-linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cherry-linux
+          path: cherry-linux
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build (universal, x86_64 and arm64)
+        run: ./build.sh
+
+      - name: Test
+        run: ./test.sh
+
+      - run: cp bin/cherry cherry-macos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cherry-macos
+          path: cherry-macos
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc vim make
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Test
+        run: ./test.sh
+
+      - run: cp bin/cherry.exe cherry-windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cherry-windows
+          path: cherry-windows.exe
+
+  release:
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ github.event.inputs.version || github.ref_name }}
+      PRERELEASE: ${{ github.event.inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Prepare the files and the text
+        run: |
+          tag="v${VERSION#v}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          chmod +x out/cherry-linux out/cherry-macos
+          (cd out && sha256sum cherry-linux cherry-macos cherry-windows.exe > SHA256SUMS)
+          sed "s/{{VERSION}}/$tag/g" .github/release-template.md > notes.md
+
+      - name: Create the release (and the tag, if it does not exist)
+        run: |
+          flags=""
+          [ "$PRERELEASE" = "true" ] && flags="--prerelease"
+          gh release create "$TAG" out/* \
+            --target "$GITHUB_SHA" \
+            --title "Cherry $TAG" \
+            --notes-file notes.md \
+            --generate-notes \
+            --verify-tag=false \
+            $flags

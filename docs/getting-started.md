@@ -26,7 +26,7 @@ On Linux the binary, and an executable made with `cherry build --target=desktop`
 
 ### Executables for other systems
 
-`cherry build game/ --target=desktop --platform=windows|macos|linux` makes the executable of another system from the cherry binary of that system, looked for in `bin/runtime/` (`cherry-windows.exe`, `cherry-macos`, `cherry-linux`) or given with `--runtime <file>`. `./build.sh windows` cross-compiles `bin/runtime/cherry-windows.exe` with MinGW-w64; CI commits the binaries of all three systems to the `runtimes` branch.
+`cherry build game/ --target=desktop --platform=windows|macos|linux` makes the executable of another system from the cherry binary of that system, looked for in `bin/runtime/` (`cherry-windows.exe`, `cherry-macos`, `cherry-linux`) or given with `--runtime <file>`. `./build.sh windows` cross-compiles `bin/runtime/cherry-windows.exe` with MinGW-w64; every [release](https://github.com/elloramir/cherry/releases) ships the binaries of all three systems (`cherry-linux`, `cherry-macos`, `cherry-windows.exe`).
 
 - Windows: `game.exe`, a window program (no console); errors are shown in a dialog.
 - macOS: `Game.app`, an application bundle; the module is `Contents/Resources/main.wasm` and the program runs in `Contents/Resources`, where its data files go.

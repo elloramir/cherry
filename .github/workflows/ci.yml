@@ -109,33 +109,3 @@ jobs:
           path: |
             bin/cherry.exe
             windows-*.log
-
-  # The binaries of every system, committed to the `runtimes` branch: `cherry build --platform=X` takes them from bin/runtime/.
-  runtimes:
-    needs: [linux, macos, windows]
-    if: always() && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: out
-
-      - name: Commit to the runtimes branch
-        run: |
-          mkdir pub
-          cp out/cherry-linux/cherry pub/cherry-linux 2>/dev/null || true
-          cp out/cherry-windows-cross/cherry-windows.exe pub/cherry-windows.exe 2>/dev/null || true
-          cp out/cherry-macos/bin/cherry pub/cherry-macos 2>/dev/null || cp out/cherry-macos/cherry pub/cherry-macos 2>/dev/null || true
-          cp out/cherry-macos/macos-* out/cherry-linux/linux-* out/cherry-windows/windows-* pub/ 2>/dev/null || true
-          cp out/cherry-linux/bin/cherry pub/cherry-linux 2>/dev/null || true
-          chmod +x pub/cherry-linux pub/cherry-macos 2>/dev/null || true
-          printf 'commit %s\nlinux %s\nmacos %s\nwindows %s\n' "$GITHUB_SHA" "${{ needs.linux.result }}" "${{ needs.macos.result }}" "${{ needs.windows.result }}" > pub/STATUS
-          cd pub
-          git init -q -b runtimes
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -qm "runtimes for $GITHUB_SHA"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" runtimes
