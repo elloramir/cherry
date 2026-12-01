@@ -28,6 +28,14 @@ libs_for() {
   esac
 }
 
+# xxd_array <name> <file>: the file as a C array called <name>. Old xxd has no -n, but names the array after the file it reads.
+xxd_array() {
+  d=$(mktemp -d)
+  cp "$2" "$d/$1"
+  (cd "$d" && xxd -i "$1")
+  rm -rf "$d"
+}
+
 gen_lib() {
   tmp=$(mktemp)
   # the license header of each file is not embedded in the compiler
@@ -36,15 +44,15 @@ gen_lib() {
     printf '\n'
   done > "$tmp"
   printf '\0' >> "$tmp"
-  xxd -i -n cherry_lib_src < "$tmp" > "$LIB_INC"
+  xxd_array cherry_lib_src "$tmp" > "$LIB_INC"
   rm -f "$tmp"
 }
 
 gen_web() {
   dir=source/runtime/web
   sh "$dir/bundle.sh" > "$dir/cherry_web.js"
-  xxd -i -n cherry_web_js "$dir/cherry_web.js" > "$dir/cherry_web_js.inc"
-  xxd -i -n cherry_web_html "$dir/index.html" > "$dir/cherry_web_html.inc"
+  xxd_array cherry_web_js "$dir/cherry_web.js" > "$dir/cherry_web_js.inc"
+  xxd_array cherry_web_html "$dir/index.html" > "$dir/cherry_web_html.inc"
 }
 
 # compile_for <platform> <compiler> <output> [extra flags]
